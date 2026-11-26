@@ -1323,7 +1323,8 @@ class Lyrics:
         if result["lines"]:
             result["lines"] = clean_lines(result["lines"], title, artist)
         result = traditionalize(result)
-        self.cache[k] = result
+        if duration:  # 不知道長度時找到的沒經過對照：不記住，下次知道長度再好好找一次
+            self.cache[k] = result
         if not result["synced"] and AI is not None:
             saved = AI.get(k)
             if saved:  # 之前 AI 聽寫 / 對時過的結果
@@ -2020,8 +2021,9 @@ async def broadcast(msg):
 
 
 async def fetch_lyrics(track):
-    if track.get("source") == "瀏覽器" and not track.get("duration"):
-        for _ in range(15):  # 瀏覽器常常先給標題、晚一點才給長度；判斷是不是短影片需要長度
+    if not track.get("duration"):
+        # 播放器常常先給歌名、晚一點才給長度 (Spotify 換歌時也會)：長度要用來判斷短影片、挑對版本、跟各網站對照歌詞
+        for _ in range(15):
             await asyncio.sleep(0.2)
             cur = state["track"]
             if not cur or cur["track_id"] != track["track_id"]:
