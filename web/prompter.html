@@ -161,10 +161,35 @@ body.light #fd .msg.err{color:#c62828}
 #fd .res .a{display:block;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #fd .res .d{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
 #fd .res .d.ok{color:#2fbf71;font-weight:700}
+
+/* 多行：整份歌詞排成一欄慢慢往上滑 (不是一句一句整個換掉)，看得到前面唱過的幾句和後面好幾句，可以提前看、補看 */
+#viewbtn{flex:none;border:0;height:24px;padding:0 10px;border-radius:12px;background:rgba(127,127,127,.15);color:var(--fg);font:600 12px var(--font);cursor:pointer;white-space:nowrap}
+#viewbtn:hover{background:rgba(127,127,127,.26)}
+#viewbtn.on{background:var(--fg);color:var(--bg)}
+body.face-board #viewbtn{display:none}
+#list{position:absolute;inset:38px 18px 22px;overflow:hidden;display:none;
+  -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 9%,#000 86%,transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 9%,#000 86%,transparent 100%)}
+body.list-on #list{display:block}
+body.list-on #wrap{display:none!important}
+body.face-board #list{display:none!important}
+#list .in{will-change:transform;transition:transform .7s cubic-bezier(.22,.8,.3,1)}
+#list .ln{position:relative;font:800 calc(3.6 * var(--u) * var(--size))/1.32 var(--font);color:var(--fg);opacity:.5;
+  padding:calc(.7 * var(--u) * var(--size)) 0 calc(.7 * var(--u) * var(--size)) calc(2.2 * var(--u) * var(--size));word-break:break-word;transition:opacity .35s,color .35s}
+#list .ln.past{opacity:.26}
+#list .ln.up{opacity:.78}
+#list .ln.cur{opacity:1;color:var(--fill)}
+#list .ln.cur .rd,#list .ln.cur .trl,#list .ln.cur rt{color:var(--fg);-webkit-text-fill-color:var(--fg)}
+/* 目前這句左邊的小條：一邊唱一邊往下長 (看得出這句還剩多少) */
+#list .ln::before{content:"";position:absolute;left:0;top:18%;bottom:18%;width:calc(.55 * var(--u) * var(--size));border-radius:9px;background:rgba(127,127,127,.25);opacity:0;transition:opacity .3s}
+#list .ln.cur::before{opacity:1;background:linear-gradient(180deg,var(--fill) var(--lp,0%),rgba(127,127,127,.25) var(--lp,0%))}
+/* 間奏：下一句前面倒數 */
+#list .ln .cdn{display:inline-block;min-width:1.6em;margin-right:.35em;padding:0 .35em;border-radius:.4em;background:var(--fill);color:var(--bg);font-size:.62em;text-align:center;vertical-align:.18em;font-variant-numeric:tabular-nums}
+#list .ln .cdn:empty{display:none}
+#list .gap{font:700 calc(2.2 * var(--u) * var(--size)) var(--font);color:var(--dim);padding:calc(.5 * var(--u) * var(--size)) 0 calc(.5 * var(--u) * var(--size)) calc(2.2 * var(--u) * var(--size))}
 </style>
 </head>
 <body>
-<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (F)">🔍 歌詞</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面 (玩遊戲、開 OBS 時也看得到)">📌 置頂</button></div>
+<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="viewbtn" title="歌詞排法：多行 (整份歌詞慢慢往上滑，看得到前後好幾句) / 大字 (一次一句) (V)">☰ 多行</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (F)">🔍 歌詞</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面 (玩遊戲、開 OBS 時也看得到)">📌 置頂</button></div>
 <div id="modemenu">
   <button data-m="sing"><b>🎤 唱歌台</b><small>唱歌時顯示歌詞，休息時是點唱看板</small></button>
   <button data-m="chat"><b>💬 聊天台</b><small>看板為主，點播可以開關</small></button>
@@ -183,9 +208,10 @@ body.light #fd .msg.err{color:#c62828}
   <div id="msg"></div>
   <button id="msg-find" hidden>🔍 找歌詞</button>
 </div>
+<div id="list"><div class="in" id="list-in"></div></div>
 <div id="plain"></div>
 <div id="bar"><i></i></div>
-<div id="help">＋ ／ − 或滾輪：字的大小　← →：歌詞早 / 晚 0.25 秒　F：找歌詞　L：亮 / 暗　T：置頂</div>
+<div id="help">＋ ／ − 或滾輪：字的大小　← →：歌詞早 / 晚 0.25 秒　F：找歌詞　V：多行 / 大字　L：亮 / 暗　T：置頂</div>
 <div id="fd" role="dialog" aria-label="找歌詞"><div class="box">
   <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="fd-x" aria-label="關閉">×</button></header>
   <div class="body" data-pane="search">
@@ -231,6 +257,7 @@ function onLyrics(m){
   lyr = m;
   lines = m.synced ? prepare(m.lines) : [];
   fdNow();
+  buildList();
   last = '';
   const plain = !m.synced && (m.lines || []).length;
   $('#plain').style.display = plain ? 'block' : 'none';
@@ -247,7 +274,7 @@ function onState(m){
   playing = t.playing; track = t;
   $('#song').innerHTML = `<b>${esc(t.title)}</b>　${esc(t.artist || '')}`;
   if (changed){
-    lyr = null; lines = []; last = '';
+    lyr = null; lines = []; last = ''; buildList();
     if (pending && pending.track_id === t.track_id) onLyrics(pending);
     pending = null;
   }
@@ -278,6 +305,60 @@ function curWords(l, end){
 }
 
 let last = '', words = [];
+// ───── 多行 (整份歌詞慢慢往上滑) ─────
+let listView = false;
+try { listView = localStorage.getItem('prompter.view') === 'list'; } catch {}
+let listIdx = null, listY = null, listGapAt = -1;
+// 間奏很長 (超過 8 秒) 的地方插一行「♪ 間奏」，看得出這裡要停
+function buildList(){
+  const box = $('#list-in');
+  listIdx = null; listY = null; listGapAt = -1;
+  box.innerHTML = lines.map((l, i) => {
+    const prevEnd = i ? Math.min(l.t, lines[i - 1].t + singLen(lines[i - 1]) + 1.2) : 0;
+    const gap = i && l.t - prevEnd > 8 ? '<div class="gap">♪ 間奏</div>' : '';
+    return gap + `<div class="ln" data-i="${i}"><span class="cdn"></span>${lineHtml(l)}</div>`;
+  }).join('');
+}
+function applyView(){
+  $('#viewbtn').classList.toggle('on', listView);
+  $('#viewbtn').title = listView ? '現在：多行 (整份歌詞往上滑)。按一下改回大字一次一句 (V)' : '現在：大字一次一句。按一下改成多行，看得到前後好幾句 (V)';
+  listIdx = null; listY = null; last = '';
+}
+function toggleView(){ listView = !listView; try { localStorage.setItem('prompter.view', listView ? 'list' : 'big'); } catch {} applyView(); }
+$('#viewbtn').onclick = e => { e.stopPropagation(); toggleView(); };
+addEventListener('keydown', e => { if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) toggleView(); });
+applyView();
+// 每一格畫面：標出唱到哪一句、捲到讓這句在上面三分之一 (上面留幾句唱過的，下面看得到好幾句)
+function listFrame(t, idx, inGap, cur, end, nx){
+  const box = $('#list-in');
+  const focus = inGap ? idx + 1 : idx;
+  if (focus !== listIdx){
+    listIdx = focus;
+    box.querySelectorAll('.ln').forEach(el => {
+      const i = +el.dataset.i;
+      el.classList.toggle('past', i < focus || (inGap && i === idx));
+      el.classList.toggle('cur', i === idx && !inGap);
+      el.classList.toggle('up', i > focus - (inGap ? 1 : 0) && i <= focus + 2 && !(i === idx && !inGap));
+      const c = el.querySelector('.cdn'); if (c) c.textContent = '';
+    });
+  }
+  const el = box.querySelector(`.ln[data-i="${Math.max(0, focus)}"]`);
+  if (el){
+    const y = Math.round(el.offsetTop - $('#list').clientHeight * .3);
+    if (y !== listY){ listY = y; box.style.transform = `translateY(${-Math.max(0, y)}px)`; }
+    if (!inGap && cur){
+      const p = Math.max(0, Math.min(1, (t - cur.t) / Math.max(.5, end - cur.t)));
+      el.style.setProperty('--lp', (p * 100).toFixed(1) + '%');
+    }
+    const c = el.querySelector('.cdn');
+    if (c){
+      const left = inGap && nx ? nx.t - t : 99;
+      const s = left <= 3.2 ? String(Math.ceil(left) || '') : '';
+      if (c.textContent !== s) c.textContent = s;
+    }
+  }
+}
+
 function frame(){
   requestAnimationFrame(frame);
   const t = now() + offset;
@@ -296,6 +377,8 @@ function frame(){
   const end = cur ? Math.min(nx ? nx.t : cur.t + 8, cur.t + singLen(cur) + 1.2) : 0;
   const gapToNext = nx ? nx.t - t : Infinity;
   const inGap = idx < 0 || (cur && t > end + .3 && gapToNext > 1.2);
+  document.body.classList.toggle('list-on', listView);
+  if (listView){ listFrame(t, idx, inGap, cur, end, nx); return; }
   const key = idx + '|' + inGap;
   if (key !== last){
     last = key;
@@ -340,6 +423,7 @@ function frame(){
 }
 function setMsg(s){
   $('#msg-find').hidden = s !== '這首歌沒有歌詞';
+  if (s) document.body.classList.remove('list-on');
   if ($('#msg').textContent !== s){ $('#msg').textContent = s; if (s){ ['#prev', '#cur', '#next', '#next2'].forEach(x => $(x).innerHTML = ''); $('#cd').classList.remove('on'); last = ''; } }
 }
 
