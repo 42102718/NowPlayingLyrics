@@ -46,7 +46,7 @@ ASSETS = ROOT / "assets"  # 圖示
 DATA = Path(DATA_DIR)
 PORT = int(os.environ.get("PORT", 8765))
 POLL_INTERVAL = 0.2  # 秒
-VERSION = "1.8.6"
+VERSION = "1.8.7"
 APP_NAME = "Hummi 哼哼"
 UA = f"Hummi/{VERSION} (https://github.com/42102718/NowPlayingLyrics)"
 
@@ -822,6 +822,19 @@ def has_real_lyrics(lines) -> bool:
     return len(real) >= 3
 
 
+def _lyrics_end(lines):
+    """最後一句歌詞開始的時間 (秒)；沒有時間就是 None。"""
+    ts = [l["t"] for l in clean_lines(lines) if l.get("t") is not None and (l.get("text") or "").strip()]
+    return max(ts) if ts else None
+
+
+def _incomplete(lines, duration):
+    """歌詞是不是只有前半首：最後一句離歌曲結束還很久 (超過 1 分鐘，而且不到全曲 7 成)。
+    尾奏很長的歌最多是多找一次，找不到更完整的就照舊。"""
+    end = _lyrics_end(lines)
+    return end is not None and duration > 120 and duration - end > 60 and end < duration * 0.7
+
+
 _ODD_CHARS = re.compile("[﻿⺀-⿟]")
 
 
@@ -1175,6 +1188,7 @@ class Lyrics:
         if k in self.cache:
             return self.cache[k]
         result = await self._lrclib_exact(clean_title(title), clean_artist(artist), album, duration)
+        weak = False  # 找到的是別的歌手的同名歌 (只靠長度接近才收)：可能是翻唱，原文的找得到就換掉
         if not (result and result["synced"]):
             for t, a in title_variants(title, artist, music=not need_artist):
                 cands = self.rank(await self.search(t, a, duration=duration), t, a, duration,
@@ -1183,19 +1197,20 @@ class Lyrics:
                     r = await self.fetch(c)
                     if r and (r["synced"] or not result):
                         result = r
+                        weak = bool(artist) and not artist_matches(artist, c.get("artist"))
                         if r["synced"]:
                             break
                 if result and result["synced"]:
                     break
-        # 播放器的歌名是羅馬拼音：找原文歌名的版本 (沒找到、或找到的是羅馬拼音寫的歌詞時)
+        # 播放器的歌名是羅馬拼音：找原文歌名的版本 (沒找到、找到的是羅馬拼音寫的歌詞、或是別人的翻唱時)
         if artist and _LATIN_NAME.match(clean_title(title) or "x") and \
-                (not (result and result["synced"]) or _looks_romanized(result["lines"])):
+                (not (result and result["synced"]) or weak or _looks_romanized(result["lines"])):
             r = await self._romaji_title(title, artist, duration)
             if r is None and result and result["synced"] and _looks_romanized(result["lines"]):
                 r = await self._native_from_romanized(result["lines"], title, artist, duration)
             if r:
-                result = r
-        if not (result and result["synced"]) and artist:  # 英文歌手名對不上原文：用原文名字再找
+                result, weak = r, False
+        if (not (result and result["synced"]) or weak) and artist:  # 英文歌手名對不上原文：用原文名字再找
             r = await self._with_native(title, artist, duration)
             if r:
                 result = r
@@ -1203,6 +1218,11 @@ class Lyrics:
             result = await self._other_length(title, artist, duration)
         if not (result and result["synced"]) and duration:
             r = await self._artist_length(title, artist, duration, album)
+            if r:
+                result = r
+        if result and result.get("synced") and duration and _lyrics_end(result["lines"]) is not None \
+                and _incomplete(result["lines"], duration):
+            r = await self._more_complete(title, artist, duration, result)
             if r:
                 result = r
         result = result or {"source": None, "synced": False, "lines": []}
@@ -1425,6 +1445,38 @@ class Lyrics:
         except Exception as e:
             print("[fetch]", c.get("source"), e)
         return None
+
+    async def _more_complete(self, title, artist, duration, result):
+        """找到的歌詞在歌還沒唱完很久以前就結束了 (例如完整版的歌掛著動畫 TV 版 90 秒的歌詞)：
+        找同一首歌、唱得比較完整的版本。找不到就維持原本的。"""
+        have = _lyrics_end(result["lines"]) or 0
+        cands = []
+        for t, a in title_variants(title, artist, music=True)[:2]:
+            try:
+                cands += self.rank(await self.search(t, a, limit=12, duration=duration), t, a, duration)
+            except Exception as e:
+                print("[complete]", repr(e), flush=True)
+        seen, todo = set(), []
+        for c in cands:
+            if (c["source"], c["id"]) not in seen and c.get("synced") is not False:
+                seen.add((c["source"], c["id"]))
+                todo.append(c)
+        got = await asyncio.gather(*(self.fetch(c) for c in todo[:10]), return_exceptions=True)
+        # 照排名 (歌名、歌手、長度最像的在前面) 取第一個唱完整的；都不夠完整就取唱最久的。至少要多唱半分鐘才換
+        best, best_end = None, have + 30
+        for r in got:
+            if isinstance(r, dict) and r.get("synced") and has_real_lyrics(r["lines"]):
+                end = _lyrics_end(r["lines"])
+                if end is None or not (have + 30 <= end <= duration + 3):
+                    continue
+                if not _incomplete(r["lines"], duration):
+                    best, best_end = r, end
+                    break
+                if end >= best_end:
+                    best, best_end = r, end
+        if best:
+            print(f"[complete] 歌詞只到 {have:.0f}s，換成唱到 {best_end:.0f}s 的版本", flush=True)
+        return best
 
     async def _lrclib_exact(self, title, artist, album, duration):
         http = await self.session()

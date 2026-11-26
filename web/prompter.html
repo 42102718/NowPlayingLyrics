@@ -120,10 +120,51 @@ body:not(.playing) .bd-now .eq i{animation:none;height:30%}
 .sw i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
 .sw input:checked + i{background:var(--acc)}
 .sw input:checked + i::after{transform:translateX(12px)}
+
+/* 找歌詞 (跟主視窗、舞台同一套)：自動找錯了，直播中在這裡就能換 */
+#findbtn{flex:none;border:0;height:24px;padding:0 10px;border-radius:12px;background:rgba(127,127,127,.15);color:var(--fg);font:600 12px var(--font);cursor:pointer;white-space:nowrap}
+#findbtn:hover{background:rgba(127,127,127,.26)}
+#msg-find{margin-top:14px;align-self:flex-start;border:0;height:34px;padding:0 16px;border-radius:999px;background:var(--fg);color:var(--bg);font:700 13px var(--font);cursor:pointer}
+[hidden]{display:none!important}
+#fd{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(0,0,0,.45);backdrop-filter:blur(6px)}
+#fd.open{display:grid;animation:mmIn .18s ease-out}
+#fd .box{width:min(620px,calc(100vw - 24px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;
+  background:var(--bg);border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.5);color:var(--fg);font-family:var(--font);user-select:text}
+#fd header{display:flex;gap:4px;padding:10px 10px 0 12px;align-items:center}
+#fd header .tab{height:32px;padding:0 14px;border-radius:10px;border:0;background:none;color:var(--dim);font:600 13px var(--font);cursor:pointer}
+#fd header .tab.on{background:var(--card);color:var(--fg)}
+#fd header .x{margin-left:auto;width:32px;height:32px;border:0;border-radius:10px;background:none;color:var(--dim);font-size:20px;cursor:pointer}
+#fd header .x:hover{background:var(--card);color:var(--fg)}
+#fd .body{padding:12px 16px 16px;overflow:auto;display:flex;flex-direction:column;gap:10px;min-height:0}
+#fd .now{display:flex;align-items:center;gap:8px;min-height:30px;padding:6px 6px 6px 12px;border-radius:10px;background:var(--card);font:500 12px var(--font);color:var(--dim)}
+#fd .now b{color:var(--fg);font-weight:700}
+#fd .now span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fd .now button{flex:none;height:26px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--fg);font:600 12px var(--font);cursor:pointer}
+#fd .now button:hover{background:var(--card)}
+#fd form{display:flex;gap:8px}
+#fd input,#fd textarea{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);
+  color:var(--fg);font:500 14px var(--font);outline:none}
+#fd input:focus,#fd textarea:focus{border-color:var(--acc)}
+#fd textarea{height:200px;padding:10px 12px;resize:vertical;font:13px/1.5 Consolas,monospace}
+#fd .go{flex:none;height:38px;padding:0 18px;border-radius:10px;border:0;background:var(--fg);color:var(--bg);font:700 13px var(--font);cursor:pointer}
+#fd .go.ghost{background:var(--card);color:var(--fg)}
+#fd .msg{font-size:12px;color:var(--dim)}
+#fd .msg.err{color:#ff8a8a}
+body.light #fd .msg.err{color:#c62828}
+#fd .res{display:flex;flex-direction:column;gap:4px}
+#fd .res button{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;padding:9px 12px;border-radius:12px;border:0;
+  background:var(--card);color:var(--fg);font-family:var(--font);cursor:pointer}
+#fd .res button:hover{background:rgba(127,127,127,.2)}
+#fd .res button:disabled{opacity:.5;cursor:default}
+#fd .res .src{font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px;background:rgba(127,127,127,.2);white-space:nowrap}
+#fd .res .t{display:block;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fd .res .a{display:block;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fd .res .d{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+#fd .res .d.ok{color:#2fbf71;font-weight:700}
 </style>
 </head>
 <body>
-<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面 (玩遊戲、開 OBS 時也看得到)">📌 置頂</button></div>
+<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (F)">🔍 歌詞</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面 (玩遊戲、開 OBS 時也看得到)">📌 置頂</button></div>
 <div id="modemenu">
   <button data-m="sing"><b>🎤 唱歌台</b><small>唱歌時顯示歌詞，休息時是點唱看板</small></button>
   <button data-m="chat"><b>💬 聊天台</b><small>看板為主，點播可以開關</small></button>
@@ -140,10 +181,26 @@ body:not(.playing) .bd-now .eq i{animation:none;height:30%}
   <div class="l" id="next"></div>
   <div class="l" id="next2"></div>
   <div id="msg"></div>
+  <button id="msg-find" hidden>🔍 找歌詞</button>
 </div>
 <div id="plain"></div>
 <div id="bar"><i></i></div>
-<div id="help">＋ ／ − 或滾輪：字的大小　← →：歌詞早 / 晚 0.25 秒　L：亮 / 暗　T：置頂</div>
+<div id="help">＋ ／ − 或滾輪：字的大小　← →：歌詞早 / 晚 0.25 秒　F：找歌詞　L：亮 / 暗　T：置頂</div>
+<div id="fd" role="dialog" aria-label="找歌詞"><div class="box">
+  <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="fd-x" aria-label="關閉">×</button></header>
+  <div class="body" data-pane="search">
+    <div class="now" id="fd-now"><span id="fd-now-t"></span><button id="fd-reset" hidden title="不用手動選的，回到自動找到的歌詞">恢復自動</button></div>
+    <form id="fd-form"><input id="fd-title" placeholder="歌名"><input id="fd-artist" placeholder="歌手 (可留空)"><button class="go" type="submit">搜尋</button></form>
+    <div class="msg" id="fd-msg"></div>
+    <div class="res" id="fd-res"></div>
+  </div>
+  <div class="body" data-pane="paste" hidden>
+    <div class="msg">貼上歌詞。有時間標籤 [01:23.45] 的 LRC 會同步；沒有的話顯示成一般歌詞。</div>
+    <textarea id="fd-text" placeholder="[00:12.30]第一句歌詞&#10;[00:15.80]第二句歌詞"></textarea>
+    <div style="display:flex;gap:8px;align-items:center"><button class="go ghost" id="fd-file-btn">選擇 .lrc 檔…</button><input type="file" id="fd-file" accept=".lrc,.txt,text/plain" hidden>
+      <span class="msg" id="fd-pmsg"></span><button class="go" id="fd-apply" style="margin-left:auto">套用到這首歌</button></div>
+  </div>
+</div></div>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => (s || '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -173,6 +230,7 @@ function onLyrics(m){
   if (!track || m.track_id !== track.track_id){ pending = m; return; }
   lyr = m;
   lines = m.synced ? prepare(m.lines) : [];
+  fdNow();
   last = '';
   const plain = !m.synced && (m.lines || []).length;
   $('#plain').style.display = plain ? 'block' : 'none';
@@ -228,7 +286,7 @@ function frame(){
   $('#bar i').style.width = dur ? Math.min(100, now() / dur * 100) + '%' : '0';
   if (!track){ setMsg('沒有在播放音樂'); return; }
   if (!lyr){ setMsg('正在找歌詞…'); return; }
-  if (!lyr.synced){ return; }
+  if (!lyr.synced){ if (!(lyr.lines || []).length) setMsg('這首歌沒有歌詞'); return; }
   if (!lines.length){ setMsg('這首歌沒有歌詞'); return; }
   setMsg('');
   let idx = -1;
@@ -281,6 +339,7 @@ function frame(){
   });
 }
 function setMsg(s){
+  $('#msg-find').hidden = s !== '這首歌沒有歌詞';
   if ($('#msg').textContent !== s){ $('#msg').textContent = s; if (s){ ['#prev', '#cur', '#next', '#next2'].forEach(x => $(x).innerHTML = ''); $('#cd').classList.remove('on'); last = ''; } }
 }
 
@@ -425,7 +484,7 @@ addEventListener('keydown', e => {
   applyLook();
   try { localStorage.setItem('prompter.size', size); localStorage.setItem('prompter.light', light ? '1' : '0'); } catch {}
 });
-addEventListener('wheel', e => { if (document.body.classList.contains('face-board')) return; size = Math.max(.5, Math.min(2.6, +(size + (e.deltaY < 0 ? .05 : -.05)).toFixed(2))); applyLook();
+addEventListener('wheel', e => { if (document.body.classList.contains('face-board') || e.target.closest?.('#fd')) return; size = Math.max(.5, Math.min(2.6, +(size + (e.deltaY < 0 ? .05 : -.05)).toFixed(2))); applyLook();
   try { localStorage.setItem('prompter.size', size); } catch {} }, {passive: true});
 let uiT;
 addEventListener('mousemove', () => { document.body.classList.add('ui'); clearTimeout(uiT); uiT = setTimeout(() => document.body.classList.remove('ui'), 2500); });
@@ -460,6 +519,102 @@ $('#v-range').addEventListener('input', e => {
 });
 $('#v-range').addEventListener('click', e => e.stopPropagation());
 $('#v-btn').onclick = e => { e.stopPropagation(); send({type: 'duck'}); };
+
+// ───── 找歌詞 (跟主視窗、舞台同一套：/lyrics/search、/lyrics/use、/lyrics/import、/lyrics/reset) ─────
+const fd = $('#fd');
+let fdSeq = 0;
+const fdOpen = () => fd.classList.contains('open');
+function fdClose(){ fd.classList.remove('open'); }
+function fdTab(tab){
+  fd.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
+  fd.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== tab);
+}
+// 現在用的是哪個來源的歌詞；手動選過的可以恢復自動
+function fdNow(){
+  if (!fdOpen()) return;
+  const t = $('#fd-now-t');
+  if (!lyr) t.innerHTML = '正在找歌詞…';
+  else if (!(lyr.lines || []).length) t.innerHTML = '現在：<b>沒有找到歌詞</b>';
+  else t.innerHTML = `現在用的：<b>${esc(lyr.source || '?')}</b>` + (lyr.override ? '・手動指定' : '') + (lyr.ai ? '・AI 產生' : '')
+    + (!lyr.synced ? '・沒有時間軸' : '');
+  $('#fd-reset').hidden = !lyr?.override;
+}
+function openFind(){
+  if (!track) return;
+  // 預設搜尋字：拿掉 #標籤、【動態歌詞】、括號、「｜」後面的說明；上傳者是官方頻道時，歌手改從「歌手 - 歌名」拆
+  const CHANNEL = /官方頻道|官方频道|音樂頻道|音乐频道|NetEase\s*Cloud|網易雲音樂|网易云音乐|KKBOX|Records?\b|唱片|娛樂|娱乐|歌詞頻道|歌词频道|Entertainment/i;
+  const clean = s => (s || '').replace(/(^|[^A-Za-z0-9&])#[^\s#｜|【】\[\]]+/g, '$1 ')
+    .replace(/[\(\[【（「].*?[\)\]】）」]/g, ' ').replace(/(?:动态|動態|滚动|滾動|拼音)\s*(?:歌词|歌詞|lyrics?)/gi, ' ')
+    .split(/\s*[｜|]\s*/).map(x => x.trim()).filter(Boolean).join(' ')
+    .replace(/\s+-\s+Topic$/i, '').replace(/\s+/g, ' ').trim();
+  let qt = clean(track.title) || track.title || '', qa = clean(track.artist);
+  const dash = qt.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dash && (!qa || CHANNEL.test(qa))){ qa = dash[1].trim(); qt = dash[2].trim(); }
+  if (CHANNEL.test(qa)) qa = '';
+  $('#fd-title').value = qt;
+  $('#fd-artist').value = qa;
+  fd.classList.add('open'); fdTab('search'); fdNow(); fdSearch();
+  setTimeout(() => $('#fd-title').focus(), 50);
+}
+async function fdSearch(){
+  const title = $('#fd-title').value.trim(), artist = $('#fd-artist').value.trim();
+  if (!title) return;
+  const msg = $('#fd-msg'), box = $('#fd-res'), seq = ++fdSeq;
+  msg.className = 'msg'; msg.textContent = '搜尋中…'; box.innerHTML = '';
+  let list = [];
+  try { list = await (await fetch(`/lyrics/search?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`)).json(); }
+  catch { if (seq === fdSeq){ msg.className = 'msg err'; msg.textContent = '搜尋失敗，請檢查網路'; } return; }
+  if (seq !== fdSeq) return;
+  msg.textContent = list.length ? `找到 ${list.length} 個結果，點一個就套用。長度綠色的跟正在播的歌最接近。` : '沒有結果。試試只填歌名，或換成原文 / 英文歌名。';
+  const label = {lrclib: 'LRCLIB', netease: '網易雲', kugou: '酷狗', qq: 'QQ音樂', lyricsplus: 'Apple Music'};
+  const dur = track && track.duration;
+  for (const c of list){
+    const b = document.createElement('button');
+    b.innerHTML = '<span class="src"></span><span><span class="t"></span><span class="a"></span></span><span class="d"></span>';
+    b.querySelector('.src').textContent = label[c.source] || c.source;
+    b.querySelector('.t').textContent = c.title;
+    b.querySelector('.a').textContent = [c.artist, c.album].filter(Boolean).join(' · ') + (c.synced === false ? '　（未同步）' : '');
+    const d = b.querySelector('.d'); d.textContent = c.duration ? fmt(c.duration) : '?';
+    if (dur && c.duration && Math.abs(c.duration - dur) <= 3) d.classList.add('ok');
+    b.onclick = async () => {
+      box.querySelectorAll('button').forEach(x => x.disabled = true);
+      msg.className = 'msg'; msg.textContent = '套用中…';
+      try {
+        const r = await (await fetch('/lyrics/use', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(c)})).json();
+        if (r.ok) fdClose(); else { msg.className = 'msg err'; msg.textContent = r.error || '套用失敗'; }
+      } catch { msg.className = 'msg err'; msg.textContent = '套用失敗'; }
+      box.querySelectorAll('button').forEach(x => x.disabled = false);
+    };
+    box.appendChild(b);
+  }
+}
+$('#fd-form').onsubmit = e => { e.preventDefault(); fdSearch(); };
+$('#fd-x').onclick = fdClose;
+$('#fd-reset').onclick = async () => { await fetch('/lyrics/reset', {method: 'POST'}); fdClose(); };
+fd.onclick = e => { if (e.target === fd) fdClose(); };
+// 在找歌詞視窗裡打字：不要觸發看板的快捷鍵 (L 亮暗、T 置頂、+ - 字大小…)
+fd.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') fdClose(); });
+fd.querySelectorAll('.tab').forEach(t => t.onclick = () => fdTab(t.dataset.tab));
+$('#fd-file-btn').onclick = () => $('#fd-file').click();
+$('#fd-file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let text = new TextDecoder('utf-8').decode(buf);
+  if (text.includes('\uFFFD')) text = new TextDecoder('big5').decode(buf);
+  if (text.includes('\uFFFD')) text = new TextDecoder('gbk').decode(buf);
+  $('#fd-text').value = text; $('#fd-pmsg').textContent = f.name;
+};
+$('#fd-apply').onclick = async () => {
+  const text = $('#fd-text').value;
+  if (!text.trim()){ $('#fd-pmsg').textContent = '請先貼上歌詞'; return; }
+  const r = await (await fetch('/lyrics/import', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})})).json();
+  if (r.ok){ fdClose(); $('#fd-text').value = ''; $('#fd-pmsg').textContent = ''; }
+  else $('#fd-pmsg').textContent = r.error || '套用失敗';
+};
+$('#findbtn').onclick = e => { e.stopPropagation(); openFind(); };
+$('#msg-find').onclick = e => { e.stopPropagation(); openFind(); };
+addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) openFind(); });
 
 addEventListener('pywebviewready', applyPin);
 applyPin();

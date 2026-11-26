@@ -353,6 +353,13 @@ body.glass #ctl #c-play{box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 8px 20px
 
 /* ═════ 點歌 (舞台上的側邊抽屜；OBS 畫面不會出現) ═════ */
 #c-req{position:relative;font:17px "Segoe Fluent Icons","Segoe MDL2 Assets"!important}
+#c-find{font:17px "Segoe Fluent Icons","Segoe MDL2 Assets"!important}
+body.obs #c-find{display:none!important}
+#fd .now{display:flex;align-items:center;gap:8px;min-height:30px;padding:6px 6px 6px 12px;border-radius:10px;background:rgba(255,255,255,.06);font-size:12px;color:rgba(255,255,255,.55)}
+#fd .now b{color:#fff;font-weight:700}
+#fd .now span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fd .now button{flex:none;height:26px;padding:0 12px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:none;color:#fff;font:600 12px inherit;font-family:inherit;cursor:pointer}
+#fd .now button:hover{background:rgba(255,255,255,.1)}
 #c-req .badge{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#a78bff;box-shadow:0 0 0 2px rgba(20,18,30,.9);display:none}
 #c-req .badge.on{display:block}
 #rq{position:fixed;top:16px;right:16px;bottom:16px;width:360px;z-index:22;display:flex;flex-direction:column;border-radius:22px;overflow:hidden;
@@ -437,6 +444,7 @@ body.obs #rq,body.obs #rq-toasts,body.obs #c-req{display:none!important}
 <div id="fd" role="dialog" aria-label="找歌詞"><div class="box">
   <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="fd-x" aria-label="關閉">×</button></header>
   <div class="body" data-pane="search">
+    <div class="now" id="fd-now"><span id="fd-now-t"></span><button id="fd-reset" hidden title="不用手動選的，回到自動找到的歌詞">恢復自動</button></div>
     <form id="fd-form"><input id="fd-title" placeholder="歌名"><input id="fd-artist" placeholder="歌手 (可留空)"><button class="go" type="submit">搜尋</button></form>
     <div class="msg" id="fd-msg"></div>
     <div class="res" id="fd-res"></div>
@@ -454,6 +462,7 @@ body.obs #rq,body.obs #rq-toasts,body.obs #c-req{display:none!important}
   <button id="c-next" title="下一首 (Ctrl + →)">&#xF8AD;</button>
   <div class="bar"><span id="c-cur">0:00</span><div class="track" id="c-track"><i></i></div><span id="c-dur">0:00</span></div>
   <button id="c-req" title="點歌 (觀眾點的歌、待唱)">&#xE90B;<span class="badge"></span></button>
+  <button id="c-find" title="找歌詞：自動找到的不對，可以在這裡換一個 (L)">&#xE721;</button>
   <div class="vol"><button id="c-vbtn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="c-vrange" min="0" max="100" step="1" value="50" title="音樂音量"></div>
 </div>
 <button id="gear" title="舞台設定">⚙</button>
@@ -673,6 +682,7 @@ function onLyrics(m){
   lyr = m;
   lines = m.synced ? normalize(m.lines || []) : [];
   rebuild();
+  fdNow();
 }
 function onViz(m){
   levels = m.levels || levels;
@@ -1447,7 +1457,7 @@ function openFind(){
   if (CHANNEL.test(qa)) qa = '';
   $('#fd-title').value = qt;
   $('#fd-artist').value = qa;
-  fd.classList.add('open'); fdTab('search'); fdSearch();
+  fd.classList.add('open'); fdTab('search'); fdNow(); fdSearch();
   setTimeout(() => $('#fd-title').focus(), 50);
 }
 async function fdSearch(){
@@ -1483,6 +1493,17 @@ async function fdSearch(){
   }
 }
 $('#fd-form').onsubmit = e => { e.preventDefault(); fdSearch(); };
+// 現在用的是哪個來源的歌詞；手動選過的可以恢復自動
+function fdNow(){
+  if (!fd.classList.contains('open')) return;
+  const t = $('#fd-now-t'), L = lyr;
+  if (!L || L.loading) t.innerHTML = '正在找歌詞…';
+  else if (!(L.lines || []).length) t.innerHTML = '現在：<b>沒有找到歌詞</b>';
+  else t.innerHTML = '現在用的：<b></b>' + (L.override ? '・手動指定' : '') + (L.ai ? '・AI 產生' : '') + (!L.synced ? '・沒有時間軸' : '');
+  const b = t.querySelector('b'); if (b && L && (L.lines || []).length) b.textContent = L.source || '?';
+  $('#fd-reset').hidden = !L?.override;
+}
+$('#fd-reset').onclick = async () => { await fetch('/lyrics/reset', {method: 'POST'}); fd.classList.remove('open'); };
 $('#fd-x').onclick = () => fd.classList.remove('open');
 fd.onclick = e => { e.stopPropagation(); if (e.target === fd) fd.classList.remove('open'); };
 fd.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') fd.classList.remove('open'); });
@@ -1505,6 +1526,7 @@ $('#fd-apply').onclick = async () => {
   else $('#fd-pmsg').textContent = r.error || '套用失敗';
 };
 $('#find').onclick = e => { e.stopPropagation(); openFind(); };
+$('#c-find').onclick = e => { e.stopPropagation(); openFind(); };
 $('#nolyr-go').onclick = e => { e.stopPropagation(); openFind(); };
 $('#nolyr').addEventListener('click', e => e.stopPropagation());
 addEventListener('keydown', e => { if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.target.closest?.('input,select,textarea')) openFind(); });
