@@ -101,4 +101,5 @@ async def main():
               f"synced={res.get('synced')!s:5} 行={len(lines):3} {('配對到 ' + guess) if guess else ''}")
     print(f"\n{len(CASES) - len(bad) if not only else '?'}/{len(CASES)} OK ({time.time() - t0:.0f}s)\n失敗: {bad}")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

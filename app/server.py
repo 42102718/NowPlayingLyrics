@@ -835,6 +835,91 @@ def _incomplete(lines, duration):
     return end is not None and duration > 120 and duration - end > 60 and end < duration * 0.7
 
 
+# ───── 不同來源互相對照 (同一首歌，各來源的歌詞可能漏句、時間偏掉) ─────
+def _sung(lines):
+    """真正要唱的句子 (扣掉製作資訊、空行)，照時間排好。"""
+    return sorted([l for l in clean_lines(lines) if l.get("t") is not None and (l.get("text") or "").strip()],
+                  key=lambda l: l["t"])
+
+
+def _bigrams(lines):
+    t = re.sub(r"[\W_]+", "", to_trad(" ".join(l["text"] for l in lines)).lower())
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def _same_song(a, b):
+    """兩份歌詞是不是同一首 (字詞有大半一樣)。"""
+    A, B = _bigrams(a), _bigrams(b)
+    return bool(A and B) and len(A & B) / min(len(A), len(B)) >= 0.6
+
+
+def _align(a, b):
+    """兩份歌詞照順序對上「同一句」，回傳每一對的時間差 (b - a)。重複的副歌照出現順序一對一。"""
+    nb = [_norm(l["text"]) for l in b]
+    diffs, j = [], 0
+    for l in a:
+        k = _norm(l["text"])
+        for m in range(j, min(len(b), j + 8)):  # 只往後找幾句：漏句的地方跳過去
+            if nb[m] == k:
+                diffs.append(b[m]["t"] - l["t"])
+                j = m + 1
+                break
+    return diffs
+
+
+def _chars(lines):
+    """每一句的字 (拿掉標點、空白，簡轉繁、小寫)。各網站一句切得長短不同，但整首的字是一樣的。"""
+    return [re.sub(r"[\W_]+", "", to_trad(l["text"]).lower()) for l in lines]
+
+
+def _text_len(lines):
+    return sum(len(c) for c in _chars(lines))
+
+
+def _time_at(lines, fracs):
+    """唱到整首字數的某個比例 (0～1) 時是幾秒：一句裡的字照時間平均分到下一句開始 (最多 8 秒)。
+    這樣不管網站把兩句合成一句還是拆成兩句，同一個字算出來的時間都差不多。"""
+    cs = _chars(lines)
+    total = sum(len(c) for c in cs)
+    if not total:
+        return []
+    out, acc, i = [], 0, 0
+    for f in fracs:
+        k = f * total
+        while i < len(cs) - 1 and acc + len(cs[i]) <= k:
+            acc += len(cs[i])
+            i += 1
+        start = lines[i]["t"]
+        nxt = lines[i + 1]["t"] if i + 1 < len(lines) else start + 4
+        span = min(8.0, max(0.5, nxt - start))
+        out.append(start + span * ((k - acc) / max(1, len(cs[i]))))
+    return out
+
+
+_FRACS = [i / 20 for i in range(1, 20)]
+
+
+def _agree(a, b):
+    """兩份 (已經是同一首的) 歌詞是不是「一樣的版本」。回傳 (字一樣多, 時間一致)。
+    字數差不到 6%：內容一樣 (只是一句切法不同)；少很多就是漏句。
+    時間：整首切成 19 個點，比「唱到第幾個字」的時間，中位數差 1.2 秒以內就算一致。"""
+    la, lb = _text_len(a), _text_len(b)
+    text_ok = abs(la - lb) <= max(6, 0.06 * max(la, lb))
+    if not text_ok:  # 有一份漏句：只比兩份都有的開頭那段的時間 (第一句)
+        d = [abs(a[0]["t"] - b[0]["t"])]
+    else:
+        d = sorted(abs(x - y) for x, y in zip(_time_at(a, _FRACS), _time_at(b, _FRACS)))
+    return text_ok, (d[len(d) // 2] <= 1.2) if d else None
+
+
+def _holes(lines, duration):
+    """歌詞中間「沒有字」的時間加起來 (每段超過 12 秒才算)；用來比較哪一份漏句比較多。"""
+    ts = [l["t"] for l in lines]
+    if not ts:
+        return duration or 0
+    return sum(max(0, b - a - 12) for a, b in zip(ts, ts[1:]))
+
+
 _ODD_CHARS = re.compile("[﻿⺀-⿟]")
 
 
@@ -1225,6 +1310,15 @@ class Lyrics:
             r = await self._more_complete(title, artist, duration, result)
             if r:
                 result = r
+        if result and result.get("synced") and duration:  # 不知道歌多長就不比 (會拿到別的錄音版本來比)
+            try:  # 各來源互相對照：漏句、時間偏掉的版本換成大多數來源一致的版本 (最多花 6 秒)
+                r = await asyncio.wait_for(self._cross_check(title, artist, duration, result), 6)
+                if r:
+                    result = r
+            except asyncio.TimeoutError:
+                print("[cross] 對照逾時，用原本的", flush=True)
+            except Exception as e:
+                print("[cross]", repr(e), flush=True)
         result = result or {"source": None, "synced": False, "lines": []}
         if result["lines"]:
             result["lines"] = clean_lines(result["lines"], title, artist)
@@ -1445,6 +1539,73 @@ class Lyrics:
         except Exception as e:
             print("[fetch]", c.get("source"), e)
         return None
+
+    async def _cross_check(self, title, artist, duration, result):
+        """找到的歌詞拿去跟其他來源的同一首歌對照。
+        有兩個以上不同來源彼此一致、卻跟找到的不一致 (漏了幾句、中間空一大段、時間整個偏掉)，就換成大家一致的版本。
+        有別的來源跟找到的一致、或其他來源意見不一，就照舊 (寧可不換，也不要換錯)。"""
+        mine = _sung(result["lines"])
+        if len(mine) < 4:
+            return None
+        cands, seen = [], set()
+        for t, a in title_variants(title, artist, music=True)[:2]:
+            for c in self.rank(await self.search(t, a, limit=8, duration=duration), t, a, duration):
+                if (c["source"], c["id"]) not in seen and c.get("synced") is not False:
+                    seen.add((c["source"], c["id"]))
+                    cands.append(c)
+        got = await asyncio.gather(*(self.fetch(c) for c in cands[:10]), return_exceptions=True)
+        others, sigs = [], set()
+        for c, r in zip(cands, got):
+            if not isinstance(r, dict) or not r.get("synced"):
+                continue
+            ls = _sung(r["lines"])
+            if len(ls) < 4 or not _same_song(mine, ls):
+                continue
+            sig = (c["source"], len(ls), round(ls[0]["t"]), round(ls[-1]["t"]))
+            if sig in sigs:  # 同一個來源的複製品 (LRCLIB 常常同一份歌詞上傳好幾次)：只算一票
+                continue
+            sigs.add(sig)
+            others.append((c, r, ls))
+        if len(others) < 2:
+            return None
+        # 酷狗和 QQ 音樂是同一家公司 (騰訊音樂)，歌詞檔常常是同一份：算同一票
+        fam = lambda src: "tencent" if src in ("kugou", "qq") else src
+        my_src = fam(next((k for k, v in SOURCES.items() if v == result.get("source")), None))
+
+        def same_version(a, b):
+            n_ok, t_ok = _agree(a, b)
+            return n_ok and t_ok is not False
+
+        # 找到的這份：有別家網站跟它一致就不換
+        if any(fam(c["source"]) != my_src and same_version(mine, ls) for c, r, ls in others):
+            return None
+        # 其他版本裡「最多家網站一致」的 (至少兩家)
+        best, best_votes = None, 1
+        for c, r, ls in others:
+            votes = {fam(c2["source"]) for c2, r2, ls2 in others if c2 is c or same_version(ls, ls2)}
+            if len(votes) > best_votes:
+                best, best_votes = (c, r, ls), len(votes)
+        if not best:
+            return None
+        c, r, ls = best
+        text_ok, t_ok = _agree(mine, ls)
+        lm, lb = _text_len(mine), _text_len(ls)
+        why = None
+        if _incomplete(result["lines"], duration or 0) and not _incomplete(r["lines"], duration or 0):
+            why = "只有半首"
+        elif lm < 0.9 * lb:
+            why = f"少了幾句 (字數 {lm} / {lb})"
+        elif _holes(mine, duration) - _holes(ls, duration) >= 8:
+            why = "中間空了一段"
+        elif text_ok and t_ok is False:
+            why = "時間偏掉"
+        elif lm > 1.12 * lb:
+            why = f"多了別的內容 (字數 {lm} / {lb})"
+        if not why:
+            return None
+        print(f"[cross] {result.get('source')} 的歌詞{why} ({len(mine)} 句)，{best_votes} 個來源一致：改用 "
+              f"{SOURCES.get(c['source'], c['source'])} ({len(ls)} 句)", flush=True)
+        return r
 
     async def _more_complete(self, title, artist, duration, result):
         """找到的歌詞在歌還沒唱完很久以前就結束了 (例如完整版的歌掛著動畫 TV 版 90 秒的歌詞)：
