@@ -146,7 +146,10 @@ async def canonical(title, artist):
         cands = L.rank(await L.search(title, artist), title, artist, None)
     except Exception:
         return None, 0
+    want = server.version_tags(title)
     for c in cands[:6]:
+        if server.version_tags(c.get("title")) - want:
+            continue  # 「Rain Drop (Japanese Version)」不能當〈Rain Drop〉的標準答案
         r = await L.fetch(c)
         if r and r["synced"] and len([l for l in r["lines"] if l.get("text")]) >= 5 and (c.get("duration") or 0) > 60:
             return " ".join(l.get("text") or "" for l in r["lines"]), c.get("duration") or 0

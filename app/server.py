@@ -5,6 +5,7 @@ Hummi 哼哼 (舊名 Now Playing Lyrics) — 讀取 Windows 媒體工作階段 (
 執行：python server.py   然後打開 http://localhost:8765
 """
 import asyncio
+import contextvars
 import os
 import sys
 
@@ -448,7 +449,7 @@ def cover_base(title):
 
 # 標題直接寫了原唱：「稻香 (鋼琴版) [原唱: 周杰倫]」「Lemon (Originally by 米津玄師)」「小幸運 翻自 田馥甄」
 ORIG_SINGER = re.compile(
-    r"[\(\[【（「]\s*(?:原唱(?:者)?|原曲|翻自|cover\s*of|cover\s*[:：]|originally\s*(?:performed\s*)?by|orig\.?\s*by)\s*[:：]?\s*([^\)\]】）」]+?)\s*[\)\]】）」]"
+    r"[\(\[【（「［]\s*(?:原唱(?:者)?|原曲(?:歌手|アーティスト)?|オリジナル(?:歌手|アーティスト)|翻自|cover\s*of|cover\s*[:：]|originally\s*(?:performed\s*)?by|orig\.?\s*by)\s*[:：]?\s*([^\)\]】）」］]+?)\s*[\)\]】）」］]"
     r"|(?:^|\s)(?:原唱(?:者)?|翻自|originally\s*by)\s*[:：]?\s*(\S[^\(\[【（]*?)\s*$", re.I)
 
 
@@ -596,6 +597,42 @@ def _quote_repl(m):
     if inner and len(inner) <= 12 and not re.search(r"[\s,，。！？!?、]", inner):
         return f" {inner} "
     return " "
+
+
+# ───── 版本字樣：粵語版 / 國語版 / 合唱版 / Live / 伴奏…，同一首歌不同版本的歌詞不一樣 ─────
+WANT_TITLE = contextvars.ContextVar("WANT_TITLE", default="")
+_VERSION_RE = [
+    ("cant", r"粵語|粤语|廣東話|广东话|cantonese"),
+    ("mand", r"國語|国语|普通話|普通话|華語版|华语版|mandarin"),
+    ("hok", r"閩南語|闽南语|台語|台语|hokkien|taigi"),
+    ("jp", r"日語版|日语版|日文版|japanese\s*ver"),
+    ("en", r"英文版|英語版|英语版|english\s*ver"),
+    ("ko", r"韓語版|韩语版|韓文版|韩文版|korean\s*ver"),
+    ("duet", r"合唱版|對唱版|对唱版|\bduet\b"),
+    ("live", r"\blive\b|現場|现场|演唱會|演唱会"),
+    ("inst", r"伴奏|instrumental|off\s*vocal|karaoke|カラオケ|純音樂|纯音乐"),
+    ("remix", r"remix|\bdj\b|混音"),
+    ("acoustic", r"acoustic|不插電|不插电"),
+    ("speed", r"sped\s*up|加速版|slowed|降速|\b0\.\d+x\b"),
+    ("gender", r"女版|男版"),
+]
+_VERSION_C = [(k, re.compile(p, re.I)) for k, p in _VERSION_RE]
+LANG_TAGS = {"cant", "mand", "hok", "jp", "en", "ko"}
+
+
+def version_tags(title):
+    t = title or ""
+    return {k for k, r in _VERSION_C if r.search(t)}
+
+
+def version_penalty(want, got):
+    """候選的版本跟要找的不一樣就往後排 (不直接排除：網站的歌名常常沒寫版本)。"""
+    p = 0.0
+    for k in got - want:
+        p += 4.0 if k in LANG_TAGS else 2.0   # 多了「粵語版」= 幾乎一定是別的版本
+    for k in want - got:
+        p += 2.0 if k in LANG_TAGS else 1.0   # 要找粵語版，候選沒寫：可能是國語版
+    return p
 
 
 def clean_title(title: str) -> str:
@@ -1178,9 +1215,12 @@ class Lyrics:
                 print("[artist-length]", repr(e), flush=True)
                 return None
             hits = {}
+            want_lang = version_tags(title) & LANG_TAGS
             for c in cands:
                 if q_asian and not (q_asian & set(_ASIAN.findall(c.get("title") or ""))):
                     continue  # 「晴天」不可能是「等你下課」
+                if (version_tags(c.get("title")) & LANG_TAGS) != want_lang:
+                    continue  # 粵語版不能配到國語版 (長度常常一樣)
                 if artist_matches(a, c.get("artist")) and c.get("duration") and abs(c["duration"] - duration) <= 2:
                     hits.setdefault(_fnorm(PAREN.sub("", c.get("title") or "") or c.get("title") or ""), []).append(c)
             if len(hits) > 1:
@@ -1352,6 +1392,13 @@ class Lyrics:
         return None
 
     async def find(self, title, artist, album, duration, need_artist=False):
+        tok = WANT_TITLE.set(title)  # 這次要找的完整歌名 (含「粵語版」這類版本字樣)：排序候選時用
+        try:
+            return await self._find(title, artist, album, duration, need_artist)
+        finally:
+            WANT_TITLE.reset(tok)
+
+    async def _find(self, title, artist, album, duration, need_artist=False):
         k = self.key(title, artist)
         if k in self.overrides:
             return {**self.overrides[k], "override": True}
@@ -1410,6 +1457,15 @@ class Lyrics:
                 print("[cross] 對照逾時，用原本的", flush=True)
             except Exception as e:
                 print("[cross]", repr(e), flush=True)
+        if result and result.get("synced"):
+            try:  # 粵語版 / 國語版：網站上沒寫版本的那份可能是另一個語言的
+                r = await asyncio.wait_for(self._version_guard(title, artist, duration, result), 6)
+                if r:
+                    result = r
+            except asyncio.TimeoutError:
+                print("[version] 檢查逾時，用原本的", flush=True)
+            except Exception as e:
+                print("[version]", repr(e), flush=True)
         result = result or {"source": None, "synced": False, "lines": []}
         if result["lines"]:
             result["lines"] = clean_lines(result["lines"], title, artist)
@@ -1430,6 +1486,7 @@ class Lyrics:
         # 有任何來源找得到「同歌名 + 同歌手」：這首歌確實在，別的歌手的同名歌就一定是別首 (例如 OSKI 和 NCT U 都有〈OK!〉)
         artist_found = bool(artist) and any(
             title_matches(title, c.get("title")) and artist_matches(artist, c.get("artist")) for c in cands)
+        want = version_tags(WANT_TITLE.get() or title)
 
         def score(c):
             s = 0.0
@@ -1439,6 +1496,9 @@ class Lyrics:
                 if diff > 10:
                     return None  # 長度差太多，八成不是同一首
                 s += diff / 4
+            elif duration:
+                s += 1.0  # 不知道長度 (酷狗、QQ 常這樣)：不能確定是不是同一個版本，排在長度對得上的後面
+            s += version_penalty(want, version_tags(c.get("title")))
             tm = title_matches(title, c.get("title"))
             if tm == 0 and strict:
                 return None  # 歌名對不上：寧可找不到 (交給 AI)，也不要顯示別首歌的歌詞
@@ -1459,6 +1519,20 @@ class Lyrics:
 
     # ───── 搜尋 (五個來源同時) ─────
     async def search(self, title, artist, limit=8, duration=None):
+        # 同一首歌找歌詞時，對照、檢查版本會用一樣的條件再搜一次：2 分鐘內直接用上次的結果
+        sk = (title, artist, limit, duration)
+        sc = self.__dict__.setdefault("_scache", {})
+        hit = sc.get(sk)
+        if hit and time.time() - hit[0] < 120:
+            return list(hit[1])
+        out = await self._search(title, artist, limit, duration)
+        if out:
+            if len(sc) > 300:
+                sc.clear()
+            sc[sk] = (time.time(), out)
+        return list(out)
+
+    async def _search(self, title, artist, limit=8, duration=None):
         st, sa = to_simp(title), to_simp(artist)  # 中國的三個來源用簡體搜
         tasks = [asyncio.ensure_future(c) for c in (
             self._s_lrclib(title, artist, limit), self._s_netease(st, sa, limit), self._s_kugou(st, sa, limit),
@@ -1630,6 +1704,57 @@ class Lyrics:
                 return {"source": SOURCES["kugou"], "synced": True, "lines": lines} if has_real_lyrics(lines) else None
         except Exception as e:
             print("[fetch]", c.get("source"), e)
+        return None
+
+    async def _version_guard(self, title, artist, duration, result):
+        """同一首歌有不同語言的版本 (〈甲乙丙丁〉的國語版、粵語版長度一樣)：網站上有些歌名沒寫版本，內容卻是另一個語言。
+        用「歌名明確寫了版本」的那份當標準：
+          要找粵語版 → 找到的跟寫了「粵語版」的不一樣，就改用寫了的那份
+          要找原版 (沒寫版本) → 找到的其實是寫了「粵語版」的內容，就換成別份不是那個版本的
+        這位歌手沒有寫了語言版本的同名歌 (幾乎所有歌) 就什麼都不做。"""
+        want = version_tags(title) & LANG_TAGS
+        a0 = clean_artist(artist)
+        cands, seen = [], set()
+        for t, a in title_variants(title, artist, music=True)[:3]:
+            for c in await self.search(t, a, limit=10, duration=duration):
+                if (c["source"], c["id"]) in seen or not artist_matches(a0, c.get("artist")):
+                    continue
+                seen.add((c["source"], c["id"]))
+                cands.append(c)
+        base = clean_title(re.sub(r"[\(\[（【][^)\]）】]*[)\]）】]|\s+-\s+.*$", " ", title)) or title
+        bases = [base] + [t for t, _ in title_variants(base, artist)]  # 「甲乙丙丁Strangers」也要對得上「甲乙丙丁 (粵語版)」
+        tagged = [c for c in cands if c["source"] != "lyricsplus"  # Apple Music 那邊的「歌名」是我們搜的字，不是它真正的版本
+                  and version_tags(c.get("title")) & LANG_TAGS and any(title_matches(b, c.get("title")) for b in bases)
+                  and c.get("synced") is not False and (not duration or not c.get("duration") or abs(c["duration"] - duration) <= 10)]
+        if not tagged:
+            return None
+        refs = []  # (語言, 歌詞, 句子)
+        for c, r in zip(tagged[:4], await asyncio.gather(*(self.fetch(c) for c in tagged[:4]), return_exceptions=True)):
+            if isinstance(r, dict) and r.get("synced") and len(_sung(r["lines"])) >= 4:
+                refs.append((version_tags(c.get("title")) & LANG_TAGS, r, _sung(r["lines"])))
+        mine = _sung(result["lines"])
+        if want:
+            good = [x for x in refs if x[0] == want]
+            if not good or any(_same_song(mine, ls) for _, _, ls in good):
+                return None
+            print(f"[version] 找到的不是{'/'.join(want)}版，改用歌名寫了版本的那份", flush=True)
+            return good[0][1]
+        other = [ls for _, _, ls in refs]
+        if not any(_same_song(mine, ls) for ls in other):
+            return None
+        # 找到的其實是別的語言版本：照排名找一份不是那些版本的
+        plain, seen2 = [], set()
+        for b in bases:  # 每個歌名寫法都排一次 (「甲乙丙丁Strangers」排不到「甲乙丙丁」)
+            for c in self.rank(cands, b, a0, duration):
+                if (c["source"], c["id"]) not in seen2:
+                    seen2.add((c["source"], c["id"]))
+                    plain.append(c)
+        plain = [c for c in plain if not (version_tags(c.get("title")) & LANG_TAGS)]
+        for c, r in zip(plain[:6], await asyncio.gather(*(self.fetch(c) for c in plain[:6]), return_exceptions=True)):
+            if isinstance(r, dict) and r.get("synced") and len(_sung(r["lines"])) >= 4 \
+                    and not any(_same_song(_sung(r["lines"]), ls) for ls in other):
+                print(f"[version] 找到的其實是別的語言版本，改用 {SOURCES.get(c['source'], c['source'])}", flush=True)
+                return r
         return None
 
     async def _cross_check(self, title, artist, duration, result):

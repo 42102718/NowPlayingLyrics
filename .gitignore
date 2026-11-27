@@ -36,3 +36,5 @@ cloud/fix/node_modules/
 cloud/fix/.wrangler/
 cloud/fix/.admin
 cloud/fix/.salt
+tools/lyrics_tests/.audd_token
+tools/lyrics_tests/.acr_*
