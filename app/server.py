@@ -332,6 +332,57 @@ def traditionalize(result):
 
 
 # ───────────────────────── 來源辨識 ─────────────────────────
+_win_titles = {"t": 0.0, "v": []}
+_ytm_seen: dict = {}  # 確認過是 YouTube Music 網頁版的歌 (歌名, 歌手) → 時間：分頁切到後面也還認得
+
+
+def _browser_window_titles():
+    """所有瀏覽器視窗的標題 (每個視窗是它目前顯示的分頁)，1 秒內重複叫用快取。"""
+    now = time.time()
+    if now - _win_titles["t"] < 1.0:
+        return _win_titles["v"]
+    out = []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+
+        def cb(h, _):
+            n = u.GetWindowTextLengthW(h)
+            if n and u.IsWindowVisible(h):
+                c = ctypes.create_unicode_buffer(64)
+                u.GetClassNameW(h, c, 64)
+                if c.value.startswith("Chrome_WidgetWin") or c.value == "MozillaWindowClass":
+                    b = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(h, b, n + 1)
+                    out.append(b.value)
+            return True
+        u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(cb), 0)
+    except Exception:
+        pass
+    _win_titles.update(t=now, v=out)
+    return out
+
+
+def is_ytm_tab(title, artist):
+    """瀏覽器在播的是不是 YouTube Music 網頁版：分頁標題是「歌名 - YouTube Music」。
+    YouTube Music 上「影片」類的歌 (翻唱、自己上傳的) 沒有專輯，只看專輯會漏掉。
+    確認過一次就記住 (分頁切到後面、視窗標題變成別的分頁也還認得)。"""
+    title = (title or "").strip()
+    if not title:
+        return False
+    k = (title, artist or "")
+    if k in _ytm_seen:
+        return True
+    for w in _browser_window_titles():
+        if w.startswith(title) and "YouTube Music" in w[len(title):len(title) + 20]:
+            if len(_ytm_seen) > 200:
+                _ytm_seen.clear()
+            _ytm_seen[k] = time.time()
+            return True
+    return False
+
+
 def classify_source(app_id: str, title: str, artist: str) -> str:
     a = app_id.lower()
     if "spotify" in a:
@@ -1743,6 +1794,9 @@ class Media:
                 continue
             app = s.source_app_user_model_id
             src = classify_source(app, p.title, p.artist)
+            # YouTube Music 網頁版 (沒有專輯的「影片」類歌曲也認得)：只在「+瀏覽器音樂平台」或「全部」時讀
+            if src == "瀏覽器" and (config.get("browser_music") or not config.get("music_only", True))                     and is_ytm_tab(p.title, p.artist):
+                src = "YouTube Music"
             if pb.playback_status == PLAYING:
                 others.append((app, p.title, media_kind({"source": src, "app": app, "title": p.title, "artist": p.artist,
                                                 "duration": (tl.end_time - tl.start_time).total_seconds()})))
