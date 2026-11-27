@@ -153,7 +153,7 @@ class SongAlign:
             own(lyr)
             a, b = rec["a"], rec["b"]
             transform(lyr["lines"], a, b)
-            lyr["align"].update(a=a, b=round(b, 3), g=rec.get("g", 0), auto=bool(rec.get("auto")))
+            lyr["align"].update(a=a, b=round(b, 3), g=rec.get("g", 0), auto=rec.get("auto") or False)
         return lyr
 
     def _set(self, lyr, track, a, b, pts, g=None, auto=False):
@@ -165,7 +165,7 @@ class SongAlign:
         k = self.key(track)
         with self.lock:
             if pts and (a != 1.0 or abs(b) >= 0.05):
-                self.data[k] = {"sig": cur["sig"], "a": a, "b": round(b, 3), "pts": pts, "g": g, **({"auto": True} if auto else {})}
+                self.data[k] = {"sig": cur["sig"], "a": a, "b": round(b, 3), "pts": pts, "g": g, **({"auto": auto} if auto else {})}
             else:
                 self.data.pop(k, None)
                 pts = []
@@ -228,13 +228,30 @@ class SongAlign:
             return False
         cur = lyr["align"]
         rec = self.data.get(self.key(track))
-        if rec and rec.get("sig") == cur["sig"] and not rec.get("auto"):
-            return False  # 使用者對齊過、或按過「重設這首」(不要自動移)
+        if rec and rec.get("sig") == cur["sig"] and rec.get("auto") != True:
+            return False  # 使用者對齊過、按過「重設這首」(不要自動移)、或已經用了大家對好的時間
         s = sung(lyr["lines"])
         if not s or (cur.get("auto") and abs(cur["b"] - b) < 0.25 and cur["a"] == 1.0):
             return False
         raw = round((s[0][1] - cur["b"]) / cur["a"], 3)
         self._set(lyr, track, 1.0, round(b, 3), [[raw, round(raw + b, 3), 1]], g=0.0, auto=True)
+        return True
+
+    def cloud(self, lyr, track, a, b):
+        """大家對好的時間 (雲端共用修正)：這首自己沒對齊過才用；比聽片頭抓的準，會蓋掉自動的。回傳有沒有改。"""
+        if not lyr or not lyr.get("align"):
+            return False
+        cur = lyr["align"]
+        rec = self.data.get(self.key(track))
+        if rec and rec.get("sig") == cur["sig"] and not rec.get("auto"):
+            return False  # 自己對齊過、或按過「重設這首」
+        if cur.get("auto") == "cloud" and abs(cur["a"] - a) < 1e-4 and abs(cur["b"] - b) < 0.05:
+            return False
+        s = sung(lyr["lines"])
+        if not s:
+            return False
+        raw = round((s[0][1] - cur["b"]) / cur["a"], 3)
+        self._set(lyr, track, a, round(b, 3), [[raw, round(a * raw + b, 3), 1]], g=0.0, auto="cloud")
         return True
 
     def reset(self, lyr, track):

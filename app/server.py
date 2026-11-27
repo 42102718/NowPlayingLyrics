@@ -123,6 +123,9 @@ DEFAULT_CONFIG = {
     "notch_style": {"shape": "island", "color": "black", "hover": "smart"},  # 形狀 island/float/bar、顏色 black/album/theme、展開 smart/fast/click
     "wallpaper": {"enabled": False, "monitor": "primary"},
     "share": {"folder": "", "name": ""},
+    # 雲端共用修正：大家換的歌詞版本、對好的時間互相分享 (只送歌名雜湊和時間，不送個人資料)。
+    # id 是隨機的安裝 ID；admin 是開發者自己的管理密碼 (一個人修就算數)，一般使用者是空的
+    "cloud": {"enabled": True, "id": "", "admin": ""},
     "chat": {"channel": "", "token": "", "bot": "", "commands": "!song !歌名 !這什麼歌 !歌"},
     # 直播點歌單：open 開放點歌、auto_next 唱完自動下一首、per_user 每人同時最多幾首 (0 = 不限)、
     # platform 換歌時在哪裡打開搜尋 (auto 跟著現在的播放器 / spotify / ytmusic / youtube / none)、suffix 搜尋時加在後面的字 (例如「伴奏」)
@@ -201,6 +204,9 @@ def load_config():
         cfg["chat"].update({k: str(ch.get(k) or "") for k in ("channel", "token", "bot") if k in ch})
         if ch.get("commands"):
             cfg["chat"]["commands"] = str(ch["commands"])[:200]
+        cl = saved.get("cloud") or {}
+        cfg["cloud"] = {"enabled": bool(cl.get("enabled", True)), "id": str(cl.get("id") or "")[:40],
+                        "admin": str(cl.get("admin") or "")[:100]}
         sh = saved.get("share") or {}
         cfg["share"] = {"folder": str(sh.get("folder") or ""), "name": str(sh.get("name") or "")[:20]}
         wp = saved.get("wallpaper") or {}
@@ -1995,6 +2001,8 @@ async def align_cmd(kind, pos=None, index=None, delta=0.0, by="app"):
         ALIGN.reset(lyr, t)
     a = lyr.get("align") or {}
     print(f"[align] {kind} → a={a.get('a')} b={a.get('b')} 點={a.get('n')}", flush=True)
+    if CLOUD_UP is not None:
+        CLOUD_UP.set(t, a, float(config.get("offset", 0) or 0))
     await broadcast({"type": "lyrics", **lyr_view(lyr)})
     await broadcast({"type": "aligned", "track_id": t["track_id"], "kind": kind, "i": index if kind == "tap" else None,
                      "a": a.get("a", 1), "b": a.get("b", 0), "n": a.get("n", 0), "by": by})
@@ -2138,6 +2146,34 @@ def open_in_player(title, artist, where):
             webbrowser.open("https://open.spotify.com/search/" + urllib.parse.quote(q))
 AI = None    # ai_lyrics.AIEngine，在 poll_loop 開始時建立
 SHARE = None  # share.Share：和朋友共享歌詞
+CLOUD = None  # cloud_fix.CloudFix：雲端共用修正
+CLOUD_UP = None  # cloud_fix.AlignUploader：對齊結果晚一點再送 (連按好幾下只送最後的)
+
+
+async def cloud_pick(fix, track, res):
+    """大家選的歌詞版本 (很多人手動換成同一個)：抓那一份來用。自己手動選過的不換。"""
+    ref = ((fix or {}).get("pick") or {}).get("ref")
+    if not ref or res.get("override") or (res.get("ai") == "live"):
+        return res
+    r = await lyrics.fetch(ref)
+    if not (r and r.get("lines")) or (res.get("synced") and not r.get("synced")):
+        return res
+    r = traditionalize({**r, "lines": clean_lines(r["lines"], track["title"], track["artist"])})
+    if res.get("synced") and r.get("synced") and song_align.signature(res, res["lines"]) == song_align.signature(r, r["lines"]):
+        return res  # 本來找到的就是這份
+    print(f"[cloud] 用其他使用者選的版本 ({ref.get('source')}，{fix['pick'].get('n')} 人)", flush=True)
+    return {**r, "cloud": True, **({"inst": True} if res.get("inst") else {})}
+
+
+def cloud_align(fix, track, lyr):
+    """大家對好的時間：這個版本、自己沒對齊過才套用。回傳有沒有改。"""
+    al = (fix or {}).get("align")
+    if not al or not lyr or not (lyr.get("align") or {}).get("sig") == al.get("sig"):
+        return False
+    if ALIGN.cloud(lyr, track, float(al["a"]), float(al["b"])):
+        print(f"[cloud] 用其他使用者對好的時間 b={al['b']} ({al.get('n')} 人)", flush=True)
+        return True
+    return False
 LOOP = None
 clients: set[web.WebSocketResponse] = set()
 stage_clients: set[web.WebSocketResponse] = set()  # 舞台頁面 (要即時音量)
@@ -2173,11 +2209,21 @@ async def fetch_lyrics(track):
                                "kind": "short"}
             await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
         return
+    cq = asyncio.ensure_future(CLOUD.get(track["title"], track["artist"])) if CLOUD is not None else None
     res, inst = await resolve_lyrics(track, kind)
+    fix = None
+    if cq is not None:
+        try:
+            fix = await cq
+            if fix:
+                res = await cloud_pick(fix, track, res)
+        except Exception as e:
+            print("[cloud]", repr(e)[:120], flush=True)
     if kind == "video" and not res.get("synced") and not res.get("override"):
         res = {**res, "kind": "video"}
     if state["track"] and state["track"]["track_id"] == track["track_id"]:
         state["lyrics"] = ALIGN.apply({"track_id": track["track_id"], **res}, track)
+        cloud_align(fix, track, state["lyrics"])
         await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
         await apply_intro(track["track_id"])  # 伴奏：片頭已經量好了就馬上套用
         asyncio.ensure_future(add_translation())
@@ -2536,6 +2582,8 @@ async def poll_loop():
                 del rec[8:]
                 if cur["track_id"] != last_id:
                     last_id = cur["track_id"]
+                    if CLOUD_UP is not None:
+                        asyncio.ensure_future(CLOUD_UP.flush(last_id))  # 上一首對齊的結果馬上送出
                     print("[track]", cur["source"], cur["title"], "-", cur["artist"], "playing" if cur["playing"] else "paused", flush=True)
                     state["lyrics"] = None
                     if AI is not None:
@@ -2740,6 +2788,9 @@ async def ws_handler(request):
             elif d.get("type") == "layout" and d.get("value") in ('classic', 'mirror', 'center', 'immersive', 'vinyl', 'bento', 'editorial', 'stack', 'sidebar', 'sheet'):
                 config["layout"] = d["value"]
                 config_changed()
+            elif d.get("type") == "cloud":
+                config.setdefault("cloud", {})["enabled"] = bool(d.get("value"))
+                save_config()
             elif d.get("type") == "net_alert":
                 config["net_alert"] = bool(d.get("value"))
                 save_config()
@@ -3893,6 +3944,7 @@ def public_config():
     c["chat"] = {**config["chat"], "token": "", "has_token": bool(config["chat"].get("token"))}
     tl = config["translate"]  # 金鑰、email 不送給網頁 (OBS 的網頁也連得到 /ws)
     c["translate"] = {**tl, "deepl_key": "", "email": "", "has_key": bool(tl.get("deepl_key")), "has_email": bool(tl.get("email"))}
+    c["cloud"] = {"enabled": config.get("cloud", {}).get("enabled", True)}  # 安裝 ID、管理密碼不送給網頁
     return c
 
 
@@ -3918,7 +3970,13 @@ def start_chat():
 
 
 def init_share():
-    global SHARE
+    global SHARE, CLOUD, CLOUD_UP
+    try:
+        import cloud_fix
+        CLOUD = cloud_fix.CloudFix(config, _norm, UA, save_config)
+        CLOUD_UP = cloud_fix.AlignUploader(CLOUD)
+    except Exception as e:
+        print("[cloud] disabled:", repr(e))
     try:
         import share
         SHARE = share.Share(config, _norm, clean_title, clean_artist)
@@ -4209,7 +4267,12 @@ def make_app():
         res = await lyrics.fetch(c)
         if not res or not res["lines"]:
             return web.json_response({"ok": False, "error": "這個版本沒有歌詞內容，換一個試試"}, status=404)
-        return await apply_override(res, (str(c.get("title") or ""), str(c.get("artist") or "")))
+        out = await apply_override(res, (str(c.get("title") or ""), str(c.get("artist") or "")))
+        t = state["track"]
+        ref = CLOUD.ref(c) if CLOUD is not None else None
+        if t and ref and res.get("synced"):  # 分享給其他使用者：這首換成這個版本
+            asyncio.ensure_future(CLOUD.vote(t["title"], t["artist"], "pick", ref))
+        return out
 
     async def lyr_import(request):
         d = await request.json()
@@ -4222,6 +4285,8 @@ def make_app():
         t = state["track"]
         if t:
             lyrics.clear_override(t["title"], t["artist"])
+            if CLOUD is not None:  # 收回自己分享的版本
+                asyncio.ensure_future(CLOUD.vote(t["title"], t["artist"], "pick", ""))
             state["lyrics"] = None
             await broadcast({"type": "lyrics", "track_id": t["track_id"], "loading": True, "lines": []})
             asyncio.create_task(fetch_lyrics(t))

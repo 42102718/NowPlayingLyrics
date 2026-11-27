@@ -30,3 +30,9 @@ battery_history.json
 icon_preview.png
 icon_preview_compare.png
 devdata/
+
+# 雲端伺服器的套件 / 本機測試資料
+cloud/fix/node_modules/
+cloud/fix/.wrangler/
+cloud/fix/.admin
+cloud/fix/.salt

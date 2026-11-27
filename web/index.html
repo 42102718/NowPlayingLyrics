@@ -1465,6 +1465,12 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
       <p class="hint" id="share-msg"></p>
     </div>
   </section>
+  <section class="grp"><h3>和所有人一起修正歌詞</h3>
+    <p class="desc">你手動換的歌詞版本、按「對齊」調好的時間會分享出去；很多人都修得差不多的歌，其他人播的時候自動用修好的。只送歌名的雜湊和時間差，不送歌詞、帳號或任何個人資料。</p>
+    <div class="card">
+      <label class="row">分享並使用大家的修正 <span class="switch"><input type="checkbox" id="cloud-on"><span></span></span></label>
+    </div>
+  </section>
   </div>
 
   <!-- ───── 膠囊 ───── -->
@@ -1777,6 +1783,7 @@ function onState(m){
     if (performance.now() - apEdit > 1500) document.querySelectorAll('[data-ap]').forEach(i => i.checked = (cfg.auto_pause || {})[i.dataset.ap] !== false);
     if (performance.now() - apEdit > 1500){ $('#tb-progress').checked = cfg.taskbar_progress !== false; $('#notch-on').checked = cfg.notch !== false;
       $('#net-alert').checked = cfg.net_alert !== false;
+      $('#cloud-on').checked = cfg.cloud?.enabled !== false;
       document.querySelectorAll('#jp-reading [data-jp]').forEach(b => b.classList.toggle('on', b.dataset.jp === (cfg.jp_reading || 'off')));
       document.querySelectorAll('#ko-reading [data-ko]').forEach(b => b.classList.toggle('on', b.dataset.ko === (cfg.ko_reading || 'off')));
       const ns = cfg.notch_style || {};
@@ -1953,6 +1960,7 @@ function renderLyrics(){
     + (lyr.other_length ? '・這個版本長度不同，AI 正在對時間' : '')
     + (lyr.guessed ? `・依歌手和長度配對到〈${lyr.guessed_title || ''}〉，不對的話可以手動搜尋` : '')
     + (lyr.inst ? (lyr.scaled && Math.abs(lyr.scaled - 1) > .03 ? '・器樂版，原曲歌詞的時間是按長度推算的' : '・伴奏版，顯示原曲歌詞') : '')
+    + (lyr.cloud ? '・其他使用者選的版本' : '')
     + (alignedText(lyr) ? `・${alignedText(lyr)}` : '')
     + (lyr.ai ? '・AI 產生，可能有錯字' : '') + (!lyr.synced && aiActive() && !lyr.inst ? '・AI 對時中' : '')
     + (cfg?.overlay?.show_translation && lyr.tr_src ? `・翻譯：${lyr.tr_src}` : '')
@@ -3251,6 +3259,7 @@ document.querySelectorAll('#ko-reading [data-ko]').forEach(b => b.onclick = () =
 document.querySelectorAll('#jp-reading [data-jp]').forEach(b => b.onclick = () => { apEdit = performance.now();
   send({type: 'jp_reading', value: b.dataset.jp});
   document.querySelectorAll('#jp-reading [data-jp]').forEach(x => x.classList.toggle('on', x === b)); });
+$('#cloud-on').onchange = e => { apEdit = performance.now(); send({type: 'cloud', value: e.target.checked}); };
 $('#net-alert').onchange = e => { apEdit = performance.now(); send({type: 'net_alert', value: e.target.checked}); };
 for (const [id, k] of [['notch-shape', 'shape'], ['notch-color', 'color'], ['notch-hover', 'hover']])
   document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => { apEdit = performance.now();
