@@ -1267,7 +1267,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 <main id="app">
   <section id="left">
     <button id="sheet-handle" title="展開 / 收起控制"></button>
-    <div id="cover-wrap" class="paused"><div class="stk s1"></div><div class="stk s2"></div><div class="stk s3"></div><div id="cover-glow"></div><img id="cover" alt=""></div>
+    <div id="cover-wrap" class="paused"><div class="stk s1"></div><div class="stk s2"></div><div class="stk s3"></div><div id="cover-glow"></div><img id="cover" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div>
     <div class="meta">
       <button id="source" class="paused" title="切換來源"><span class="dot"></span><span id="source-name">等待中</span></button><span id="mood" title="依照音樂的能量和節奏判斷；動畫速度和光暈會跟著調整"></span>
       <h1 id="title">—</h1>
@@ -1869,9 +1869,10 @@ function loadArt(t){
   setArt(`/art?id=${encodeURIComponent(t.track_id)}&v=${t.art_v || 0}`);
 }
 
+const NO_ART = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';  // 透明的 1 像素：沒有封面時只顯示底色
 function setArt(url){
   const img = $('#cover'), bg = $('#bg-art');
-  if (!url){ img.removeAttribute('src'); bg.classList.remove('on'); return; }
+  if (!url){ img.src = NO_ART; bg.classList.remove('on'); return; }  // 不能拿掉 src：會顯示破圖的小圖示
   const pre = new Image();
   pre.onload = () => {
     img.src = url;

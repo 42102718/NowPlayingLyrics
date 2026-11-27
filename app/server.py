@@ -1832,8 +1832,9 @@ class Media:
             if h not in self.bad_hashes:
                 self.set_art(track_id, data)
                 return
-        # 沒有封面 / 只有 App 圖示：網頁播放器過幾秒還沒給真的封面，就上網找
-        if web and track_id not in self.art and track_id not in self.online_tried and now - first >= 4:
+        # 沒有封面 / 只有 App 圖示：網頁播放器過幾秒還沒給真的封面，就上網找。
+        # 音樂 App 也一樣 (Hummi 重開時 Spotify 已經在播，常常不會再給一次封面)，多等一下
+        if track_id not in self.art and track_id not in self.online_tried and now - first >= (4 if web else 8):
             self.online_tried.add(track_id)
             asyncio.create_task(self.online_art(track_id, cur.get("title") or "", cur.get("artist") or ""))
 
