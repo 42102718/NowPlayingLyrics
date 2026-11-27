@@ -1902,7 +1902,7 @@ function extractColors(img){
 
 function alignedText(l){
   const a = l && l.align;
-  return a && (a.a !== 1 || Math.abs(a.b || 0) >= .05) ? '已對齊：' + Align.describe(a).replace('這首：', '') : '';
+  return a && (a.a !== 1 || Math.abs(a.b || 0) >= .05) ? (a.auto ? '' : '已對齊：') + Align.describe(a).replace('這首：', '') : '';
 }
 function onLyrics(m){
   const prev = lyr;

@@ -162,7 +162,7 @@ async def main():
         n += 1
         server.lyrics.cache.clear()
         ref, dur = (await canonical(ct, ca)) if want in ("found", "any") else (None, 213)
-        FIX = {("后来", "Rene Liu"): 341, ("後來", "René Liu"): 341, ("光年之外", "GEM"): 235}  # 原文查到的是 Live / 热爱版：用正式版長度
+        FIX = {("后来", "Rene Liu"): 341, ("後來", "René Liu"): 341, ("Sunny Day 晴天", "Jay Chou"): 269, ("光年之外", "GEM"): 235}  # 原文查到的是 Live / 热爱版：用正式版長度
         if (title, artist) in FIX:
             dur = FIX[(title, artist)]
             ref = None

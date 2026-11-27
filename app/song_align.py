@@ -147,16 +147,16 @@ class SongAlign:
         sig = signature(lyr, lyr["lines"])
         rec = self.data.get(self.key(track))
         a, b = 1.0, 0.0
-        ok = bool(rec and rec.get("sig") == sig)
+        ok = bool(rec and rec.get("sig") == sig and "a" in rec)
         lyr["align"] = {"a": 1.0, "b": 0.0, "sig": sig, "n": len(rec["pts"]) if ok else 0}
         if ok:
             own(lyr)
             a, b = rec["a"], rec["b"]
             transform(lyr["lines"], a, b)
-            lyr["align"].update(a=a, b=round(b, 3), g=rec.get("g", 0))
+            lyr["align"].update(a=a, b=round(b, 3), g=rec.get("g", 0), auto=bool(rec.get("auto")))
         return lyr
 
-    def _set(self, lyr, track, a, b, pts, g=None):
+    def _set(self, lyr, track, a, b, pts, g=None, auto=False):
         cur = lyr["align"]
         g = cur.get("g", 0) if g is None else g
         if (a, b) != (cur["a"], cur["b"]):
@@ -165,12 +165,12 @@ class SongAlign:
         k = self.key(track)
         with self.lock:
             if pts and (a != 1.0 or abs(b) >= 0.05):
-                self.data[k] = {"sig": cur["sig"], "a": a, "b": round(b, 3), "pts": pts, "g": g}
+                self.data[k] = {"sig": cur["sig"], "a": a, "b": round(b, 3), "pts": pts, "g": g, **({"auto": True} if auto else {})}
             else:
                 self.data.pop(k, None)
                 pts = []
             self._save()
-        lyr["align"] = {**cur, "a": a, "b": round(b, 3), "n": len(pts), "g": g}
+        lyr["align"] = {**cur, "a": a, "b": round(b, 3), "n": 0 if auto else len(pts), "g": g, "auto": auto}
 
     def tap(self, lyr, track, target, index=None, g=0.0):
         """target = 這一刻在歌詞時鐘上的時間 (播放位置 + 全部歌曲共用的偏移 g)；index = 指定是哪一句 (沒給就找最近的一句)。
@@ -193,7 +193,7 @@ class SongAlign:
         else:
             raw = min(starts, key=lambda x: abs(target - (cur["a"] * x + cur["b"])))
         rec = self.data.get(self.key(track))
-        old = [list(p) + [1] * (3 - len(p)) for p in (rec["pts"] if rec and rec.get("sig") == cur["sig"] else [])]
+        old = [list(p) + [1] * (3 - len(p)) for p in (rec["pts"] if rec and rec.get("sig") == cur["sig"] and not rec.get("auto") else [])]
         pts = [p for p in old if abs(p[1] - target) > 1.0] + [[raw, round(target, 3), int(fixed)]]
         pts = pts[-MAX_PTS:]
         a, b = cur["a"], cur["b"]
@@ -221,13 +221,34 @@ class SongAlign:
         self._set(lyr, track, cur["a"], cur["b"] + delta, pts)
         return lyr["align"]
 
+    def auto(self, lyr, track, b):
+        """自動對齊 (伴奏的片頭長度是聽聲音抓的)：整首往後移 b 秒。使用者自己對齊過的就不動 (以使用者為準)。
+        回傳有沒有改。"""
+        if not lyr or not lyr.get("align"):
+            return False
+        cur = lyr["align"]
+        rec = self.data.get(self.key(track))
+        if rec and rec.get("sig") == cur["sig"] and not rec.get("auto"):
+            return False  # 使用者對齊過、或按過「重設這首」(不要自動移)
+        s = sung(lyr["lines"])
+        if not s or (cur.get("auto") and abs(cur["b"] - b) < 0.25 and cur["a"] == 1.0):
+            return False
+        raw = round((s[0][1] - cur["b"]) / cur["a"], 3)
+        self._set(lyr, track, 1.0, round(b, 3), [[raw, round(raw + b, 3), 1]], g=0.0, auto=True)
+        return True
+
     def reset(self, lyr, track):
         if not lyr or not lyr.get("align"):
             with self.lock:
                 if self.data.pop(self.key(track), None) is not None:
                     self._save()
             return None
+        was_auto = lyr["align"].get("auto")
         self._set(lyr, track, 1.0, 0.0, [])
+        if was_auto:  # 取消自動對齊：記住，下次播這首也不要自動移
+            with self.lock:
+                self.data[self.key(track)] = {"sig": lyr["align"]["sig"], "no_auto": True}
+                self._save()
         return lyr["align"]
 
 

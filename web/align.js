@@ -88,6 +88,7 @@
 
   function describe(a){
     if (!a || (a.a === 1 && Math.abs(a.b || 0) < 0.05)) return '這首：原本的時間 (還沒對齊)';
+    if (a.auto) return `這首：伴奏前面有片頭，自動延後 ${Math.abs(a.b).toFixed(1)} 秒`;
     const parts = [];
     if (Math.abs(a.b) >= 0.05) parts.push(`歌詞${a.b > 0 ? '延後' : '提早'} ${Math.abs(a.b).toFixed(1)} 秒`);
     if (a.a !== 1) parts.push(`${a.a > 1 ? '放慢' : '加快'} ${(Math.abs(a.a - 1) * 100).toFixed(1)}%`);
@@ -163,6 +164,8 @@
         const l = lyr && lyr.lines && lyr.lines[m.i];
         const who = l ? `對到「${(l.text || '').trim().slice(0, 14)}${(l.text || '').trim().length > 14 ? '…' : ''}」　` : '';
         showToast(`✓ ${who}${describe(m).replace('這首：', '')}，只套用這首`);
+      } else if (m.kind === 'auto'){
+        if (Math.abs(m.b || 0) >= 0.05) showToast(`✓ 伴奏前面有 ${Math.abs(m.b).toFixed(1)} 秒片頭，歌詞已自動往後移`);
       } else if (m.kind === 'nudge'){
         showToast(`✓ ${describe(m).replace('這首：', '')}`);
       } else {

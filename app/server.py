@@ -351,7 +351,10 @@ VIDEO_SITE = re.compile(
 SONG_WORD = re.compile(r"主題曲|主题曲|片頭曲|片头曲|片尾曲|插曲|\b(?:OP|ED|AMV|MV|lyrics?|full song|song)\b|歌詞|歌词|歌曲|翻唱", re.I)
 # 伴奏 / 卡拉 OK 版：沒有人聲，AI 聽不出歌詞；用原曲的歌詞 (伴奏通常跟原曲同一個編曲，時間對得上，正好跟著唱)
 INST_TAG = re.compile(
-    r"[\(\[【（「]?\s*(?:(?:ktv|KTV)\s*)?(?:純伴奏|纯伴奏|伴奏版?|伴唱版?|導唱|导唱|卡拉\s*ok|カラオケ|オフボーカル|"
+    r"[\(\[【（「]?\s*(?:(?:ktv|KTV)\s*)?(?:純伴奏|纯伴奏|伴奏版?|伴唱版?|導唱|导唱|卡拉\s*ok|(?:高音質)?カラオケ(?:音源)?|オフボーカル|"
+    # 日本的伴奏影片：ニコカラ、歌なし、ガイドメロディ付き、原曲キー、-2キー…
+    r"ニコカラ|歌なし|ボーカルなし|インスト(?:ゥルメンタル)?|on\s*vocal|ガイド(?:メロ(?:ディ)?)?(?:付き|つき|なし|無し|あり|有り)|"
+    r"原曲キー(?:\s*[±+\-−]?\s*\d+)?|[±+\-−]\s*\d+\s*キー|キー\s*[±+\-−]\s*\d+|"
     r"karaoke(?:\s*ver(?:sion|\.)?)?|instrumental(?:\s*ver(?:sion|\.)?)?|\binst\.?(?=\W|$)|off\s*vocal|"
     r"消音版?|去人聲版?|去人声版?|無人聲版?|无人声版?|"
     # 器樂翻奏 (鋼琴版、吉他版、八音盒…)：一樣沒有人聲，用原曲歌詞
@@ -425,11 +428,20 @@ def scale_lines(lines, k):
     return out
 
 
+# 伴奏影片標題裡的說明 (只有確定是伴奏時才拿掉，一般歌詞影片也會寫「歌詞付き」)
+KARA_NOTE = re.compile(r"歌詞付き(?:フル)?|歌詞あり|字幕付き|フル(?:ver\.?|バージョン)?|高音質|音源|ガイド(?:メロ(?:ディ)?)?|"
+                       r"(?:練習|れんしゅう)用|full\s*ver(?:sion|\.)?|with\s*lyrics|lyrics", re.I)
+
+
 def strip_inst(title):
-    """「晴天 (伴奏)」「晴天 KTV伴奏版」→「晴天」；不是伴奏版就回傳 None。"""
+    """「晴天 (伴奏)」「晴天 KTV伴奏版」「【カラオケ】マリーゴールド / あいみょん【ガイドなし】」→ 原本的歌名；不是伴奏版就回傳 None。"""
     if not INST_TAG.search(title or ""):
         return None
+    # 【】裡全是伴奏說明的整段拿掉 (日本的伴奏影片把說明都放在【】裡)
+    title = re.sub(r"【[^】]*】", lambda m: " " if INST_TAG.search(m.group(0)) or KARA_NOTE.search(m.group(0)) else m.group(0), title)
     t = INST_TAG.sub(" ", title)
+    t = re.sub(r"[\(\[（「]\s*(?:" + KARA_NOTE.pattern + r")(?:[・/、\s]*(?:" + KARA_NOTE.pattern + r"))*\s*[\)\]）」]", " ", t, flags=re.I)
+    t = re.sub(r"(?<!\S)(?:歌詞付き(?:フル)?|字幕付き)(?!\S)", " ", t)
     t = re.sub(r"\b(?:ktv|KTV)\b|純音樂|纯音乐", " ", t)
     t = re.sub(r"[\(\[【（「]\s*[\)\]】）」]", " ", t)  # 拿掉後剩下的空括號
     return re.sub(r"\s+", " ", t).strip(" -–—|｜/*") or None
@@ -1022,6 +1034,9 @@ def _pick_alias(title, duration, hits, album=None):
     return None
 
 
+_NATIVE_TITLE = re.compile(r"[぀-ヿ一-鿿가-힯]")  # 歌名有假名、漢字、韓文
+
+
 class Lyrics:
     def __init__(self, override_path):
         self.cache: dict[str, dict] = {}
@@ -1190,6 +1205,19 @@ class Lyrics:
                     names.append(n)
         return names[:2]
 
+    async def _native_version(self, title, artist, duration):
+        """同一首歌、不是羅馬拼音寫的同步歌詞 (各來源的候選一個一個看)。"""
+        t = clean_title(title)
+        try:
+            cands = self.rank(await self.search(t, clean_artist(artist), limit=10, duration=duration), t, clean_artist(artist), duration)
+        except Exception:
+            return None
+        for c in cands[:8]:
+            r = await self.fetch(c)
+            if r and r["synced"] and r["lines"] and not _looks_romanized(r["lines"]):
+                return r
+        return None
+
     async def _with_native(self, title, artist, duration):
         """用原文歌手名再找一次 (歌名不變)。"""
         for n in await self.native_artists(artist):
@@ -1295,6 +1323,12 @@ class Lyrics:
                 r = await self._native_from_romanized(result["lines"], title, artist, duration)
             if r:
                 result, weak = r, False
+        # 歌名是原文 (日文 / 中文 / 韓文)，找到的歌詞卻是羅馬拼音寫的 (LRCLIB 常有)：換成原文的版本
+        if result and result.get("synced") and _NATIVE_TITLE.search(clean_title(title) or "") and _looks_romanized(result["lines"]):
+            r = await self._native_version(title, artist, duration)
+            if r:
+                print(f"[native-lyrics] {title}: 找到的是羅馬拼音，改用原文的版本", flush=True)
+                result = r
         if (not (result and result["synced"]) or weak) and artist:  # 英文歌手名對不上原文：用原文名字再找
             r = await self._with_native(title, artist, duration)
             if r:
@@ -1876,6 +1910,64 @@ def now_pos():
     return t["position"] + ((time.time() - t["ts"]) if t["playing"] else 0)
 
 
+INTRO: dict = {}  # track_id -> 伴奏從頭播時，播放器真的開始出聲的位置 (秒)
+INTRO_LEVEL = 0.006  # 音量表超過這個才算有聲音 (片頭的標題畫面通常是完全無聲)
+
+
+async def watch_intro(track):
+    """伴奏 / 卡拉 OK 影片從頭播的時候，聽播放器什麼時候真的開始出聲 = 片頭有多長。
+    原曲的歌詞是照原曲 (音樂幾乎一開始就有聲音) 對的，伴奏影片前面常多了幾秒標題畫面，歌詞就整段早了那幾秒。
+    只看播放器自己的音量表 (不錄音、很省資源；遊戲、Discord 的聲音不算)。"""
+    tid, app = track["track_id"], track.get("app") or ""
+    try:
+        import audio_ctl
+    except Exception:
+        return
+    t0, hits, first, last_pos = time.monotonic(), 0, None, None
+    while time.monotonic() - t0 < 60:
+        t = state["track"]
+        if not t or t["track_id"] != tid:
+            return
+        pos = now_pos()
+        if pos is None or pos > 25:
+            return  # 不是從頭播 (或已經播很久了)：不量
+        if last_pos is not None and t["playing"] and abs(pos - last_pos) > 1.5:
+            return  # 拖了進度條
+        last_pos = pos
+        if t["playing"]:
+            try:
+                pk = audio_ctl.peak(app)
+            except Exception:
+                return
+            if pk > INTRO_LEVEL:
+                hits += 1
+                first = pos if hits == 1 else first
+                if hits >= 3:  # 連續 0.15 秒有聲音才算 (避免一個雜音)
+                    INTRO[tid] = first
+                    print(f"[intro] {track['title']}: {first:.2f}s 開始有聲音", flush=True)
+                    await apply_intro(tid)
+                    return
+            else:
+                hits, first = 0, None
+        await asyncio.sleep(0.05)
+
+
+async def apply_intro(tid):
+    """伴奏的片頭長度知道了、歌詞也找到了：整首往後移 (使用者自己對齊過的不動)。"""
+    onset, t, lyr = INTRO.get(tid), state["track"], state["lyrics"]
+    if onset is None or not t or t["track_id"] != tid or not lyr or lyr.get("track_id") != tid             or not lyr.get("inst") or not lyr.get("synced") or lyr.get("ai") or lyr.get("scaled"):
+        return
+    shift = onset - 0.3 if onset >= 1.2 else 0.0  # 原曲通常 0.3 秒內就有聲音；差不到 1 秒當成沒有片頭
+    if shift <= 0 and not (lyr.get("align") or {}).get("auto"):
+        return
+    if ALIGN.auto(lyr, t, shift):
+        print(f"[intro] 歌詞往後移 {shift:.2f}s", flush=True)
+        await broadcast({"type": "lyrics", **lyr_view(lyr)})
+        a = lyr.get("align") or {}
+        await broadcast({"type": "aligned", "track_id": tid, "kind": "auto", "a": a.get("a", 1), "b": a.get("b", 0),
+                         "n": 0, "auto": True, "by": "auto"})
+
+
 async def align_cmd(kind, pos=None, index=None, delta=0.0, by="app"):
     """按一下對齊 / 微調 / 重設：改目前的歌詞時間、記住，所有畫面 (主視窗、看板、舞台、浮動歌詞、膠囊) 一起換。"""
     t, lyr = state["track"], state["lyrics"]
@@ -2087,6 +2179,7 @@ async def fetch_lyrics(track):
     if state["track"] and state["track"]["track_id"] == track["track_id"]:
         state["lyrics"] = ALIGN.apply({"track_id": track["track_id"], **res}, track)
         await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
+        await apply_intro(track["track_id"])  # 伴奏：片頭已經量好了就馬上套用
         asyncio.ensure_future(add_translation())
         if AI is not None:
             if res.get("ai") and res.get("heard", 1.0) < 0.95:  # 上次沒聽完整：這次繼續聽，補齊後更新
@@ -2204,12 +2297,33 @@ async def add_translation():
         await broadcast({"type": "lyrics", **lyr_view(lyr)})
 
 
+def inst_pairs(t):
+    """伴奏影片的標題常把原唱寫在歌名旁邊：「マリーゴールド / あいみょん」「新時代 - Ado」→ [(歌名, 原唱), (反過來)]。"""
+    parts = re.split(r"\s+[/／]\s+|\s+[-–—]\s+|\s*／\s*", t or "", maxsplit=1)
+    if len(parts) != 2 or not all(p.strip() for p in parts):
+        return []
+    a, b = parts[0].strip(), parts[1].strip()
+    return [(a, b), (b, a)]
+
+
 async def resolve_lyrics(track, kind="music"):
     """找這首歌的歌詞 (不廣播)：回傳 (結果, 是不是伴奏版的原曲歌名)。測試也直接呼叫這個。"""
-    # 一般影片：歌手 (頻道) 也要對得上才算，避免標題剛好跟某首歌同名
     inst = inst_title(track)
-    res = await lyrics.find(inst or track["title"], track["artist"], track["album"], track["duration"],
-                            need_artist=(kind == "video"))
+    ov = lyrics.overrides.get(lyrics.key(track["title"], track["artist"]))
+    if inst and ov:  # 伴奏版手動選過的歌詞 (存的是播放器上的歌名)
+        return {**ov, "override": True, "inst": True}, inst
+    res = None
+    for tt, aa in inst_pairs(inst) if inst else []:
+        # 伴奏影片的「歌手」是上傳的頻道，標題裡寫的才是原唱：用標題裡的歌名 + 原唱找
+        r = await lyrics.find(tt, aa, track["album"], track["duration"])
+        if r.get("synced"):
+            print(f"[inst] {track['title']} → {tt} / {aa}", flush=True)
+            res, inst = r, tt
+            break
+    if res is None:
+        # 一般影片：歌手 (頻道) 也要對得上才算，避免標題剛好跟某首歌同名
+        res = await lyrics.find(inst or track["title"], track["artist"], track["album"], track["duration"],
+                                need_artist=(kind == "video"))
     cover = None if inst else cover_base(track["title"])
     if cover and not res.get("synced") and not res.get("override"):
         # 翻唱 / 女聲版 / 0.8x…：歌手常是翻唱的人，長度也可能不同 → 用原唱的版本，按比例調時間
@@ -2226,7 +2340,13 @@ async def resolve_lyrics(track, kind="music"):
         # 先挑「原唱」(搜尋結果裡被提到最多次的歌手)，翻奏長度跟原曲不同就按比例調整時間。
         # 不能只看長度：同名的別首歌長度剛好差不多就會配錯 (Way Back Home 配到同名的中文歌)
         singer = orig_singer(track["title"])[1]  # 標題寫了原唱就用原唱找
-        alt = await inst_scaled(inst, singer or track["artist"], track.get("duration") or 0)
+        alt = None
+        for tt, aa in ([] if singer else inst_pairs(inst))[:1]:  # 「歌名 / 原唱」
+            alt = await inst_scaled(tt, aa, track.get("duration") or 0)
+            if alt:
+                inst = tt
+        if alt is None:
+            alt = await inst_scaled(inst, singer or track["artist"], track.get("duration") or 0)
         if alt is None and not track.get("duration"):
             alt = await lyrics.find(inst, "", track["album"], 0)
         if alt and alt.get("synced"):
@@ -2269,10 +2389,12 @@ async def inst_scaled(title, artist, dur):
             r = await lyrics.fetch(c)
             if not (r and r["synced"] and r["lines"]):
                 continue
-            k = dur / od
-            lines = clean_lines(scale_lines(r["lines"], k), title, artist)
+            # 長度只差一點 (伴奏前面多了片頭、後面多了結尾)：速度其實一樣，不要拉長 (拉長會讓前面差好幾秒)；
+            # 片頭多長由播放時聽聲音來抓 (watch_intro)。差很多才是真的改了速度，按比例調。
+            k = 1.0 if abs(dur - od) <= max(15.0, od * 0.08) else dur / od
+            lines = clean_lines(scale_lines(r["lines"], k) if k != 1.0 else r["lines"], title, artist)
             print(f"[inst] {title}: 用 {c.get('artist')} 的原曲歌詞，時間 ×{k:.2f} ({od:.0f}s → {dur:.0f}s)", flush=True)
-            return traditionalize({**r, "lines": lines, "scaled": round(k, 3)})
+            return traditionalize({**r, "lines": lines, **({"scaled": round(k, 3)} if k != 1.0 else {})})
     return None
 
 
@@ -2420,6 +2542,8 @@ async def poll_loop():
                         AI.set_job(None)  # 上一首交給 AI 精修
                     await broadcast({"type": "lyrics", "track_id": last_id, "loading": True, "lines": []})
                     asyncio.create_task(fetch_lyrics(track))
+                    if inst_title(track):  # 伴奏：量片頭有多長
+                        asyncio.create_task(watch_intro(track))
             else:
                 state["track"] = None
                 last_id = None
