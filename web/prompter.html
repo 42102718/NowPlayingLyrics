@@ -122,8 +122,8 @@ body:not(.playing) .bd-now .eq i{animation:none;height:30%}
 .sw input:checked + i::after{transform:translateX(12px)}
 
 /* 找歌詞 (跟主視窗、舞台同一套)：自動找錯了，直播中在這裡就能換 */
-#findbtn{flex:none;border:0;height:24px;padding:0 10px;border-radius:12px;background:rgba(127,127,127,.15);color:var(--fg);font:600 12px var(--font);cursor:pointer;white-space:nowrap}
-#findbtn:hover{background:rgba(127,127,127,.26)}
+#findbtn,#alignbtn{flex:none;border:0;height:24px;padding:0 10px;border-radius:12px;background:rgba(127,127,127,.15);color:var(--fg);font:600 12px var(--font);cursor:pointer;white-space:nowrap}
+#alignbtn:hover,#findbtn:hover{background:rgba(127,127,127,.26)}
 #msg-find{margin-top:14px;align-self:flex-start;border:0;height:34px;padding:0 16px;border-radius:999px;background:var(--fg);color:var(--bg);font:700 13px var(--font);cursor:pointer}
 [hidden]{display:none!important}
 #fd{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(0,0,0,.45);backdrop-filter:blur(6px)}
@@ -166,14 +166,14 @@ body.light #fd .msg.err{color:#c62828}
 #viewbtn{flex:none;border:0;height:24px;padding:0 10px;border-radius:12px;background:rgba(127,127,127,.15);color:var(--fg);font:600 12px var(--font);cursor:pointer;white-space:nowrap}
 #viewbtn:hover{background:rgba(127,127,127,.26)}
 #viewbtn.on{background:var(--fg);color:var(--bg)}
-body.face-board #viewbtn{display:none}
+body.face-board #viewbtn,body.face-board #alignbtn{display:none}
 #list{position:absolute;inset:38px 18px 22px;overflow:hidden;display:none;
   -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 9%,#000 86%,transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 9%,#000 86%,transparent 100%)}
 body.list-on #list{display:block}
 body.list-on #wrap{display:none!important}
 body.face-board #list{display:none!important}
 #list .in{will-change:transform;transition:transform .7s cubic-bezier(.22,.8,.3,1)}
-#list .ln{position:relative;font:800 calc(3.6 * var(--u) * var(--size))/1.32 var(--font);color:var(--fg);opacity:.5;
+#list .ln{cursor:pointer;position:relative;font:800 calc(3.6 * var(--u) * var(--size))/1.32 var(--font);color:var(--fg);opacity:.5;
   padding:calc(.7 * var(--u) * var(--size)) 0 calc(.7 * var(--u) * var(--size)) calc(2.2 * var(--u) * var(--size));word-break:break-word;transition:opacity .35s,color .35s}
 #list .ln.past{opacity:.26}
 #list .ln.up{opacity:.78}
@@ -189,7 +189,7 @@ body.face-board #list{display:none!important}
 </style>
 </head>
 <body>
-<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="viewbtn" title="歌詞排法：多行 (整份歌詞慢慢往上滑，看得到前後好幾句) / 大字 (一次一句) (V)">☰ 多行</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (F)">🔍 歌詞</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面 (玩遊戲、開 OBS 時也看得到)">📌 置頂</button></div>
+<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="viewbtn" title="歌詞排法：多行 (整份歌詞慢慢往上滑，看得到前後好幾句) / 大字 (一次一句) (V)">☰ 多行</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (F)">🔍 歌詞</button><button id="alignbtn" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)">⏱ 對齊</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面 (玩遊戲、開 OBS 時也看得到)">📌 置頂</button></div>
 <div id="modemenu">
   <button data-m="sing"><b>🎤 唱歌台</b><small>唱歌時顯示歌詞，休息時是點唱看板</small></button>
   <button data-m="chat"><b>💬 聊天台</b><small>看板為主，點播可以開關</small></button>
@@ -211,7 +211,7 @@ body.face-board #list{display:none!important}
 <div id="list"><div class="in" id="list-in"></div></div>
 <div id="plain"></div>
 <div id="bar"><i></i></div>
-<div id="help">＋ ／ − 或滾輪：字的大小　← →：歌詞早 / 晚 0.25 秒　F：找歌詞　V：多行 / 大字　L：亮 / 暗　T：置頂</div>
+<div id="help">＋ ／ − 或滾輪：字的大小　← →：歌詞早 / 晚 0.25 秒　F：找歌詞　A：對齊　V：多行 / 大字　L：亮 / 暗　T：置頂</div>
 <div id="fd" role="dialog" aria-label="找歌詞"><div class="box">
   <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="fd-x" aria-label="關閉">×</button></header>
   <div class="body" data-pane="search">
@@ -227,6 +227,7 @@ body.face-board #list{display:none!important}
       <span class="msg" id="fd-pmsg"></span><button class="go" id="fd-apply" style="margin-left:auto">套用到這首歌</button></div>
   </div>
 </div></div>
+<script src="/align.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => (s || '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -255,6 +256,7 @@ function onLyrics(m){
   if (m.loading) return;
   if (!track || m.track_id !== track.track_id){ pending = m; return; }
   lyr = m;
+  Align.lyrics(m);
   lines = m.synced ? prepare(m.lines) : [];
   fdNow();
   buildList();
@@ -274,6 +276,7 @@ function onState(m){
   playing = t.playing; track = t;
   $('#song').innerHTML = `<b>${esc(t.title)}</b>　${esc(t.artist || '')}`;
   if (changed){
+    Align.track(t.track_id);
     lyr = null; lines = []; last = ''; buildList();
     if (pending && pending.track_id === t.track_id) onLyrics(pending);
     pending = null;
@@ -316,8 +319,12 @@ function buildList(){
   box.innerHTML = lines.map((l, i) => {
     const prevEnd = i ? Math.min(l.t, lines[i - 1].t + singLen(lines[i - 1]) + 1.2) : 0;
     const gap = i && l.t - prevEnd > 8 ? '<div class="gap">♪ 間奏</div>' : '';
-    return gap + `<div class="ln" data-i="${i}"><span class="cdn"></span>${lineHtml(l)}</div>`;
+    return gap + `<div class="ln" data-i="${i}" title="這句剛開始唱時點一下：歌詞對齊到這裡"><span class="cdn"></span>${lineHtml(l)}</div>`;
   }).join('');
+  box.querySelectorAll('.ln').forEach(el => el.onclick = () => {
+    const i = lyr?.lines ? lyr.lines.indexOf(lines[+el.dataset.i]) : -1;
+    if (i >= 0) Align.tap(i);
+  });
 }
 function applyView(){
   $('#viewbtn').classList.toggle('on', listView);
@@ -556,6 +563,7 @@ function connect(){
     else if (m.type === 'chat_song'){ asks.unshift({user: m.user, title: m.title, at: Date.now() / 1000}); asks = asks.slice(0, 20); renderBoard(); }
     else if (m.type === 'volume') showVol(m, true);
     else if (m.type === 'lyrics') onLyrics(m);
+    else if (m.type === 'aligned' && m.track_id === track?.track_id) Align.msg(m);
   };
 }
 addEventListener('keydown', e => {
@@ -697,6 +705,9 @@ $('#fd-apply').onclick = async () => {
   else $('#fd-pmsg').textContent = r.error || '套用失敗';
 };
 $('#findbtn').onclick = e => { e.stopPropagation(); openFind(); };
+Align.init({send, pos: () => now(), offset: () => offset});
+$('#alignbtn').onclick = e => { e.stopPropagation(); Align.toggle(); };
+addEventListener('keydown', e => { if ((e.key === 'a' || e.key === 'A') && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) Align.toggle(); });
 $('#msg-find').onclick = e => { e.stopPropagation(); openFind(); };
 addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) openFind(); });
 

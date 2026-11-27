@@ -169,7 +169,7 @@ class FoliaBridge:
         if lyr and lyr.get("track_id") == t["track_id"] and not lyr.get("loading"):
             lines = lyr.get("lines") or []
             lk = (lyr.get("source"), lyr.get("synced"), len(lines), lines[0].get("text") if lines else "",
-                  lyr.get("override"), bool(t.get("has_art")))
+                  lyr.get("override"), bool(t.get("has_art")), str((lyr.get("align") or {}).get("a")) + str((lyr.get("align") or {}).get("b")))
         return (t["track_id"], lk, bool(t.get("has_art")), bool((self.config.get("overlay") or {}).get("show_translation")))
 
     def push(self, t, lyr):

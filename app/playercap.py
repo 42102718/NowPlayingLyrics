@@ -152,7 +152,7 @@ class PlayerCapHub:
             return
         lines = self.lines(t)
         lyr = self.state.get("lyrics") or {}
-        lkey = (lyr.get("track_id"), lyr.get("source"), len(lines), lines[0]["text"] if lines else "", self.offset())
+        lkey = (lyr.get("track_id"), lyr.get("source"), len(lines), lines[0]["text"] if lines else "", self.offset(), str(lyr.get("align")))
         pos = self.position(t)
         msgs = []
         if t["track_id"] != last.get("tid"):

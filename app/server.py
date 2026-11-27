@@ -1864,6 +1864,48 @@ class Media:
 # ───────────────────────── 伺服器 ─────────────────────────
 media = Media()
 lyrics = Lyrics(str(DATA / "lyrics_overrides.json"))
+import song_align  # noqa: E402
+ALIGN = song_align.SongAlign(DATA / "song_align.json")  # 每首歌各自的歌詞對齊 (按一下對齊)
+
+
+def now_pos():
+    """伺服器這邊估的播放位置 (全域快捷鍵用；網頁會送自己畫面上的位置)。"""
+    t = state["track"]
+    if not t:
+        return None
+    return t["position"] + ((time.time() - t["ts"]) if t["playing"] else 0)
+
+
+async def align_cmd(kind, pos=None, index=None, delta=0.0, by="app"):
+    """按一下對齊 / 微調 / 重設：改目前的歌詞時間、記住，所有畫面 (主視窗、看板、舞台、浮動歌詞、膠囊) 一起換。"""
+    t, lyr = state["track"], state["lyrics"]
+    if not t or not lyr or lyr.get("track_id") != t["track_id"]:
+        return
+    if kind == "tap":
+        if pos is None:
+            pos = now_pos()
+        if pos is None:
+            return
+        g = float(config.get("offset", 0) or 0)
+        r = ALIGN.tap(lyr, t, pos + g, index, g)
+        if not r:
+            await broadcast({"type": "aligned", "track_id": t["track_id"], "error": "這首沒有同步歌詞，不能對齊", "by": by})
+            return
+        if r[1] is None:
+            await broadcast({"type": "aligned", "track_id": t["track_id"], "by": by,
+                             "error": f"點的那句跟現在差了 {song_align.MAX_JUMP} 秒以上，應該是點錯了，沒有改"})
+            return
+        index = r[0]
+    elif kind == "nudge":
+        if ALIGN.nudge(lyr, t, delta) is None:
+            return
+    else:
+        ALIGN.reset(lyr, t)
+    a = lyr.get("align") or {}
+    print(f"[align] {kind} → a={a.get('a')} b={a.get('b')} 點={a.get('n')}", flush=True)
+    await broadcast({"type": "lyrics", **lyr_view(lyr)})
+    await broadcast({"type": "aligned", "track_id": t["track_id"], "kind": kind, "i": index if kind == "tap" else None,
+                     "a": a.get("a", 1), "b": a.get("b", 0), "n": a.get("n", 0), "by": by})
 
 # ───────────────── 用一句歌詞找歌 ─────────────────
 _cc_s = None
@@ -2043,7 +2085,7 @@ async def fetch_lyrics(track):
     if kind == "video" and not res.get("synced") and not res.get("override"):
         res = {**res, "kind": "video"}
     if state["track"] and state["track"]["track_id"] == track["track_id"]:
-        state["lyrics"] = {"track_id": track["track_id"], **res}
+        state["lyrics"] = ALIGN.apply({"track_id": track["track_id"], **res}, track)
         await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
         asyncio.ensure_future(add_translation())
         if AI is not None:
@@ -2438,6 +2480,12 @@ async def ws_handler(request):
             elif d.get("type") == "offset":
                 config["offset"] = round(float(d["value"]), 2)
                 config_changed()
+            elif d.get("type") == "align":  # 按一下對齊 (pos = 那個畫面上的播放位置；i = 點的是哪一句)
+                op = d.get("op") or "tap"
+                await align_cmd(op if op in ("tap", "nudge", "reset") else "tap",
+                                pos=float(d["pos"]) if d.get("pos") is not None else None,
+                                index=int(d["i"]) if d.get("i") is not None else None,
+                                delta=max(-5.0, min(5.0, float(d.get("d") or 0))), by=str(d.get("by") or "app")[:12])
             elif d.get("type") == "overlay":
                 patch = {k: v for k, v in (d.get("patch") or {}).items() if k in config["overlay"]}
                 config["overlay"].update(patch)
@@ -3650,6 +3698,7 @@ def start_hotkeys():
             "duck": music_duck,
             "window": toggle_main_window,
             "stage": open_stage,
+            "align": lambda: LOOP and asyncio.run_coroutine_threadsafe(align_cmd("tap", by="hotkey"), LOOP),
         }).start()
     except Exception as e:
         print("[hotkeys] disabled:", repr(e))
@@ -3975,6 +4024,10 @@ def make_app():
         return web.FileResponse(WEB / "prompter.html", headers={"Cache-Control": "no-store"})
     app.router.add_get("/prompter", prompter_page)
 
+    async def align_js(request):  # 按一下對齊 (主視窗、看板、舞台共用)
+        return web.FileResponse(WEB / "align.js", headers={"Cache-Control": "no-store", "Content-Type": "text/javascript; charset=utf-8"})
+    app.router.add_get("/align.js", align_js)
+
     async def queue_page(request):  # OBS 用的點歌單 (透明背景)
         return web.FileResponse(WEB / "queue.html", headers={"Cache-Control": "no-store"})
     app.router.add_get("/queue", queue_page)
@@ -4020,7 +4073,7 @@ def make_app():
                                                     result, "manual"))
         if AI is not None:
             AI.set_job(None)
-        state["lyrics"] = {"track_id": t["track_id"], **result, "override": True}
+        state["lyrics"] = ALIGN.apply({"track_id": t["track_id"], **result, "override": True}, t)
         schedule_translation()
         await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
         return web.json_response({"ok": True, "source": result["source"], "synced": result["synced"]})
@@ -4067,7 +4120,7 @@ def make_app():
         try:
             ok, msg = await share.publish_lrclib(await lyrics.session(), UA, clean_title(t["title"]),
                                                  clean_artist(t["artist"]), t.get("album") or "",
-                                                 t.get("duration") or 0, cur["lines"])
+                                                 t.get("duration") or 0, song_align.true_lines(cur))
         except Exception as e:
             ok, msg = False, f"上傳失敗：{e!r}"[:160]
         return web.json_response({"ok": ok, "error": "" if ok else msg, "msg": msg})

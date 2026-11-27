@@ -353,8 +353,8 @@ body.glass #ctl #c-play{box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 8px 20px
 
 /* ═════ 點歌 (舞台上的側邊抽屜；OBS 畫面不會出現) ═════ */
 #c-req{position:relative;font:17px "Segoe Fluent Icons","Segoe MDL2 Assets"!important}
-#c-find{font:17px "Segoe Fluent Icons","Segoe MDL2 Assets"!important}
-body.obs #c-find{display:none!important}
+#c-find,#c-align{font:17px "Segoe Fluent Icons","Segoe MDL2 Assets"!important}
+body.obs #c-find,body.obs #c-align{display:none!important}
 #fd .now{display:flex;align-items:center;gap:8px;min-height:30px;padding:6px 6px 6px 12px;border-radius:10px;background:rgba(255,255,255,.06);font-size:12px;color:rgba(255,255,255,.55)}
 #fd .now b{color:#fff;font-weight:700}
 #fd .now span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -463,6 +463,7 @@ body.obs #rq,body.obs #rq-toasts,body.obs #c-req{display:none!important}
   <div class="bar"><span id="c-cur">0:00</span><div class="track" id="c-track"><i></i></div><span id="c-dur">0:00</span></div>
   <button id="c-req" title="點歌 (觀眾點的歌、待唱)">&#xE90B;<span class="badge"></span></button>
   <button id="c-find" title="找歌詞：自動找到的不對，可以在這裡換一個 (L)">&#xE721;</button>
+  <button id="c-align" title="對齊歌詞：太快 / 太慢時，聽到一句開始唱就點那一句，整首對好，下次也記得 (A)">&#xE916;</button>
   <div class="vol"><button id="c-vbtn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="c-vrange" min="0" max="100" step="1" value="50" title="音樂音量"></div>
 </div>
 <button id="gear" title="舞台設定">⚙</button>
@@ -524,6 +525,7 @@ body.obs #rq,body.obs #rq-toasts,body.obs #c-req{display:none!important}
 </aside>
 <div id="rq-toasts"></div></aside>
 <div id="rq-toasts"></div>
+<script src="/align.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const MODES = [['float','浮空','一句句浮上來'],['fly','飛入','字從四面飛來'],['bounce','彈跳','唱到的字跳起'],
@@ -585,6 +587,7 @@ function connect(){
     else if (m.type === 'viz') onViz(m);
     else if (m.type === 'chat_song') showAsk(m);
     else if (m.type === 'stage_opt') applyLive(m.opt);
+    else if (m.type === 'aligned' && !OBS && m.track_id === track?.track_id) Align.msg(m);
   };
 }
 let askTimer = 0;
@@ -605,9 +608,10 @@ function onState(m){
   playing = t.playing;
   track = t;
   if (changed){
+    Align.track(t.track_id);
     lyr = null; lines = []; onTrack(t);
     // 歌詞有時候比「正在播什麼」先到：先收著，現在套用
-    if (pendingLyr && pendingLyr.track_id === t.track_id){ lyr = pendingLyr; lines = lyr.synced ? normalize(lyr.lines || []) : []; }
+    if (pendingLyr && pendingLyr.track_id === t.track_id){ lyr = pendingLyr; Align.lyrics(lyr); lines = lyr.synced ? normalize(lyr.lines || []) : []; }
     pendingLyr = null;
     rebuild();
   }
@@ -680,6 +684,7 @@ function onLyrics(m){
   if (m.loading) return;
   if (!track || m.track_id !== track.track_id){ pendingLyr = m; return; }
   lyr = m;
+  Align.lyrics(m);
   lines = m.synced ? normalize(m.lines || []) : [];
   rebuild();
   fdNow();
@@ -1527,6 +1532,9 @@ $('#fd-apply').onclick = async () => {
 };
 $('#find').onclick = e => { e.stopPropagation(); openFind(); };
 $('#c-find').onclick = e => { e.stopPropagation(); openFind(); };
+Align.init({send: sendWs, pos: () => now(), offset: () => cfgOffset, toast: !OBS});
+$('#c-align').onclick = e => { e.stopPropagation(); Align.toggle(); };
+addEventListener('keydown', e => { if ((e.key === 'a' || e.key === 'A') && !OBS && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) Align.toggle(); });
 $('#nolyr-go').onclick = e => { e.stopPropagation(); openFind(); };
 $('#nolyr').addEventListener('click', e => e.stopPropagation());
 addEventListener('keydown', e => { if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.target.closest?.('input,select,textarea')) openFind(); });

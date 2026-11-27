@@ -400,6 +400,7 @@ body.settings-only #settings h2{display:none}
   font:500 13px var(--font);cursor:pointer;text-align:left}
 #lyr-menu > button:hover{background:rgba(var(--ink),.08)}
 #lyr-menu .fi{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-size:14px;width:18px;color:rgba(var(--ink),.7)}
+#align-st{margin-left:auto;padding-left:10px;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 #lyr-menu .offset{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid rgba(var(--ink),.07);margin-top:4px;font:500 13px var(--font)}
 #lyr-menu .offset span.lbl{flex:1;color:rgba(var(--ink),.75)}
 #lyr-menu .offset button{width:30px;height:30px;border-radius:8px;border:1px solid var(--glass-b);background:rgba(var(--ink),.05);color:var(--hi);cursor:pointer;font-size:15px}
@@ -1309,7 +1310,8 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
   <button id="btn-lyrpaste"><span class="fi">&#xE77F;</span>貼上 / 匯入 LRC</button>
   <button id="btn-find"><span class="fi">&#xE8B6;</span>用一句歌詞找歌</button>
   <button id="btn-publish" title="把這首歌的同步歌詞公開上傳到 LRCLIB 開放歌詞資料庫，所有人之後都查得到"><span class="fi">&#xE898;</span>上傳到 LRCLIB (公開)</button>
-  <div class="offset"><span class="lbl">歌詞時間</span><button id="off-minus" title="歌詞提早 0.25 秒 (←)">−</button>
+  <button id="btn-align" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)"><span class="fi">&#xE916;</span>對齊這首歌詞<small id="align-st"></small></button>
+  <div class="offset" title="所有歌曲一起提早 / 延後 (例如藍牙耳機有延遲)。只有這首不準的話，用上面的「對齊這首歌詞」"><span class="lbl">所有歌一起調</span><button id="off-minus" title="歌詞提早 0.25 秒 (←)">−</button>
     <span id="offset-val">±0.00s</span><button id="off-plus" title="歌詞延後 0.25 秒 (→)">+</button></div>
 </div>
 <aside id="settings" aria-label="設定">
@@ -1598,7 +1600,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
   </section>
   <section class="grp"><h3>快捷鍵與工作列</h3>
     <div class="card">
-      <label class="row" title="Ctrl + Alt + P / , / . / ↑ / ↓ / W / S，在遊戲和其他程式裡也能用">全域快捷鍵 (遊戲中也能用) <span class="switch"><input type="checkbox" id="hotkeys-on"><span></span></span></label>
+      <label class="row" title="Ctrl + Alt + P / , / . / ↑ / ↓ / W / S / A，在遊戲和其他程式裡也能用">全域快捷鍵 (遊戲中也能用) <span class="switch"><input type="checkbox" id="hotkeys-on"><span></span></span></label>
       <p class="hint" id="hotkeys-hint">Ctrl + Alt + P 播放 / 暫停、 , . 切歌、 ↑ ↓ 音量、 M 壓低音樂。 <a href="#" id="keys-open" style="color:#b9a6ff">所有快捷鍵 (?)</a></p>
       <label class="row" title="工作列的 Hummi 圖示上顯示這首歌播到哪 (暫停時變黃色)">工作列顯示播放進度 <span class="switch"><input type="checkbox" id="tb-progress"><span></span></span></label>
     </div>
@@ -1720,6 +1722,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
   </div>
 </div>
 
+<script src="/align.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const els = { lyrics:$('#lyrics'), right:$('#right'), status:$('#status'), statusText:$('#status-text'), statusSub:$('#status-sub') };
@@ -1749,10 +1752,12 @@ function connect(){
     if (m.type === 'queue'){ onQueue(m); return; }
     if (m.type === 'volume'){ onVolume(m); if (performance.now() - volDrag > 400) showVolOsd(); return; }
     if (m.type === 'state') onState(m);
+    else if (m.type === 'aligned'){ if (m.track_id === track?.track_id) Align.msg(m); }
     else if (m.type === 'lyrics') onLyrics(m);  // 其他訊息 (例如舞台設定 stage_opt) 不能當成歌詞，不然會把歌詞蓋成空白
   };
 }
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
+Align.init({send, pos: () => now(), offset: () => offset});
 
 function onState(m){
   sessions = m.sessions || []; pinned = m.pinned;
@@ -1820,6 +1825,7 @@ function onState(m){
   }
   const changed = !track || track.track_id !== t.track_id;
   track = t;
+  if (changed){ Align.track(t.track_id); if (lyr && lyr.track_id === t.track_id) Align.lyrics(lyr); }
   // 時鐘同步：偏差超過 0.35s、播放狀態改變、或換歌 才重新對準 → 避免抖動
   const drift = Math.abs(now() - t.position);
   if (changed || t.playing !== playing || drift > .35){
@@ -1894,9 +1900,14 @@ function extractColors(img){
   }catch(e){}
 }
 
+function alignedText(l){
+  const a = l && l.align;
+  return a && (a.a !== 1 || Math.abs(a.b || 0) >= .05) ? '已對齊：' + Align.describe(a).replace('這首：', '') : '';
+}
 function onLyrics(m){
   const prev = lyr;
   lyr = m;
+  if (track && m.track_id === track.track_id) Align.lyrics(m);
   if (!(track && m.track_id === track.track_id)) return;
   // AI 邊聽邊寫：每秒都會更新，只改有變的那幾行，不整個重畫 (不然畫面會一直跳)
   if (m.ai === 'live' && prev?.ai === 'live' && prev.track_id === m.track_id && m.synced && lineEls.length) patchLive(m.lines);
@@ -1941,12 +1952,18 @@ function renderLyrics(){
     + (lyr.cover && !lyr.inst ? '・翻唱 / 改編版，顯示原曲歌詞' : '')
     + (lyr.other_length ? '・這個版本長度不同，AI 正在對時間' : '')
     + (lyr.guessed ? `・依歌手和長度配對到〈${lyr.guessed_title || ''}〉，不對的話可以手動搜尋` : '')
-    + (lyr.inst ? (lyr.scaled && Math.abs(lyr.scaled - 1) > .03 ? '・器樂版，原曲歌詞的時間是按長度推算的 (對不上可用 ← → 調整)' : '・伴奏版，顯示原曲歌詞') : '')
+    + (lyr.inst ? (lyr.scaled && Math.abs(lyr.scaled - 1) > .03 ? '・器樂版，原曲歌詞的時間是按長度推算的' : '・伴奏版，顯示原曲歌詞') : '')
+    + (alignedText(lyr) ? `・${alignedText(lyr)}` : '')
     + (lyr.ai ? '・AI 產生，可能有錯字' : '') + (!lyr.synced && aiActive() && !lyr.inst ? '・AI 對時中' : '')
     + (cfg?.overlay?.show_translation && lyr.tr_src ? `・翻譯：${lyr.tr_src}` : '')
     + (cfg?.overlay?.show_translation && lyr.tr_note ? `・${lyr.tr_note}` : '');
   if (lyr.ai === 'live') $('#lyr-src').insertAdjacentHTML('afterbegin', '<span class="ai-dot"></span>');
   if (lyr.override){ const b = document.createElement('button'); b.textContent = '恢復自動'; b.onclick = resetLyrics; $('#lyr-src').appendChild(b); }
+  if (lyr.synced && lyr.align && (lyr.inst || alignedText(lyr))){  // 伴奏最常對不準：直接放一個「對齊」
+    const b = document.createElement('button'); b.textContent = alignedText(lyr) ? '再對齊' : '時間不準？對齊'; b.onclick = e => { e.stopPropagation(); Align.open(); };
+    $('#lyr-src').appendChild(b);
+  }
+  const st = $('#align-st'); if (st) st.textContent = alignedText(lyr) ? '　' + alignedText(lyr).replace('已對齊：', '') : '';
 
   if (!lyr.synced){
     els.right.classList.add('scroll'); els.lyrics.classList.add('plain');
@@ -2176,6 +2193,7 @@ addEventListener('keydown', e => {
   else if (k === 'ArrowDown'){ e.preventDefault(); send({type:'volume', delta: -.05}); }
   else if (k === ' '){ e.preventDefault(); send({type:'toggle'}); }
   else if (k === '?') openKeys();
+  else if (low === 'a') Align.toggle();
   else if (low === 'h') $('#btn-focus').click();
   else if (low === 'f'){ const a = window.pywebview?.api;
     if (a?.fullscreen) a.fullscreen(); else document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
@@ -2404,6 +2422,7 @@ dlg.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escap
 dlg.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
 $('#lyr-reset').onclick = resetLyrics;
 $('#btn-lyrsearch').onclick = () => openLyrDialog('search');
+$('#btn-align').onclick = () => Align.open();
 document.querySelectorAll('#status-actions [data-open]').forEach(b => b.onclick = () => openLyrDialog(b.dataset.open));
 $('#lyr-file-btn').onclick = () => $('#lyr-file').click();
 $('#lyr-file').onchange = async e => {
@@ -3271,11 +3290,11 @@ function renderMonitors(list){
 document.querySelectorAll('[data-ap]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'auto_pause', key: i.dataset.ap, value: i.checked}); });
 const KEYS_APP = [
   ['播放', [['空白鍵', '播放 / 暫停'], ['Ctrl + →', '下一首'], ['Ctrl + ←', '上一首'], ['↑ / ↓', '音樂音量']]],
-  ['歌詞', [['← / →', '歌詞提早 / 延後 0.25 秒'], ['R', '重新找歌詞'], ['Ctrl + F', '手動搜尋歌詞'], ['Ctrl + K', '用一句歌詞找歌']]],
+  ['歌詞', [['A', '對齊這首歌詞 (聽到一句開始唱時點那一句)'], ['← / →', '所有歌的歌詞提早 / 延後 0.25 秒'], ['R', '重新找歌詞'], ['Ctrl + F', '手動搜尋歌詞'], ['Ctrl + K', '用一句歌詞找歌']]],
   ['畫面', [['H', '專注模式 (只看歌詞)'], ['F', '全螢幕'], ['S', '舞台'], ['D', '裝置電量'], ['M', '膠囊模式'], ['T', '視窗置頂'], ['Ctrl + ,', '設定'], ['Ctrl + + / −', '介面放大 / 縮小'], ['?', '這個快捷鍵表'], ['Esc', '關閉選單 / 視窗']]],
 ];
 const KEYS_GLOBAL = [['Ctrl + Alt + P', '播放 / 暫停'], ['Ctrl + Alt + . / ,', '下一首 / 上一首'], ['Ctrl + Alt + ↑ / ↓', '音樂音量'], ['Ctrl + Alt + M', '一鍵壓低音樂 / 恢復'],
-  ['Ctrl + Alt + W', '主視窗 顯示 / 隱藏'], ['Ctrl + Alt + S', '打開舞台']];
+  ['Ctrl + Alt + W', '主視窗 顯示 / 隱藏'], ['Ctrl + Alt + S', '打開舞台'], ['Ctrl + Alt + A', '歌詞對齊：聽到一句剛開始唱時按 (對到最近的一句，適合差一點點的時候)']];
 const KEYS_OVERLAY = [['Ctrl + Alt + H', '隱藏 / 顯示浮動歌詞'], ['Ctrl + Alt + L', '解鎖浮動歌詞 (可拖曳)'], ['Ctrl + Alt + ← / →', '歌詞提早 / 延後 0.25 秒']];
 function openKeys(){
   const box = $('#keys-list'); box.innerHTML = '';
