@@ -17,3 +17,10 @@ CREATE TABLE IF NOT EXISTS rl (
   n   INTEGER NOT NULL,
   PRIMARY KEY (iph, day)
 );
+-- Apple 公開試聽片段 (30 秒) 聽出來在唱什麼、每段幾秒開始 (每個片段只聽一次)
+-- 給 Hummi 找「這 30 秒在原曲的哪裡」，再跟正在播的伴奏比和弦，自動對準歌詞時間
+CREATE TABLE IF NOT EXISTS hear (
+  u    TEXT PRIMARY KEY, -- 試聽片段網址
+  segs TEXT NOT NULL,    -- [[開始秒, 結束秒, 文字], ...]
+  ts   INTEGER NOT NULL
+);

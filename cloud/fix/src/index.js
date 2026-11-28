@@ -12,6 +12,10 @@
 //
 // GET  /v1/fix?k=<24 hex>         → {"pick": {...} | null, "align": {...} | null}
 // POST /v1/vote {k, kind, val, a, b, id}   (val 空字串 = 收回自己的修正)
+// POST /v1/hear {u}                 → {"segs": [[開始, 結束, 文字], ...]}
+//   u = Apple 公開的 30 秒試聽片段 (Hummi 用 iTunes 搜尋找到的原曲)。這裡用 Whisper 聽一次、存起來，
+//   Hummi 用來知道「這 30 秒在原曲歌詞的第幾秒」，再跟正在播的伴奏比和弦，自動對準伴奏的歌詞時間。
+//   使用者的聲音不會傳上來 (伴奏是在 Hummi 裡比對的)。
 
 const SOURCES = new Set(["lrclib", "netease", "kugou", "qq", "lyricsplus"]);
 const MIN_W = 2;          // 至少 2 個不同的人 (管理員一個人就算 2)
@@ -105,6 +109,33 @@ function checkVote(d) {
   return "kind 錯誤";
 }
 
+const HEAR_HOST = /^https:\/\/audio-ssl\.itunes\.apple\.com\/itunes-assets\/[\w\/.\-]+\.(m4a|aac|mp3)$/;
+const HEAR_MAX = 3_000_000;  // 試聽片段大約 0.5 ~ 1.5 MB
+
+function b64(buf) {
+  let s = "";
+  for (let i = 0; i < buf.length; i += 32768) s += String.fromCharCode(...buf.subarray(i, i + 32768));
+  return btoa(s);
+}
+
+async function hear(env, u) {
+  const row = await env.DB.prepare("SELECT segs FROM hear WHERE u = ?").bind(u).first();
+  if (row) return JSON.parse(row.segs);
+  const r = await fetch(u);
+  if (!r.ok) throw new Error("下載試聽片段失敗 " + r.status);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.length > HEAR_MAX) throw new Error("試聽片段太大");
+  const out = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: b64(buf) });
+  const segs = (out.segments || [])
+    .map((g) => {
+      const w = (g.words || []).find((x) => (x.word || "").trim());
+      return [Math.round((w ? w.start : g.start) * 100) / 100, Math.round(g.end * 100) / 100, (g.text || "").trim().slice(0, 200)];
+    })
+    .filter((g) => g[2]);
+  if (segs.length) await env.DB.prepare("INSERT OR REPLACE INTO hear (u, segs, ts) VALUES (?, ?, ?)").bind(u, JSON.stringify(segs), Date.now()).run();
+  return segs;
+}
+
 async function getFix(env, k) {
   const { results } = await env.DB.prepare("SELECT kind, val, a, b, iph FROM votes WHERE k = ?").bind(k).all();
   return consensus(results || []);
@@ -125,6 +156,33 @@ export default {
       if (hit) return hit;
       const res = json(await getFix(env, k), 200, { "cache-control": `public, max-age=${CACHE_S}` });
       ctx.waitUntil(cache.put(ck, res.clone()));
+      return res;
+    }
+
+    if (url.pathname === "/v1/hear" && req.method === "POST") {
+      if ((req.headers.get("content-length") | 0) > 1000) return json({ error: "太大" }, 413);
+      let d;
+      try { d = await req.json(); } catch { return json({ error: "格式錯誤" }, 400); }
+      const u = (d && d.u) || "";
+      if (typeof u !== "string" || u.length > 400 || !HEAR_HOST.test(u)) return json({ error: "u 錯誤" }, 400);
+      const cache = caches.default;
+      const ck = new Request("https://cache.hummi/hear2/" + (await sha(u)));
+      const hit = await cache.match(ck);
+      if (hit) return hit;
+      const known = await env.DB.prepare("SELECT 1 FROM hear WHERE u = ?").bind(u).first();
+      if (!known) {  // 第一次聽這個片段才要花 AI 的錢：算進每天的上傳次數
+        const ip = req.headers.get("cf-connecting-ip") || "";
+        const iph = await sha((env.SALT || "hummi") + "|ip|" + ip);
+        const day = Math.floor(Date.now() / 86400000);
+        const rl = await env.DB.prepare(
+          "INSERT INTO rl (iph, day, n) VALUES (?, ?, 1) ON CONFLICT(iph, day) DO UPDATE SET n = n + 1 RETURNING n"
+        ).bind(iph, day).first();
+        if (rl && rl.n > DAY_LIMIT) return json({ error: "今天上傳太多次了" }, 429);
+      }
+      let segs;
+      try { segs = await hear(env, u); } catch (e) { return json({ error: String(e && e.message || e) }, 502); }
+      const res = json({ segs }, 200, segs.length ? { "cache-control": "public, max-age=86400" } : {});
+      if (segs.length) ctx.waitUntil(cache.put(ck, res.clone()));
       return res;
     }
 

@@ -501,6 +501,11 @@ def strip_inst(title):
     t = re.sub(r"[\(\[（「]\s*(?:" + KARA_NOTE.pattern + r")(?:[・/、\s]*(?:" + KARA_NOTE.pattern + r"))*\s*[\)\]）」]", " ", t, flags=re.I)
     t = re.sub(r"(?<!\S)(?:歌詞付き(?:フル)?|字幕付き)(?!\S)", " ", t)
     t = re.sub(r"\b(?:ktv|KTV)\b|純音樂|纯音乐", " ", t)
+    # KTV 影片的說明：「KTV字幕+繁體Mandarin+拼音Pinyin」、「| #台中美食」這種分隔號後面的頻道宣傳、#標籤
+    t = re.sub(r"(?:\s[|｜]\s|\s*[|｜]\s*#).*$", " ", t)
+    t = re.sub(r"#\S+", " ", t)
+    t = re.sub(r"(?i)ktv|字幕|繁體|繁体|簡體|简体|(?<![a-z])(?:mandarin|pinyin|cantonese)(?![a-z])|拼音|動態歌詞|动态歌词", " ", t)
+    t = re.sub(r"(?:\s*\+\s*)+", " ", t)
     t = re.sub(r"[\(\[【（「]\s*[\)\]】）」]", " ", t)  # 拿掉後剩下的空括號
     return re.sub(r"\s+", " ", t).strip(" -–—|｜/*") or None
 
@@ -2154,6 +2159,101 @@ async def apply_intro(tid):
                          "n": 0, "auto": True, "by": "auto"})
 
 
+def _auto_song(track, lyr=None):
+    """伴奏影片的原曲歌名、原唱 (給 iTunes 找試聽片段)。找歌詞時已經試出「歌名 / 原唱」哪邊是哪邊就照用。"""
+    if lyr and lyr.get("inst_pair"):
+        return tuple(lyr["inst_pair"])
+    base = inst_title(track) or track["title"]
+    pairs = inst_pairs(base)
+    if pairs:
+        return pairs[0]
+    return base, orig_singer(track["title"])[1] or track.get("artist") or ""
+
+
+async def auto_align_task(track):
+    """伴奏自動對時 (auto_align.py)：找原曲的試聽片段 → 錄正在播的伴奏 → 比和弦 → 算出歌詞要移多少、速度差多少。
+    算好就套用並分享到雲端 (別人算出一樣的就成立，之後大家一播就準)。使用者什麼都不用按。"""
+    global ANCHORS
+    tid = track["track_id"]
+    lyr = state["lyrics"]
+    if CLOUD is None or not CLOUD.enabled() or not lyr or lyr.get("track_id") != tid:
+        return
+    if (lyr.get("align") or {}).get("auto") in ("cloud", "audio") or (lyr.get("align") or {}).get("n"):
+        return  # 已經有大家對好的、自己對過、或之前算過了
+    rec = ALIGN.data.get(ALIGN.key(track))
+    if rec and rec.get("sig") == (lyr.get("align") or {}).get("sig") and rec.get("auto") not in (True, "audio"):
+        return
+    try:
+        import auto_align as AA
+        import procloop
+    except Exception as e:
+        print("[autoalign] 不能用", repr(e)[:100], flush=True)
+        return
+    if ANCHORS is None:
+        ANCHORS = AA.Anchors(lyrics.session, CLOUD.url, _fnorm, UA)
+    al = lyr["align"]
+    k = float(lyr.get("scaled") or 1.0)
+    orig = [(((l["t"] - al["b"]) / al["a"]) / k, l["text"]) for l in _sung(lyr["lines"])]
+    title, singer = _auto_song(track, lyr)
+    try:
+        anc = await ANCHORS.get(title, singer, track.get("duration") or 0, orig)
+    except Exception as e:
+        print("[autoalign]", repr(e)[:120], flush=True)
+        return
+    if not anc:
+        return
+    app = track.get("app") or ""
+    exe = procloop.exe_for_app(app)
+    pid = procloop.root_pid(exe) if exe else None
+    if not pid:
+        try:
+            import audio_ctl
+            pid = audio_ctl.session_pid(app)
+        except Exception:
+            pid = None
+    if not pid:
+        return
+
+    def alive():
+        t = state["track"]
+        return bool(t and t["track_id"] == tid)
+    lis = AA.Listener(pid, lambda: now_pos() if alive() else None, lambda: alive() and bool(state["track"]["playing"]))
+    import threading
+    threading.Thread(target=lis.run, daemon=True).start()
+    last, t0 = None, time.monotonic()
+    try:
+        while alive() and time.monotonic() - t0 < (track.get("duration") or 300) + 120:
+            await asyncio.sleep(8)
+            cur = state["lyrics"]
+            if not cur or cur.get("track_id") != tid or (cur.get("align") or {}).get("auto") == "cloud" or (cur.get("align") or {}).get("n"):
+                return  # 換歌詞了、大家對好的來了、使用者自己按了
+            x, p0 = lis.audio()
+            if x is None or len(x) < AA.SR * 34:
+                continue
+            peaks = await asyncio.to_thread(lambda: AA.match(anc["A"], AA.chroma(x)))
+            peaks = [(sc, z, p0 + c, r, sh) for sc, z, c, r, sh in peaks]
+            ca = cur["align"]
+            prior = ca["b"] if ca.get("auto") is True else 0.0
+            best = AA.combine(peaks, anc["ds"], prior, k)
+            if not best:
+                continue
+            a, b = best[0], best[1]
+            print(f"[autoalign] 候選 a={a} b={b} 分數 {best[3]:.2f} z={best[4]:.1f} 移調 {best[5]}", flush=True)
+            if last and abs(last[0] - a) < 0.006 and abs(last[1] - b) < 0.35:  # 連續兩次算出一樣的才用
+                if ALIGN.audio(cur, state["track"], a, b):
+                    print(f"[autoalign] {track['title']}: 歌詞時間 ×{a} {b:+.2f}s (聽伴奏算的)", flush=True)
+                    await broadcast({"type": "lyrics", **lyr_view(cur)})
+                    n = cur["align"]
+                    await broadcast({"type": "aligned", "track_id": tid, "kind": "auto", "a": n.get("a", 1), "b": n.get("b", 0),
+                                     "n": 0, "auto": "audio", "by": "audio"})
+                    if CLOUD_UP is not None:
+                        CLOUD_UP.set(state["track"], n, 0.0)
+                return
+            last = (a, b)
+    finally:
+        lis.stop = True
+
+
 async def align_cmd(kind, pos=None, index=None, delta=0.0, by="app"):
     """按一下對齊 / 微調 / 重設：改目前的歌詞時間、記住，所有畫面 (主視窗、看板、舞台、浮動歌詞、膠囊) 一起換。"""
     t, lyr = state["track"], state["lyrics"]
@@ -2328,6 +2428,7 @@ AI = None    # ai_lyrics.AIEngine，在 poll_loop 開始時建立
 SHARE = None  # share.Share：和朋友共享歌詞
 CLOUD = None  # cloud_fix.CloudFix：雲端共用修正
 CLOUD_UP = None  # cloud_fix.AlignUploader：對齊結果晚一點再送 (連按好幾下只送最後的)
+ANCHORS = None  # auto_align.Anchors：原曲試聽片段 (伴奏自動對時用)
 
 
 async def cloud_pick(fix, track, res):
@@ -2406,6 +2507,8 @@ async def fetch_lyrics(track):
         cloud_align(fix, track, state["lyrics"])
         await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
         await apply_intro(track["track_id"])  # 伴奏：片頭已經量好了就馬上套用
+        if res.get("inst") and res.get("synced") and not res.get("ai"):
+            asyncio.ensure_future(auto_align_task(track))
         asyncio.ensure_future(add_translation())
         if AI is not None:
             if res.get("ai") and res.get("heard", 1.0) < 0.95:  # 上次沒聽完整：這次繼續聽，補齊後更新
@@ -2544,7 +2647,7 @@ async def resolve_lyrics(track, kind="music"):
         r = await lyrics.find(tt, aa, track["album"], track["duration"])
         if r.get("synced"):
             print(f"[inst] {track['title']} → {tt} / {aa}", flush=True)
-            res, inst = r, tt
+            res, inst = {**r, "inst_pair": [tt, aa]}, tt
             break
     if res is None:
         # 一般影片：歌手 (頻道) 也要對得上才算，避免標題剛好跟某首歌同名

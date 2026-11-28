@@ -63,9 +63,9 @@ class CloudFix:
                                               timeout=aiohttp.ClientTimeout(total=TIMEOUT + 2))
         return self.http
 
-    def _headers(self):
+    def _headers(self, admin=True):
         h = {"content-type": "application/json"}
-        if self.cfg().get("admin"):
+        if admin and self.cfg().get("admin"):
             h["x-hummi-admin"] = str(self.cfg()["admin"])
         return h
 
@@ -93,8 +93,9 @@ class CloudFix:
         self.cache[k] = (time.time(), d)
         return d
 
-    async def vote(self, title, artist, kind, val, a=None, b=None):
-        """送出自己的修正 (val 空字串 = 收回)。失敗就算了。"""
+    async def vote(self, title, artist, kind, val, a=None, b=None, admin=True):
+        """送出自己的修正 (val 空字串 = 收回)。失敗就算了。
+        admin=False：程式自動算的 (不是人按的)，管理員的電腦算的也只算一票，要別人算出一樣的才算數。"""
         if not self.enabled():
             return None
         k = self.key(title, artist)
@@ -104,7 +105,7 @@ class CloudFix:
         try:
             http = await self._session()
             async with http.post(f"{self.url}/v1/vote", data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-                                 headers=self._headers()) as r:
+                                 headers=self._headers(admin)) as r:
                 d = await r.json(content_type=None)
             if r.status == 200:
                 fix = d.get("fix") or {}
@@ -134,8 +135,9 @@ class AlignUploader:
             return
         moved = align.get("a", 1) != 1 or abs(align.get("b", 0)) >= 0.05
         b = align.get("b", 0) - (align.get("g", g) if moved else 0)  # 扣掉這台電腦「所有歌一起調」的偏移
-        val = align["sig"] if moved and not align.get("auto") else ""
-        self.pending = (track["track_id"], track["title"], track["artist"], val, align.get("a", 1.0), b)
+        machine = align.get("auto") == "audio"  # 聽伴奏自動算的：也分享 (別人算出一樣的就成立)
+        val = align["sig"] if moved and (not align.get("auto") or machine) else ""
+        self.pending = (track["track_id"], track["title"], track["artist"], val, align.get("a", 1.0), b, not machine)
         if self.task:
             self.task.cancel()
         self.task = asyncio.ensure_future(self._later())
@@ -156,5 +158,5 @@ class AlignUploader:
         if self.task and self.task is not asyncio.current_task():
             self.task.cancel()
         self.task = None
-        _, title, artist, val, a, b = p
-        await self.cloud.vote(title, artist, "align", val, a, b)
+        _, title, artist, val, a, b, admin = p
+        await self.cloud.vote(title, artist, "align", val, a, b, admin=admin)

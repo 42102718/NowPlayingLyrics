@@ -6,3 +6,8 @@ compatibility_date = "2025-06-01"
 binding = "DB"
 database_name = "hummi-fix"
 database_id = "1aa94937-4d88-428c-9edc-4b087460dc31"
+
+# Workers AI：聽 Apple 試聽片段 (Whisper)
+[ai]
+binding = "AI"
+remote = true

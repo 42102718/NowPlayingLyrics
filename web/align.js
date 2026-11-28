@@ -89,6 +89,7 @@
   function describe(a){
     if (!a || (a.a === 1 && Math.abs(a.b || 0) < 0.05)) return '這首：原本的時間 (還沒對齊)';
     if (a.auto === 'cloud') return `這首：用其他使用者對好的時間 (歌詞${a.b >= 0 ? '延後' : '提早'} ${Math.abs(a.b).toFixed(1)} 秒)`;
+    if (a.auto === 'audio') return `這首：聽伴奏自動對好的時間 (歌詞${a.b >= 0 ? '延後' : '提早'} ${Math.abs(a.b).toFixed(1)} 秒${a.a !== 1 ? `、${a.a > 1 ? '放慢' : '加快'} ${(Math.abs(a.a - 1) * 100).toFixed(1)}%` : ''})`;
     if (a.auto) return `這首：伴奏前面有片頭，自動延後 ${Math.abs(a.b).toFixed(1)} 秒`;
     const parts = [];
     if (Math.abs(a.b) >= 0.05) parts.push(`歌詞${a.b > 0 ? '延後' : '提早'} ${Math.abs(a.b).toFixed(1)} 秒`);

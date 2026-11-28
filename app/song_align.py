@@ -254,6 +254,26 @@ class SongAlign:
         self._set(lyr, track, a, round(b, 3), [[raw, round(a * raw + b, 3), 1]], g=0.0, auto="cloud")
         return True
 
+    def audio(self, lyr, track, a, b):
+        """聽伴奏、跟原曲試聽片段比和弦算出來的對齊 (auto_align)：比聽片頭準，會蓋掉片頭的；
+        自己對齊過、按過重設、或已經用大家對好的時間就不動。回傳有沒有改。"""
+        if not lyr or not lyr.get("align"):
+            return False
+        cur = lyr["align"]
+        rec = self.data.get(self.key(track))
+        if rec and rec.get("sig") == cur["sig"] and rec.get("auto") not in (True, "audio"):
+            return False
+        if cur.get("auto") == "cloud":
+            return False
+        if cur.get("auto") == "audio" and abs(cur["a"] - a) < 1e-3 and abs(cur["b"] - b) < 0.1:
+            return False
+        s = sung(lyr["lines"])
+        if not s:
+            return False
+        raw = round((s[0][1] - cur["b"]) / cur["a"], 3)
+        self._set(lyr, track, a, round(b, 3), [[raw, round(a * raw + b, 3), 1]], g=0.0, auto="audio")
+        return True
+
     def reset(self, lyr, track):
         if not lyr or not lyr.get("align"):
             with self.lock:
