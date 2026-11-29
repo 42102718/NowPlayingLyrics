@@ -3917,10 +3917,11 @@ def set_stream_mode(mode):
     config_changed()
     queue_changed()
     try:
-        if want["prompter"] and not now["prompter"]:
-            open_prompter()
-        elif not want["prompter"] and now["prompter"]:
-            prompter_window.hide()
+        if want["prompter"]:
+            if not now["prompter"]:
+                open_prompter()
+        else:
+            hide_prompter()
     except Exception as e:
         print("[stream-layout]", repr(e), flush=True)
     apply_prompter_capture()
@@ -3943,28 +3944,47 @@ def apply_prompter_capture():
     threading.Thread(target=run, daemon=True).start()
 
 
+prompter_want = False  # 看板「應該」開著嗎 (換台、手動開關都更新；剛建立的視窗顯示出來時照這個決定要不要留著)
+
+
+def hide_prompter():
+    global prompter_want
+    prompter_want = False
+    if prompter_window is not None:
+        prompter_window.hide()
+
+
 def open_prompter():
     """直播看板 (以前叫提詞小抄)：給實況主自己看的小視窗 (固定在最上層，不會出現在直播畫面，除非 OBS 去擷取它)。"""
-    global prompter_window
+    global prompter_window, prompter_want
+    prompter_want = True
     if window is None:
         webbrowser.open(f"http://127.0.0.1:{PORT}/prompter")
         return
     try:
         import webview
+        url = f"http://127.0.0.1:{PORT}/prompter?v={VERSION}"
         if prompter_window is None:
-            prompter_window = webview.create_window("Hummi 直播看板", f"http://127.0.0.1:{PORT}/prompter?v={VERSION}",
+            prompter_window = webview.create_window("Hummi 直播看板", url,
                                                     width=760, height=380, min_size=(320, 140),
                                                     background_color="#0b0b12", js_api=PrompterApi())
 
             def on_closing():
                 if quitting:
                     return True
-                prompter_window.hide()
+                hide_prompter()
                 return False
+
+            def on_shown():  # 建立需要一點時間：這中間已經換回不要看板的台 (例如連續換台) 就馬上收起來
+                if not prompter_want:
+                    prompter_window.hide()
             prompter_window.events.closing += on_closing
+            prompter_window.events.shown += on_shown
         else:
             prompter_window.show()
             prompter_window.restore()
+            # 藏起來再叫出來時，WebView2 有時停在白畫面沒重畫：重新載入一次 (看板的狀態都在伺服器，重載不會掉東西)
+            prompter_window.load_url(url)
         apply_prompter_capture()
     except Exception as e:
         print("[prompter]", repr(e), flush=True)
