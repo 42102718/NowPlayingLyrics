@@ -27,6 +27,7 @@ import hashlib
 import io
 import json
 import re
+import ctypes
 import threading
 import time
 import webbrowser
@@ -137,7 +138,11 @@ DEFAULT_CONFIG = {
         "sing": {"open": True, "auto_next": False, "suffix": "伴奏"},
         "chat": {"open": False, "auto_next": False, "suffix": ""},
         "draw": {"open": False, "auto_next": True, "suffix": ""},
-        "game": {"open": False, "auto_next": False, "suffix": ""}}},  # 直播聊天室點歌指令 (Twitch)  # 和朋友共享歌詞的雲端資料夾、顯示的名字  # 桌布模式：舞台放在桌面圖示後面
+        "game": {"open": False, "auto_next": False, "suffix": ""}},
+        "layouts": {}},  # 每種台記住的畫面 (直播看板、浮動歌詞、膠囊開不開)
+    # 開台時這些畫面躲開螢幕擷取 (OBS 的顯示器擷取錄不到，自己看得到)
+    "capture_hide": {"overlay": True, "notch": True, "prompter": True},
+    "close_hint": False,  # 第一次按 × 關主視窗時提醒過了沒  # 直播聊天室點歌指令 (Twitch)  # 和朋友共享歌詞的雲端資料夾、顯示的名字  # 桌布模式：舞台放在桌面圖示後面
 }
 
 
@@ -199,6 +204,11 @@ def load_config():
         for k, v in (st.get("modes") or {}).items():
             if k in cfg["stream"]["modes"] and isinstance(v, dict):
                 cfg["stream"]["modes"][k].update({kk: vv for kk, vv in v.items() if kk in ("open", "auto_next", "suffix")})
+        cfg["stream"]["layouts"] = {k: {kk: bool(vv) for kk, vv in v.items() if kk in ("prompter", "overlay", "notch")}
+                                    for k, v in (st.get("layouts") or {}).items() if k in STREAM_MODES and isinstance(v, dict)}
+        ch_ = saved.get("capture_hide") or {}
+        cfg["capture_hide"] = {k: bool(ch_.get(k, True)) for k in ("overlay", "notch", "prompter")}
+        cfg["close_hint"] = bool(saved.get("close_hint", False))
         q = saved.get("queue") or {}
         cfg["queue"] = {**DEFAULT_CONFIG["queue"], **{k: v for k, v in q.items() if k in DEFAULT_CONFIG["queue"]}}
         ch = saved.get("chat") or {}
@@ -3227,9 +3237,11 @@ async def ws_handler(request):
                 iid = d.get("id")
                 await asyncio.to_thread(QUEUE.act, str(d.get("action") or ""), int(iid) if iid is not None else None, d.get("value"))
             elif d.get("type") == "stream_mode" and d.get("value") in STREAM_MODES:
-                config["stream"]["mode"] = d["value"]
+                await asyncio.to_thread(set_stream_mode, d["value"])
+            elif d.get("type") == "capture_hide" and d.get("key") in ("overlay", "notch", "prompter"):
+                config["capture_hide"][d["key"]] = bool(d.get("value"))
                 config_changed()
-                queue_changed()
+                apply_prompter_capture()
             elif d.get("type") == "queue_cfg":
                 qc = config["queue"]
                 mc = config["stream"]["modes"].get(config["stream"]["mode"])  # 這種台自己的設定
@@ -3575,39 +3587,43 @@ def start_tray():
 
     def stream(mode):
         def f(icon, item):
-            config["stream"]["mode"] = mode
-            config_changed()
-            queue_changed()
+            set_stream_mode(mode)
         return f
 
     P = pystray.MenuItem
+    S = pystray.Menu.SEPARATOR
+    # 三段：開啟哪個畫面 / 哪些東西顯示在螢幕上 / 今天開什麼台
     menu = pystray.Menu(
         P("開啟主視窗", lambda i, it: show_window(), default=True),
-        P("今天開什麼台", pystray.Menu(*[
-            P(label, stream(k), checked=(lambda k: lambda it: config["stream"]["mode"] == k)(k), radio=True)
-            for k, label in [("sing", "🎤 唱歌台"), ("chat", "💬 聊天台"), ("draw", "🎨 畫畫台"), ("game", "🎮 遊戲台"), ("off", "不在直播")]
-        ])),
-        P("膠囊模式 (螢幕頂端)", lambda i, it: set_notch(not config["notch"]), checked=lambda it: config["notch"]),
+        P("打開舞台", lambda i, it: open_stage()),
+        P("直播看板", lambda i, it: open_prompter()),
+        P("裝置電量", lambda i, it: open_devices()),
+        S,
+        P("顯示膠囊 (螢幕頂端)", lambda i, it: set_notch(not config["notch"]), checked=lambda it: config["notch"]),
+        P("顯示浮動歌詞", toggle("enabled"), checked=lambda it: ov["enabled"]),
+        P("浮動歌詞選項", pystray.Menu(
+            P("解鎖位置 (可拖曳)", unlock, checked=lambda it: runtime["unlocked"]),
+            P("位置", pystray.Menu(*[
+                P(label, preset(k), checked=(lambda k: lambda it: ov["preset"] == k)(k), radio=True)
+                for k, label in [("bottom-left", "左下"), ("bottom-center", "下方中間"), ("bottom-right", "右下"),
+                                 ("top-center", "上方中間"), ("custom", "自訂 (拖曳後)")]
+            ])),
+            P("顯示翻譯", toggle("show_translation"), checked=lambda it: ov["show_translation"]),
+            P("顯示下一句", toggle("show_next"), checked=lambda it: ov["show_next"]),
+            P("主視窗看得到時自動藏起來", toggle("auto_hide"), checked=lambda it: ov.get("auto_hide", True)),
+        )),
         P("膠囊選項", pystray.Menu(*[
             P(label, notch_toggle(k), checked=(lambda k: lambda it: config["notch_opts"][k])(k))
             for k, label in [("cat", "顯示哼哼貓 (關掉 = 音量條)"), ("peek", "換歌時彈出歌名"), ("spectrum", "真實頻譜和光暈"),
                              ("battery", "裝置電量"), ("gestures", "滾輪調音量、左右滑切歌")]
         ])),
-        P("打開舞台", lambda i, it: open_stage()),
-        P("直播看板", lambda i, it: open_prompter()),
-        P("裝置電量", lambda i, it: open_devices()),
-        pystray.Menu.SEPARATOR,
-        P("顯示浮動歌詞", toggle("enabled"), checked=lambda it: ov["enabled"]),
-        P("解鎖位置 (可拖曳)", unlock, checked=lambda it: runtime["unlocked"]),
-        P("位置", pystray.Menu(*[
-            P(label, preset(k), checked=(lambda k: lambda it: ov["preset"] == k)(k), radio=True)
-            for k, label in [("bottom-left", "左下"), ("bottom-center", "下方中間"), ("bottom-right", "右下"),
-                             ("top-center", "上方中間"), ("custom", "自訂 (拖曳後)")]
+        S,
+        P("今天開什麼台", pystray.Menu(*[
+            P(label, stream(k), checked=(lambda k: lambda it: config["stream"]["mode"] == k)(k), radio=True)
+            for k, label in [("sing", "🎤 唱歌台"), ("chat", "💬 聊天台"), ("draw", "🎨 畫畫台"), ("game", "🎮 遊戲台"), ("off", "不在直播")]
         ])),
-        P("顯示翻譯", toggle("show_translation"), checked=lambda it: ov["show_translation"]),
-        P("顯示下一句", toggle("show_next"), checked=lambda it: ov["show_next"]),
-        pystray.Menu.SEPARATOR,
-        P("結束", lambda i, it: quit_app(i)),
+        S,
+        P("結束 Hummi", lambda i, it: quit_app(i)),
     )
     icon = pystray.Icon("hummi", img, APP_NAME, menu)
     threading.Thread(target=icon.run, daemon=True).start()
@@ -3628,6 +3644,17 @@ def set_notch(on):
     """膠囊開關 (系統匣 / 膠囊設定)。膠囊跟主視窗是分開的：主視窗開著、關著膠囊都在。"""
     config["notch"] = bool(on)
     save_config()
+
+
+def close_hint():
+    """第一次按 × 關主視窗：Hummi 其實還在 (系統匣)，用膠囊提醒一次，免得以為關掉了或找不到。"""
+    if config.get("close_hint"):
+        return
+    config["close_hint"] = True
+    save_config()
+    runtime["notch_note"] = "Hummi 還在右下角的系統匣，浮動歌詞和膠囊會繼續" if config.get("notch") else None
+    if not config.get("notch"):
+        print("[close] 膠囊關著，沒辦法提醒", flush=True)
 
 
 def to_notch():
@@ -3857,6 +3884,65 @@ class PrompterApi:
             prompter_window.toggle_fullscreen()
 
 
+# 每種台第一次開的時候畫面怎麼排 (之後會記住使用者自己開 / 關成什麼樣)：唱歌台、聊天台打開直播看板
+STREAM_LAYOUT_DEFAULT = {"sing": {"prompter": True}, "chat": {"prompter": True}}
+
+
+def prompter_visible():
+    if prompter_window is None:
+        return False
+    u = ctypes.windll.user32
+    u.FindWindowW.restype = ctypes.c_void_p
+    h = u.FindWindowW(None, "Hummi 直播看板")
+    return bool(h and u.IsWindowVisible(ctypes.c_void_p(h)) and not u.IsIconic(ctypes.c_void_p(h)))
+
+
+def surfaces_now():
+    return {"prompter": prompter_visible(), "overlay": bool(config["overlay"]["enabled"]), "notch": bool(config["notch"])}
+
+
+def set_stream_mode(mode):
+    """今天開什麼台：換點歌設定，也把畫面排好 (直播看板、浮動歌詞、膠囊)。
+    離開一種台時記住它當時的樣子，下次選回來就照那樣；第一次用照 STREAM_LAYOUT_DEFAULT。"""
+    old = config["stream"]["mode"]
+    if mode not in STREAM_MODES or mode == old:
+        return
+    lay = config["stream"].setdefault("layouts", {})
+    now = surfaces_now()
+    lay[old] = now
+    want = {**now, **STREAM_LAYOUT_DEFAULT.get(mode, {}), **lay.get(mode, {})}
+    config["stream"]["mode"] = mode
+    config["overlay"]["enabled"] = want["overlay"]
+    config["notch"] = want["notch"]
+    config_changed()
+    queue_changed()
+    try:
+        if want["prompter"] and not now["prompter"]:
+            open_prompter()
+        elif not want["prompter"] and now["prompter"]:
+            prompter_window.hide()
+    except Exception as e:
+        print("[stream-layout]", repr(e), flush=True)
+    apply_prompter_capture()
+    print(f"[stream] {old} → {mode}：看板 {want['prompter']}、浮動歌詞 {want['overlay']}、膠囊 {want['notch']}", flush=True)
+
+
+def apply_prompter_capture():
+    """開台時直播看板不被 OBS 的螢幕擷取錄進去 (給自己看的)。視窗剛開時還找不到，背景多試幾次。"""
+    def run():
+        import overlay
+        on = overlay.capture_hidden(config, "prompter")
+        u = ctypes.windll.user32
+        u.FindWindowW.restype = ctypes.c_void_p
+        for _ in range(20):
+            h = u.FindWindowW(None, "Hummi 直播看板")
+            if h:
+                overlay.set_capture_hidden(h, on)
+                return
+            time.sleep(0.5)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def open_prompter():
     """直播看板 (以前叫提詞小抄)：給實況主自己看的小視窗 (固定在最上層，不會出現在直播畫面，除非 OBS 去擷取它)。"""
     global prompter_window
@@ -3879,6 +3965,7 @@ def open_prompter():
         else:
             prompter_window.show()
             prompter_window.restore()
+        apply_prompter_capture()
     except Exception as e:
         print("[prompter]", repr(e), flush=True)
 
@@ -4468,6 +4555,7 @@ class WindowApi:
 
     def hide(self):
         window.hide()  # 縮到系統匣，浮動歌詞照常運作
+        close_hint()
 
     def toggle_maximize(self):
         # 看視窗真正的狀態 (標題列連點兩下是 Windows 自己放大的，不會經過這裡)
@@ -4870,6 +4958,7 @@ def main():
         if quitting:
             return True
         window.hide()  # 關閉 = 縮到系統匣
+        close_hint()
         return False
     window.events.closing += on_closing
 

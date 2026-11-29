@@ -745,6 +745,9 @@ class Notch:
                 return self.px(320), self.px(PILL_H + 6)
             if k in ("net_off", "net_on"):
                 return self.px(250), self.px(PILL_H + 6)
+            if k == "note":
+                f, txt = fit(act.get("text") or "", self.d(13), self.d(460), 600)
+                return int(self.px(clamp(14 + 26 + 12 + f.getlength(txt) / SS + 18, 250, 540))), self.px(PILL_H + 6)
         if not t:
             return self.px(150), self.px(PILL_H)
         if not text:
@@ -814,6 +817,14 @@ class Notch:
             bw = bf.getlength(btn) + d(20)
             dr.rounded_rectangle((w - d(12) - bw, h / 2 - d(12), w - d(12), h / 2 + d(12)), radius=d(12), fill=ORANGE + (255,))
             dr.text((w - d(12) - bw / 2, h / 2), btn, font=bf, fill=(20, 20, 30, 255), anchor="mm")
+        elif k == "note":  # 一般提醒：ⓘ + 一行字
+            col = (150, 180, 255)
+            r = d(13)
+            cx = d(14) + r
+            dr.ellipse((cx - r, h / 2 - r, cx + r, h / 2 + r), fill=col + (60,))
+            dr.text((cx, h / 2), "i", font=ui_font("i", d(15), 700), fill=col + (255,), anchor="mm")
+            f, txt = fit(act.get("text") or "", d(13), w - (cx + r + d(12)) - d(16), 600)
+            dr.text((cx + r + d(12), h / 2), txt, font=f, fill=(255, 255, 255, 240), anchor="lm")
         elif k in ("net_off", "net_on"):
             col = RED if k == "net_off" else GREEN
             r = d(13)
@@ -1779,13 +1790,20 @@ class Notch:
         ev = self.runtime.pop("notch_event", None)  # 有新版本 / 剛更新完
         if ev:
             self.push(ev[0], 7.0, version=ev[1])
+        note = self.runtime.pop("notch_note", None)  # 一般提醒 (例如第一次按 × 關主視窗)
+        if note:
+            self.push("note", 6.0, text=note)
         if self.activity and now > self.activity["until"]:
             self.act_prev, self.activity = self.activity, None
             self.switch_at = now  # 歌詞淡入回來
         key, text, note, prog = self.lyric(t, pos)
+        import overlay
+        cap = overlay.capture_hidden(self.config, "notch")
+        if cap != getattr(self, "cap_hidden", None):  # 開台時膠囊不被 OBS 的螢幕擷取錄進去
+            self.cap_hidden = cap
+            overlay.set_capture_hidden(self.hwnd, cap)
         if not self.expanded and self.config.get("overlay", {}).get("auto_hide", True):
-            import overlay
-            if overlay.lyrics_window_open():  # 主視窗或舞台已經在顯示歌詞：膠囊只留封面和音量條
+            if overlay.lyrics_window_open(self.mon_rect):  # 主視窗或舞台看得到 (同一個螢幕、沒被蓋住)：膠囊只留封面和音量條
                 key, text = ("covered",), ""
         if key != self.line_key:
             self.prev_text, self.line_text, self.line_key, self.switch_at = self.line_text, text, key, now

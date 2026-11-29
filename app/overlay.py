@@ -281,6 +281,7 @@ class Overlay:
         self.alpha, self.fs_at, self.fs_now, self.fs_excl = 255, 0.0, False, False
         self.disp_sig, self.disp_at = None, 0.0
         self.healer, self.last_img = None, None
+        self.fade = 0.0
         self.state, self.config, self.runtime, self.save_config = state, config, runtime, save_config
         self.hwnd = None
         self.W = self.H = 0
@@ -416,7 +417,7 @@ class Overlay:
         data = Image.merge("RGBA", (ImageChops.multiply(b, a), ImageChops.multiply(g, a),
                                     ImageChops.multiply(r, a), a)).tobytes()  # 預乘 alpha 的 BGRA
         ctypes.memmove(self.bits, data, len(data))
-        blend = BLENDFUNCTION(0, 0, self.alpha, 1)
+        blend = BLENDFUNCTION(0, 0, int(self.alpha * getattr(self, "fade", 1.0)), 1)
         user32.UpdateLayeredWindow(self.hwnd, self.screen_dc, ctypes.byref(wt.POINT(self.x, self.y)),
                                    ctypes.byref(wt.SIZE(self.W, self.H)), self.mem_dc,
                                    ctypes.byref(wt.POINT(0, 0)), 0, ctypes.byref(blend), 2)
@@ -662,8 +663,16 @@ class Overlay:
         return self.fs_now and (mode == "hide" or self.fs_excl)
 
     def covered(self, now):
-        """主視窗 (沒縮小) 或舞台開著時，它們已經在顯示歌詞了：浮動歌詞先藏起來，避免畫面上同時好幾份歌詞。"""
-        return self.config["overlay"].get("auto_hide", True) and lyrics_window_open()
+        """主視窗或舞台「看得到」時 (跟浮動歌詞在同一個螢幕、沒被遊戲或別的視窗蓋住)，它們已經在顯示歌詞了：
+        浮動歌詞先藏起來，避免畫面上同時好幾份歌詞。主視窗被蓋住、或在另一個螢幕時照常顯示。"""
+        return self.config["overlay"].get("auto_hide", True) and lyrics_window_open(self.mon_rect)
+
+    def apply_capture(self):
+        """開台時 (今天開什麼台 ≠ 不在直播) 浮動歌詞不被 OBS 的螢幕擷取錄進去：自己看得到，觀眾看不到。"""
+        on = capture_hidden(self.config, "overlay")
+        if on != getattr(self, "cap_hidden", None):
+            self.cap_hidden = on
+            set_capture_hidden(self.hwnd, on)
 
     def commit_drag(self):
         """拖曳結束：存成自訂位置。"""
@@ -696,29 +705,91 @@ class Overlay:
                 t, pos = self.position()
                 want = self.config["overlay"]["enabled"] and not self.hidden_by_hotkey and (t is not None or self.unlocked) \
                     and not (self.covered(t0) and not self.unlocked) and not (self.game_mode(t0) and not self.unlocked)
+                self.apply_capture()
+                # 出現 / 消失都淡入淡出 0.3 秒 (剛切回遊戲時不要突然閃出一行字)；獨佔全螢幕直接藏 (疊不上去)
+                dt = min(0.1, t0 - getattr(self, "fade_at", t0))
+                self.fade_at = t0
                 if want:
+                    self.fade = 1.0 if self.unlocked else min(1.0, (self.fade if self.visible_win else 0.0) + dt / FADE)
                     self.last_img = self.render(t, pos)
                     self.present(self.last_img)
                     self.heal_check(t0)
                     if t0 - self.last_topmost > 1.5:  # 有些遊戲會搶最上層，定期搶回來
                         user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                         self.last_topmost = t0
-                self.show(want)
-                busy = want and t is not None and t["playing"]
+                elif self.visible_win and self.last_img is not None and self.fade > 0 and not self.fs_excl:
+                    self.fade = max(0.0, self.fade - dt / FADE)
+                    self.present(self.last_img)
+                if not want and (self.fade <= 0 or self.fs_excl or self.last_img is None):
+                    self.fade = 0.0
+                fading = 0.0 < self.fade < 1.0
+                self.show(want or (self.fade > 0 and self.visible_win))
+                busy = (want and t is not None and t["playing"]) or fading
             except Exception as e:
                 print("[overlay]", repr(e))
                 busy = False
             time.sleep(max(0.002, (frame if busy else 0.2) - (time.perf_counter() - t0)))
 
 
-_lw_cache = [0.0, False]
+FADE = 0.3  # 淡入 / 淡出秒數
+dwmapi = ctypes.WinDLL("dwmapi")
+GW_HWNDNEXT = 2
+WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW = 0x20, 0x80000, 0x80
+_lw_cache: dict = {}
 
 
-def lyrics_window_open():
-    """主視窗 (沒縮小) 或舞台視窗開著嗎？(0.5 秒內重用結果；浮動歌詞和膠囊共用)"""
+def _rect(h):
+    r = wt.RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+def _cloaked(h):
+    """Windows 虛擬桌面 / UWP 藏起來的視窗 (看起來是「顯示中」其實看不到)。"""
+    v = ctypes.c_int(0)
+    try:
+        dwmapi.DwmGetWindowAttribute(wt.HWND(h), 14, ctypes.byref(v), 4)  # DWMWA_CLOAKED
+    except Exception:
+        return False
+    return v.value != 0
+
+
+def _covered_frac(h, rect):
+    """這個視窗被它上面的視窗蓋住多少 (0～1)：在視窗上取 8×6 個點，看幾個點被上面的視窗擋住。
+    透明、點得穿的視窗 (Discord / NVIDIA 的遊戲覆蓋層、我們自己的浮動歌詞和膠囊) 不算。"""
+    l, t, r, b = rect
+    if r <= l or b <= t:
+        return 1.0
+    # 從最上層往下走到這個視窗為止 (從它往上找的話，中間隱藏的視窗太多，常常還沒走到上面就停了)
+    above, pid, x = [], os.getpid(), user32.GetTopWindow(None)
+    n = 0
+    while x and x != h and n < 5000:
+        n += 1
+        if user32.IsWindowVisible(x) and not user32.IsIconic(x) and not _cloaked(x):
+            ex = user32.GetWindowLongW(x, -20)
+            owner = wt.DWORD()
+            user32.GetWindowThreadProcessId(x, ctypes.byref(owner))
+            if owner.value != pid and not ex & WS_EX_TRANSPARENT and not (ex & WS_EX_LAYERED and ex & WS_EX_TOOLWINDOW):
+                xr = _rect(x)
+                if xr[2] > xr[0] and xr[3] > xr[1]:
+                    above.append(xr)
+        x = user32.GetWindow(x, GW_HWNDNEXT)
+    if not above:
+        return 0.0
+    pts = [(l + (r - l) * (i + .5) / 8, t + (b - t) * (j + .5) / 6) for i in range(8) for j in range(6)]
+    hit = sum(1 for px, py in pts if any(a[0] <= px < a[2] and a[1] <= py < a[3] for a in above))
+    return hit / len(pts)
+
+
+def lyrics_window_open(mon=None):
+    """主視窗 (沒縮小) 或舞台「看得到」嗎？(0.5 秒內重用結果；浮動歌詞和膠囊共用)
+    mon = 浮動歌詞 / 膠囊所在螢幕的範圍：主視窗在別的螢幕就不算 (例如主視窗在副螢幕、遊戲在主螢幕)。
+    被別的視窗蓋住一大半 (遊戲、瀏覽器) 也不算：那時候看不到主視窗的歌詞，浮動歌詞要照常顯示。"""
     now = time.perf_counter()
-    if now - _lw_cache[0] < 0.5:
-        return _lw_cache[1]
+    key = tuple(mon) if mon else None
+    hit = _lw_cache.get(key)
+    if hit and now - hit[0] < 0.5:
+        return hit[1]
     cov = False
     pid = os.getpid()
     for title in ("Hummi 哼哼", "Hummi 舞台"):
@@ -727,11 +798,36 @@ def lyrics_window_open():
             continue
         owner = wt.DWORD()
         user32.GetWindowThreadProcessId(h, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(h) and not user32.IsIconic(h):
+        if owner.value != pid or not user32.IsWindowVisible(h) or user32.IsIconic(h) or _cloaked(h):
+            continue
+        rect = _rect(h)
+        if mon:  # 只算在這個螢幕上的部分；大部分不在這個螢幕就不算
+            l, t, r, b = max(rect[0], mon[0]), max(rect[1], mon[1]), min(rect[2], mon[2]), min(rect[3], mon[3])
+            full = max(1, (rect[2] - rect[0]) * (rect[3] - rect[1]))
+            if r <= l or b <= t or (r - l) * (b - t) < 0.5 * full:
+                continue
+            rect = (l, t, r, b)
+        if user32.GetForegroundWindow() == h or _covered_frac(h, rect) < 0.6:
             cov = True
             break
-    _lw_cache[0], _lw_cache[1] = now, cov
+    _lw_cache[key] = (now, cov)
     return cov
+
+
+def capture_hidden(config, kind):
+    """開台時這個畫面要不要躲開螢幕擷取 (OBS「顯示器擷取」錄不到，自己照樣看得到)。kind = overlay / notch / prompter"""
+    if (config.get("stream") or {}).get("mode", "off") == "off":
+        return False
+    return bool((config.get("capture_hide") or {}).get(kind, True))
+
+
+def set_capture_hidden(hwnd, on):
+    """WDA_EXCLUDEFROMCAPTURE (Windows 10 2004 以後)：螢幕擷取、錄影、直播都看不到這個視窗。舊版 Windows 就不做。"""
+    try:
+        if not user32.SetWindowDisplayAffinity(wt.HWND(hwnd), 0x11 if on else 0):
+            print("[capture] 不能設定", ctypes.get_last_error(), flush=True)
+    except Exception as e:
+        print("[capture]", repr(e), flush=True)
 
 
 def run(state, config, runtime, save_config):

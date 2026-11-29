@@ -1270,7 +1270,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 <header id="titlebar">
   <div id="tb-drag" data-drag><span class="note">♪</span>Hummi 哼哼</div>
   <div class="tb-btns">
-    <button id="tb-mini" title="膠囊模式：縮到螢幕頂端，滑鼠移上去展開 (C)"><svg viewBox="0 0 14 14"><rect x="1.5" y="1.5" width="11" height="11" rx="1.5"/><rect x="7" y="7" width="5.5" height="5.5" rx="1" fill="currentColor"/></svg></button>
+    <button id="tb-mini" title="縮成膠囊：收起主視窗，只留螢幕頂端的膠囊，滑鼠移上去展開 (C)"><svg viewBox="0 0 14 14"><rect x="1.5" y="1.5" width="11" height="11" rx="1.5"/><rect x="7" y="7" width="5.5" height="5.5" rx="1" fill="currentColor"/></svg></button>
     <button id="tb-pin" title="視窗置頂 (T)"><svg viewBox="0 0 14 14"><path d="M5 1.5h4l-.5 4 2 2h-7l2-2zM7 7.5v5"/></svg></button>
     <button id="tb-min" title="最小化"><svg viewBox="0 0 14 14"><path d="M2 7h10"/></svg></button>
     <button id="tb-max" title="最大化"><svg viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" rx="1"/></svg></button>
@@ -1550,7 +1550,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
       <div class="row col"><div class="row" style="border:0;padding:0">背景深度 <output id="o-bg_opacity"></output></div><input type="range" min="0" max="90" step="5" data-k="bg_opacity"></div>
       <label class="row">顯示下一句 <span class="switch"><input type="checkbox" data-k="show_next"><span></span></span></label>
       <label class="row">用專輯配色 <span class="switch"><input type="checkbox" data-k="color" data-on="album" data-off="white"><span></span></span></label>
-      <label class="row" title="主視窗或舞台本來就在顯示歌詞，浮動歌詞先藏起來，畫面才不會同時好幾份歌詞">主視窗或舞台開著時自動隱藏 <span class="switch"><input type="checkbox" data-k="auto_hide"><span></span></span></label>
+      <label class="row" title="主視窗或舞台看得到時 (同一個螢幕、沒被遊戲或別的視窗蓋住)，浮動歌詞先藏起來，畫面才不會同時好幾份歌詞。主視窗被蓋住或在另一個螢幕時照常顯示">主視窗看得到時自動藏起來 <span class="switch"><input type="checkbox" data-k="auto_hide"><span></span></span></label>
     </div>
   </section>
   </div>
@@ -1561,6 +1561,15 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
     <p class="desc">全螢幕的歌詞演出 (Folia 17 種 + Hummi 13 種效果)，舞台裡按「複製 OBS 網址」就能放進直播。</p>
     <div class="card">
       <div class="row">打開舞台 <button class="chip" id="open-stage">打開</button></div>
+    </div>
+  </section>
+  <section class="grp"><h3>直播時不讓觀眾看到</h3>
+    <p class="desc">開台時 (「今天開什麼台」不是「不在直播」)，這些畫面你自己看得到，但 OBS 的螢幕擷取、錄影錄不到。舞台是給觀眾看的，不受影響。</p>
+    <div class="card">
+      <label class="row">浮動歌詞 <span class="switch"><input type="checkbox" data-cap="overlay"><span></span></span></label>
+      <label class="row">膠囊 <span class="switch"><input type="checkbox" data-cap="notch"><span></span></span></label>
+      <label class="row">直播看板 <span class="switch"><input type="checkbox" data-cap="prompter"><span></span></span></label>
+      <p class="hint">要 Windows 10 (2004) 以後。換台時畫面也會自動排好：唱歌台、聊天台會打開直播看板；你在某種台手動開 / 關的畫面會記住，下次選同一種台就照那樣。</p>
     </div>
   </section>
   <section class="grp"><h3>聊天室點歌指令</h3>
@@ -1806,6 +1815,7 @@ function onState(m){
     if (performance.now() - apEdit > 1500) document.querySelectorAll('[data-ap]').forEach(i => i.checked = (cfg.auto_pause || {})[i.dataset.ap] !== false);
     if (performance.now() - apEdit > 1500){ $('#tb-progress').checked = cfg.taskbar_progress !== false; $('#notch-on').checked = cfg.notch !== false;
       $('#net-alert').checked = cfg.net_alert !== false;
+      document.querySelectorAll('[data-cap]').forEach(i => i.checked = (cfg.capture_hide || {})[i.dataset.cap] !== false);
       $('#cloud-on').checked = cfg.cloud?.enabled !== false;
       document.querySelectorAll('#jp-reading [data-jp]').forEach(b => b.classList.toggle('on', b.dataset.jp === (cfg.jp_reading || 'off')));
       document.querySelectorAll('#ko-reading [data-ko]').forEach(b => b.classList.toggle('on', b.dataset.ko === (cfg.ko_reading || 'off')));
@@ -1877,7 +1887,7 @@ function onState(m){
 
 // 每換一首歌輪一個快捷鍵小提示 (慢慢學會，不用去翻快捷鍵表)；設定 → 一般 可以關
 const TIPS = ['按 ? 看所有快捷鍵', '這首歌詞差一點點：按 ← / → 微調', '所有歌一起提早 / 延後：Shift + ← / →', '歌詞不對：按 / 或 Ctrl + F 手動搜尋',
-  '歌詞太快太慢：按 A，聽到一句開始唱時點那一句', '按 M 一鍵壓低音樂，再按一次恢復', '按 H 只看歌詞、F 全螢幕', '遊戲中也能控制：Ctrl + Alt + P 播放 / 暫停'];
+  '歌詞太快太慢：按 A，聽到一句開始唱時點那一句', '按 M 一鍵壓低音樂，再按一次恢復', '按 H 只看歌詞、F 全螢幕、C 縮成膠囊', '遊戲中也能控制：Ctrl + Alt + P 播放 / 暫停'];
 let tipN = Math.floor(Math.random() * TIPS.length);
 const tipsOn = () => { try { return localStorage.getItem('hummi.tips') !== '0'; } catch { return true; } };
 function nextTip(){
@@ -3348,11 +3358,12 @@ function renderMonitors(list){
   });
 }
 document.querySelectorAll('[data-ap]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'auto_pause', key: i.dataset.ap, value: i.checked}); });
+document.querySelectorAll('[data-cap]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'capture_hide', key: i.dataset.cap, value: i.checked}); });
 const KEYS_APP = [
   ['播放', [['空白鍵', '播放 / 暫停'], ['Ctrl + → / ←', '下一首 / 上一首'], ['↑ / ↓', '音樂音量'], ['M', '一鍵壓低音樂 / 恢復']]],
   ['歌詞', [['A', '對齊這首歌詞 (聽到一句開始唱時點那一句)'], ['← / →', '這首歌詞提早 / 延後 0.25 秒'], ['Shift + ← / →', '所有歌一起提早 / 延後 0.25 秒'],
            ['R', '重新找歌詞'], ['Ctrl + F 或 /', '手動搜尋歌詞'], ['Ctrl + K', '用一句歌詞找歌']]],
-  ['畫面', [['H', '只看歌詞'], ['F', '全螢幕'], ['S', '舞台'], ['D', '電量'], ['C', '膠囊模式'], ['T', '視窗置頂'], ['Ctrl + ,', '設定'], ['Ctrl + + / −', '介面放大 / 縮小'], ['?', '這個快捷鍵表'], ['Esc', '關閉選單 / 視窗']]],
+  ['畫面', [['H', '只看歌詞'], ['F', '全螢幕'], ['S', '舞台'], ['D', '電量'], ['C', '縮成膠囊 (收起主視窗)'], ['T', '視窗置頂'], ['Ctrl + ,', '設定'], ['Ctrl + + / −', '介面放大 / 縮小'], ['?', '這個快捷鍵表'], ['Esc', '關閉選單 / 視窗']]],
 ];
 const KEYS_GLOBAL = [['Ctrl + Alt + P', '播放 / 暫停'], ['Ctrl + Alt + . / ,', '下一首 / 上一首'], ['Ctrl + Alt + ↑ / ↓', '音樂音量'], ['Ctrl + Alt + M', '一鍵壓低音樂 / 恢復'],
   ['Ctrl + Alt + W', '主視窗 顯示 / 隱藏'], ['Ctrl + Alt + S', '打開舞台'], ['Ctrl + Alt + A', '歌詞對齊：聽到一句剛開始唱時按 (對到最近的一句，適合差一點點的時候)']];
