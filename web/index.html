@@ -254,6 +254,8 @@ kbd{font:600 11px var(--font);padding:2px 6px;border-radius:5px;background:rgba(
 .keys h4{grid-column:1/-1;margin:12px 0 2px;font:700 12px var(--font);letter-spacing:.06em;color:var(--dim)}
 .keys div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;font:500 13px var(--font);color:rgba(var(--ink),.85);border-bottom:1px solid rgba(var(--ink),.05)}
 .keys kbd{white-space:nowrap}
+.keys div.taken{color:#ff9b6b}
+.keys div.taken kbd{text-decoration:line-through;opacity:.7}
 @media (max-width:520px){.keys{grid-template-columns:1fr}}
 .hint.warn{color:#ffb86b}
 /* ───── 獨立視窗標題列 ───── */
@@ -393,6 +395,9 @@ body.settings-only #settings h2{display:none}
 .ibtn .fi{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-size:17px;line-height:1}
 .ibtn:hover,.ibtn.on{background:rgba(var(--ink),.09);color:var(--hi)}
 #lyr-src{display:block;width:100%;text-align:center;font-size:12px;color:var(--dim);margin-top:2px}
+#tip{display:block;width:100%;text-align:center;font-size:11.5px;color:var(--dim);opacity:.75;margin-top:2px}
+#tip[hidden]{display:none}
+body.mini #tip,body[data-layout="immersive"] #tip,body.focus #tip{display:none}
 #lyr-menu{position:fixed;z-index:12;display:none;min-width:250px;padding:6px;border-radius:14px;background:rgba(var(--panel),.92);
   border:1px solid var(--glass-b);backdrop-filter:blur(24px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
 #lyr-menu.open{display:block;animation:pop .15s ease-out}
@@ -401,6 +406,15 @@ body.settings-only #settings h2{display:none}
 #lyr-menu > button:hover{background:rgba(var(--ink),.08)}
 #lyr-menu .fi{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-size:14px;width:18px;color:rgba(var(--ink),.7)}
 #align-st{margin-left:auto;padding-left:10px;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+#lyr-menu kbd{margin-left:auto;padding:1px 6px;border-radius:5px;border:1px solid rgba(var(--ink),.14);background:rgba(var(--ink),.05);font:600 11px var(--font);color:rgba(var(--ink),.6);white-space:nowrap}
+#lyr-menu .lm-sep{height:1px;margin:5px 8px;background:rgba(var(--ink),.08)}
+#lyr-menu > button.warn,#lyr-menu > button.warn .fi{color:#ffb35c}
+#lyr-menu > button.warn:hover{background:rgba(255,160,60,.12)}
+.offset-row{display:flex;align-items:center;gap:8px;font:500 13.5px var(--font)}
+.offset-row .lbl{flex:1;color:var(--hi)}
+.offset-row button{width:32px;height:32px;border-radius:8px;border:1px solid var(--glass-b);background:rgba(var(--ink),.05);color:var(--hi);cursor:pointer;font-size:15px}
+.offset-row button:hover{background:rgba(var(--ink),.12)}
+#source .chev{margin-left:4px;font-size:9px;opacity:.6}
 #lyr-menu .offset{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid rgba(var(--ink),.07);margin-top:4px;font:500 13px var(--font)}
 #lyr-menu .offset span.lbl{flex:1;color:rgba(var(--ink),.75)}
 #lyr-menu .offset button{width:30px;height:30px;border-radius:8px;border:1px solid var(--glass-b);background:rgba(var(--ink),.05);color:var(--hi);cursor:pointer;font-size:15px}
@@ -1256,8 +1270,8 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 <header id="titlebar">
   <div id="tb-drag" data-drag><span class="note">♪</span>Hummi 哼哼</div>
   <div class="tb-btns">
-    <button id="tb-mini" title="膠囊模式（縮到螢幕頂端，滑鼠移上去展開）"><svg viewBox="0 0 14 14"><rect x="1.5" y="1.5" width="11" height="11" rx="1.5"/><rect x="7" y="7" width="5.5" height="5.5" rx="1" fill="currentColor"/></svg></button>
-    <button id="tb-pin" title="視窗置頂"><svg viewBox="0 0 14 14"><path d="M5 1.5h4l-.5 4 2 2h-7l2-2zM7 7.5v5"/></svg></button>
+    <button id="tb-mini" title="膠囊模式：縮到螢幕頂端，滑鼠移上去展開 (C)"><svg viewBox="0 0 14 14"><rect x="1.5" y="1.5" width="11" height="11" rx="1.5"/><rect x="7" y="7" width="5.5" height="5.5" rx="1" fill="currentColor"/></svg></button>
+    <button id="tb-pin" title="視窗置頂 (T)"><svg viewBox="0 0 14 14"><path d="M5 1.5h4l-.5 4 2 2h-7l2-2zM7 7.5v5"/></svg></button>
     <button id="tb-min" title="最小化"><svg viewBox="0 0 14 14"><path d="M2 7h10"/></svg></button>
     <button id="tb-max" title="最大化"><svg viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" rx="1"/></svg></button>
     <button id="tb-close" title="關閉（縮到系統匣，浮動歌詞會繼續）"><svg viewBox="0 0 14 14"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button>
@@ -1269,7 +1283,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
     <button id="sheet-handle" title="展開 / 收起控制"></button>
     <div id="cover-wrap" class="paused"><div class="stk s1"></div><div class="stk s2"></div><div class="stk s3"></div><div id="cover-glow"></div><img id="cover" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div>
     <div class="meta">
-      <button id="source" class="paused" title="切換來源"><span class="dot"></span><span id="source-name">等待中</span></button><span id="mood" title="依照音樂的能量和節奏判斷；動畫速度和光暈會跟著調整"></span>
+      <button id="source" class="paused" title="切換要顯示哪個播放器的歌 (同時開了好幾個播放器時)"><span class="dot"></span><span id="source-name">等待中</span><span class="chev" aria-hidden="true">▾</span></button><span id="mood" title="依照音樂的能量和節奏判斷；動畫速度和光暈會跟著調整"></span>
       <h1 id="title">—</h1>
       <div id="artist"></div>
     </div>
@@ -1278,20 +1292,21 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
       <div class="times"><span id="t-cur">0:00</span><span id="t-dur">0:00</span></div>
     </div>
     <div id="transport">
-      <button class="side" id="btn-prev" title="上一首">&#xF8AC;</button>
+      <button class="side" id="btn-prev" title="上一首 (Ctrl + ←)">&#xF8AC;</button>
       <button id="btn-play" title="播放 / 暫停 (空白鍵)">&#xF5B0;</button>
-      <button class="side" id="btn-next" title="下一首">&#xF8AD;</button>
-      <div id="volume"><button id="vol-btn" title="音樂音量：按一下壓低 / 恢復 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="vol-range" min="0" max="100" step="1" value="50" title="音樂音量 (只調播放器自己，不動遊戲和系統)"><span id="vol-pct"></span></div>
+      <button class="side" id="btn-next" title="下一首 (Ctrl + →)">&#xF8AD;</button>
+      <div id="volume"><button id="vol-btn" title="音樂音量：按一下壓低 / 恢復 (M；遊戲中 Ctrl + Alt + M)">&#xE995;</button><input type="range" id="vol-range" min="0" max="100" step="1" value="50" title="音樂音量 (↑ / ↓)：只調播放器自己，不動遊戲和系統"><span id="vol-pct"></span></div>
     </div>
     <div id="controls">
-      <button class="ibtn" id="btn-lyrmenu" title="重新找歌詞、手動搜尋、調整歌詞時間"><span class="fi">&#xE8D6;</span>歌詞</button>
-      <button class="ibtn" id="btn-stage" title="全螢幕歌詞演出 (唱歌台、OBS)"><span class="fi">&#xE7F4;</span>舞台</button>
-      <button class="ibtn" id="btn-devices" title="耳機、滑鼠、鍵盤、手把的電量"><span class="fi">&#xE7F6;</span>裝置</button>
+      <button class="ibtn" id="btn-lyrmenu" title="歌詞不對或不準：重新找 (R)、手動搜尋 (Ctrl + F)、對齊時間 (A)"><span class="fi">&#xE8D6;</span>歌詞</button>
+      <button class="ibtn" id="btn-stage" title="全螢幕歌詞演出，唱歌台、OBS 用 (S)"><span class="fi">&#xE7F4;</span>舞台</button>
+      <button class="ibtn" id="btn-devices" title="耳機、滑鼠、鍵盤、手把的電量 (D)"><span class="fi">&#xE83F;</span>電量</button>
       <button class="ibtn" id="btn-queue" title="直播點歌單：觀眾點的歌、待唱清單、今天唱了幾首"><span class="fi">&#xE90B;</span>點歌<span class="badge"></span></button>
-      <button class="ibtn" id="btn-focus" title="只顯示歌詞 (H)"><span class="fi">&#xE740;</span>專注</button>
-      <button class="ibtn" id="btn-settings" title="設定"><span class="fi">&#xE713;</span>設定</button>
+      <button class="ibtn" id="btn-focus" title="只看歌詞：藏起封面和按鈕 (H)"><span class="fi">&#xE890;</span>只看歌詞</button>
+      <button class="ibtn" id="btn-settings" title="設定 (Ctrl + ,)　·　所有快捷鍵按 ?"><span class="fi">&#xE713;</span>設定</button>
     </div>
     <span id="lyr-src"></span>
+    <span id="tip" hidden></span>
     </div>
   </section>
 
@@ -1305,14 +1320,13 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 
 <div id="menu"></div>
 <div id="lyr-menu">
-  <button id="btn-refetch"><span class="fi">&#xE72C;</span>重新找歌詞</button>
-  <button id="btn-lyrsearch"><span class="fi">&#xE721;</span>手動搜尋歌詞</button>
+  <button id="btn-refetch"><span class="fi">&#xE72C;</span>重新找歌詞<kbd>R</kbd></button>
+  <button id="btn-lyrsearch"><span class="fi">&#xE721;</span>手動搜尋歌詞<kbd>Ctrl F</kbd></button>
   <button id="btn-lyrpaste"><span class="fi">&#xE77F;</span>貼上 / 匯入 LRC</button>
-  <button id="btn-find"><span class="fi">&#xE8B6;</span>用一句歌詞找歌</button>
-  <button id="btn-publish" title="把這首歌的同步歌詞公開上傳到 LRCLIB 開放歌詞資料庫，所有人之後都查得到"><span class="fi">&#xE898;</span>上傳到 LRCLIB (公開)</button>
-  <button id="btn-align" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)"><span class="fi">&#xE916;</span>對齊這首歌詞<small id="align-st"></small></button>
-  <div class="offset" title="所有歌曲一起提早 / 延後 (例如藍牙耳機有延遲)。只有這首不準的話，用上面的「對齊這首歌詞」"><span class="lbl">所有歌一起調</span><button id="off-minus" title="歌詞提早 0.25 秒 (←)">−</button>
-    <span id="offset-val">±0.00s</span><button id="off-plus" title="歌詞延後 0.25 秒 (→)">+</button></div>
+  <button id="btn-find"><span class="fi">&#xE8B6;</span>用一句歌詞找歌<kbd>Ctrl K</kbd></button>
+  <button id="btn-align" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)。差一點點的話按 ← / → 微調這首"><span class="fi">&#xE916;</span>對齊這首歌詞<small id="align-st"></small><kbd>A</kbd></button>
+  <div class="lm-sep"></div>
+  <button id="btn-publish" class="warn" title="把這首歌的同步歌詞公開上傳到 LRCLIB 開放歌詞資料庫，所有人之後都查得到 (上傳前會再問一次)"><span class="fi">&#xE898;</span>公開上傳到 LRCLIB…</button>
 </div>
 <aside id="settings" aria-label="設定">
   <h2>設定 <button id="settings-close" aria-label="關閉">×</button></h2>
@@ -1422,6 +1436,13 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 
   <!-- ───── 歌詞 ───── -->
   <div class="pane" data-pane="ai">
+  <section class="grp"><h3>歌詞時間</h3>
+    <div class="card">
+      <div class="offset-row" title="所有歌曲一起提早 / 延後 (例如藍牙耳機有延遲)"><span class="lbl">所有歌一起提早 / 延後</span><button id="off-minus" title="所有歌的歌詞提早 0.25 秒 (Shift + ←)">−</button>
+        <span id="offset-val">±0.00s</span><button id="off-plus" title="所有歌的歌詞延後 0.25 秒 (Shift + →)">+</button></div>
+      <p class="hint">藍牙耳機、喇叭有延遲時用這個，每一首都會一起移。只有某一首不準：播那首時按 <kbd>A</kbd> 對齊，或按 <kbd>←</kbd> / <kbd>→</kbd> 微調那一首。</p>
+    </div>
+  </section>
   <section class="grp"><h3>翻譯</h3>
     <div class="card">
       <label class="row" title="外文歌在歌詞下面顯示中文翻譯 (主視窗、舞台、浮動歌詞、Folia 一起)">顯示歌詞翻譯 <span class="switch"><input type="checkbox" data-k="show_translation"><span></span></span></label>
@@ -1608,6 +1629,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
     <div class="card">
       <label class="row" title="Ctrl + Alt + P / , / . / ↑ / ↓ / W / S / A，在遊戲和其他程式裡也能用">全域快捷鍵 (遊戲中也能用) <span class="switch"><input type="checkbox" id="hotkeys-on"><span></span></span></label>
       <p class="hint" id="hotkeys-hint">Ctrl + Alt + P 播放 / 暫停、 , . 切歌、 ↑ ↓ 音量、 M 壓低音樂。 <a href="#" id="keys-open" style="color:#b9a6ff">所有快捷鍵 (?)</a></p>
+      <label class="row" title="主視窗按鈕下面一行小字，每換一首歌換一個快捷鍵提示">顯示快捷鍵小提示 <span class="switch"><input type="checkbox" id="tips-on"><span></span></span></label>
       <label class="row" title="工作列的 Hummi 圖示上顯示這首歌播到哪 (暫停時變黃色)">工作列顯示播放進度 <span class="switch"><input type="checkbox" id="tb-progress"><span></span></span></label>
     </div>
   </section>
@@ -1759,6 +1781,7 @@ function connect(){
     if (m.type === 'volume'){ onVolume(m); if (performance.now() - volDrag > 400) showVolOsd(); return; }
     if (m.type === 'state') onState(m);
     else if (m.type === 'aligned'){ if (m.track_id === track?.track_id) Align.msg(m); }
+    else if (m.type === 'autoalign'){ aaListening = m.state === 'listening' ? m.track_id : (aaListening === m.track_id ? null : aaListening); aaShow(); }
     else if (m.type === 'lyrics') onLyrics(m);  // 其他訊息 (例如舞台設定 stage_opt) 不能當成歌詞，不然會把歌詞蓋成空白
   };
 }
@@ -1808,6 +1831,7 @@ function onState(m){
     { const z = cfg.ui_zoom || 100, near = [90, 100, 115, 130, 150].reduce((a, b) => Math.abs(b - z) < Math.abs(a - z) ? b : a);
       document.querySelectorAll('#zooms [data-z]').forEach(b => b.classList.toggle('on', +b.dataset.z === near)); }
     renderChat(m);
+    hkFailed = m.hotkeys_failed || [];
     $('#hotkeys-hint').classList.toggle('warn', !!(m.hotkeys_failed && m.hotkeys_failed.length));
     if (m.hotkeys_failed && m.hotkeys_failed.length) $('#hotkeys-hint').firstChild.textContent = `這幾組被別的程式佔走了：${m.hotkeys_failed.join('、')}。 `;
     if ($('#folia-on')){
@@ -1851,7 +1875,18 @@ function onState(m){
   $('#t-dur').textContent = fmt(duration);
 }
 
+// 每換一首歌輪一個快捷鍵小提示 (慢慢學會，不用去翻快捷鍵表)；設定 → 一般 可以關
+const TIPS = ['按 ? 看所有快捷鍵', '這首歌詞差一點點：按 ← / → 微調', '所有歌一起提早 / 延後：Shift + ← / →', '歌詞不對：按 / 或 Ctrl + F 手動搜尋',
+  '歌詞太快太慢：按 A，聽到一句開始唱時點那一句', '按 M 一鍵壓低音樂，再按一次恢復', '按 H 只看歌詞、F 全螢幕', '遊戲中也能控制：Ctrl + Alt + P 播放 / 暫停'];
+let tipN = Math.floor(Math.random() * TIPS.length);
+const tipsOn = () => { try { return localStorage.getItem('hummi.tips') !== '0'; } catch { return true; } };
+function nextTip(){
+  const el = $('#tip'); if (!el) return;
+  el.hidden = !tipsOn();
+  el.textContent = '💡 ' + TIPS[tipN++ % TIPS.length];
+}
 function onTrackChange(t){
+  nextTip();
   $('#title').textContent = t.title || '未知歌曲';
   { const n = [...(t.title || '')].reduce((w, ch) => w + (/[⺀-￯]/.test(ch) ? 2 : 1), 0);  // 中日韓字算兩個寬
     $('#title').classList.toggle('long', n > 28 && n <= 48); $('#title').classList.toggle('xlong', n > 48); }
@@ -1948,6 +1983,11 @@ function setStatus(text, sub='', spin=false, actions=false){
   els.statusSub.textContent = sub;
 }
 
+let aaListening = null;  // 正在聽伴奏比對時間的那首 (track_id)
+function aaShow(){
+  const el = $('#aa-st');
+  if (el) el.textContent = aaListening && aaListening === track?.track_id && lyr?.align?.auto !== 'audio' ? '・🎧 正在聽伴奏比對時間…' : '';
+}
 function renderLyrics(){
   els.lyrics.innerHTML = ''; lineEls = []; activeIdx = -2;
   els.right.classList.remove('scroll'); els.lyrics.classList.remove('plain');
@@ -1966,6 +2006,8 @@ function renderLyrics(){
     + (lyr.ai ? '・AI 產生，可能有錯字' : '') + (!lyr.synced && aiActive() && !lyr.inst ? '・AI 對時中' : '')
     + (cfg?.overlay?.show_translation && lyr.tr_src ? `・翻譯：${lyr.tr_src}` : '')
     + (cfg?.overlay?.show_translation && lyr.tr_note ? `・${lyr.tr_note}` : '');
+  $('#lyr-src').insertAdjacentHTML('beforeend', '<span id="aa-st"></span>');
+  aaShow();
   if (lyr.ai === 'live') $('#lyr-src').insertAdjacentHTML('afterbegin', '<span class="ai-dot"></span>');
   if (lyr.override){ const b = document.createElement('button'); b.textContent = '恢復自動'; b.onclick = resetLyrics; $('#lyr-src').appendChild(b); }
   if (lyr.synced && lyr.align && (lyr.inst || alignedText(lyr))){  // 伴奏最常對不準：直接放一個「對齊」
@@ -2073,6 +2115,9 @@ function setOffset(v, push = true){
   activeIdx = -2;
 }
 setOffset(0, false);
+function offsetToast(){
+  setStatusMsg(Math.abs(offset) < .01 ? '所有歌的歌詞：原本的時間' : `所有歌的歌詞一起${offset > 0 ? '延後' : '提早'} ${Math.abs(offset).toFixed(2)} 秒 (設定 → 歌詞 可以改回來)`);
+}
 
 // ───── 浮動歌詞設定 ─────
 const panel = $('#settings');
@@ -2196,12 +2241,16 @@ addEventListener('keydown', e => {
     return;
   }
   if (open) return;  // 對話框開著時只收 Esc
-  if (k === 'ArrowLeft') setOffset(offset - .25);
-  else if (k === 'ArrowRight') setOffset(offset + .25);
+  if (k === 'ArrowLeft' || k === 'ArrowRight'){  // ← → 微調這首；Shift + ← → 所有歌一起
+    e.preventDefault();
+    const d = k === 'ArrowLeft' ? -.25 : .25;
+    if (e.shiftKey){ setOffset(offset + d); offsetToast(); } else Align.nudge(d);
+  }
   else if (k === 'ArrowUp'){ e.preventDefault(); send({type:'volume', delta: .05}); }
   else if (k === 'ArrowDown'){ e.preventDefault(); send({type:'volume', delta: -.05}); }
   else if (k === ' '){ e.preventDefault(); send({type:'toggle'}); }
   else if (k === '?') openKeys();
+  else if (k === '/'){ e.preventDefault(); $('#btn-lyrsearch').click(); }
   else if (low === 'a') Align.toggle();
   else if (low === 'h') $('#btn-focus').click();
   else if (low === 'f'){ const a = window.pywebview?.api;
@@ -2209,7 +2258,8 @@ addEventListener('keydown', e => {
   else if (low === 's') $('#btn-stage').click();
   else if (low === 'd') $('#btn-devices').click();
   else if (low === 'r') $('#btn-refetch').click();
-  else if (low === 'm') $('#tb-mini')?.click();
+  else if (low === 'm') send({type: 'duck'});
+  else if (low === 'c') $('#tb-mini')?.click();
   else if (low === 't') $('#tb-pin')?.click();
 });
 addEventListener('resize', () => activeIdx = -2);
@@ -3299,23 +3349,35 @@ function renderMonitors(list){
 }
 document.querySelectorAll('[data-ap]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'auto_pause', key: i.dataset.ap, value: i.checked}); });
 const KEYS_APP = [
-  ['播放', [['空白鍵', '播放 / 暫停'], ['Ctrl + →', '下一首'], ['Ctrl + ←', '上一首'], ['↑ / ↓', '音樂音量']]],
-  ['歌詞', [['A', '對齊這首歌詞 (聽到一句開始唱時點那一句)'], ['← / →', '所有歌的歌詞提早 / 延後 0.25 秒'], ['R', '重新找歌詞'], ['Ctrl + F', '手動搜尋歌詞'], ['Ctrl + K', '用一句歌詞找歌']]],
-  ['畫面', [['H', '專注模式 (只看歌詞)'], ['F', '全螢幕'], ['S', '舞台'], ['D', '裝置電量'], ['M', '膠囊模式'], ['T', '視窗置頂'], ['Ctrl + ,', '設定'], ['Ctrl + + / −', '介面放大 / 縮小'], ['?', '這個快捷鍵表'], ['Esc', '關閉選單 / 視窗']]],
+  ['播放', [['空白鍵', '播放 / 暫停'], ['Ctrl + → / ←', '下一首 / 上一首'], ['↑ / ↓', '音樂音量'], ['M', '一鍵壓低音樂 / 恢復']]],
+  ['歌詞', [['A', '對齊這首歌詞 (聽到一句開始唱時點那一句)'], ['← / →', '這首歌詞提早 / 延後 0.25 秒'], ['Shift + ← / →', '所有歌一起提早 / 延後 0.25 秒'],
+           ['R', '重新找歌詞'], ['Ctrl + F 或 /', '手動搜尋歌詞'], ['Ctrl + K', '用一句歌詞找歌']]],
+  ['畫面', [['H', '只看歌詞'], ['F', '全螢幕'], ['S', '舞台'], ['D', '電量'], ['C', '膠囊模式'], ['T', '視窗置頂'], ['Ctrl + ,', '設定'], ['Ctrl + + / −', '介面放大 / 縮小'], ['?', '這個快捷鍵表'], ['Esc', '關閉選單 / 視窗']]],
 ];
 const KEYS_GLOBAL = [['Ctrl + Alt + P', '播放 / 暫停'], ['Ctrl + Alt + . / ,', '下一首 / 上一首'], ['Ctrl + Alt + ↑ / ↓', '音樂音量'], ['Ctrl + Alt + M', '一鍵壓低音樂 / 恢復'],
   ['Ctrl + Alt + W', '主視窗 顯示 / 隱藏'], ['Ctrl + Alt + S', '打開舞台'], ['Ctrl + Alt + A', '歌詞對齊：聽到一句剛開始唱時按 (對到最近的一句，適合差一點點的時候)']];
-const KEYS_OVERLAY = [['Ctrl + Alt + H', '隱藏 / 顯示浮動歌詞'], ['Ctrl + Alt + L', '解鎖浮動歌詞 (可拖曳)'], ['Ctrl + Alt + ← / →', '歌詞提早 / 延後 0.25 秒']];
+const KEYS_OVERLAY = [['Ctrl + Alt + H', '隱藏 / 顯示浮動歌詞'], ['Ctrl + Alt + L', '解鎖浮動歌詞 (可拖曳)'], ['Ctrl + Alt + ← / →', '這首歌詞提早 / 延後 0.25 秒']];
+// 直播看板、舞台的鍵跟主視窗一樣 (F 全螢幕、Ctrl + F 或 / 搜尋、← → 這首、Shift + ← → 所有歌、A 對齊)
+const KEYS_BOARD = [['F', '全螢幕'], ['Ctrl + F 或 /', '搜尋 / 換歌詞'], ['A', '對齊這首歌詞'], ['← / →', '這首歌詞提早 / 延後'], ['Shift + ← / →', '所有歌一起提早 / 延後'],
+  ['V', '多行 / 單句 (直播看板)'], ['B', '淺色 / 深色背景 (直播看板)'], ['+ / −', '字放大 / 縮小 (直播看板)'], ['T', '視窗置頂 (直播看板)'], ['P', '打開直播看板 (在舞台上按)']];
+$('#tips-on').checked = tipsOn();
+$('#tips-on').onchange = e => { try { localStorage.setItem('hummi.tips', e.target.checked ? '1' : '0'); } catch {} nextTip(); };
+let hkFailed = [];
 function openKeys(){
   const box = $('#keys-list'); box.innerHTML = '';
+  const taken = k => hkFailed.some(f => f === k || (k.startsWith('Ctrl + Alt + ') && k.slice(13).split(' / ').some(x => 'Ctrl + Alt + ' + x === f)));
   const add = (title, rows) => {
     const h = document.createElement('h4'); h.textContent = title; box.appendChild(h);
     rows.forEach(([k, what]) => { const d = document.createElement('div'); d.innerHTML = '<span></span><kbd></kbd>';
-      d.firstChild.textContent = what; d.lastChild.textContent = k; box.appendChild(d); });
+      const bad = taken(k);
+      d.firstChild.textContent = what + (bad ? '　⚠ 被別的程式佔用，這組現在沒作用' : ''); d.lastChild.textContent = k;
+      if (bad) d.classList.add('taken');
+      box.appendChild(d); });
   };
   KEYS_APP.forEach(([t, rows]) => add(t, rows));
   add(cfg && cfg.hotkeys === false ? '全域 (已關閉，到 設定 → 一般 打開)' : '全域：在遊戲、其他程式裡也能用', KEYS_GLOBAL);
   add('浮動歌詞 (全域)', KEYS_OVERLAY);
+  add('直播看板、舞台', KEYS_BOARD);
   $('#keys-dialog').classList.add('open');
 }
 $('#keys-close').onclick = () => $('#keys-dialog').classList.remove('open');

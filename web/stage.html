@@ -439,7 +439,7 @@ body.obs #rq,body.obs #rq-toasts,body.obs #c-req{display:none!important}
   <button id="tb-max" title="最大化"><svg viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" rx="1"/></svg></button>
   <button id="tb-x" title="關閉 (縮到系統匣)"><svg viewBox="0 0 14 14"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button></header>
 <button id="home" title="回主視窗">⌂</button>
-<button id="find" title="找歌詞 (L)">&#xE721;</button>
+<button id="find" title="找歌詞 (Ctrl + F 或 /)">&#xE721;</button>
 <div id="nolyr"><span id="nolyr-t">這首歌還沒有歌詞</span><button id="nolyr-go">🔍 找歌詞</button></div>
 <div id="fd" role="dialog" aria-label="找歌詞"><div class="box">
   <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="fd-x" aria-label="關閉">×</button></header>
@@ -462,7 +462,7 @@ body.obs #rq,body.obs #rq-toasts,body.obs #c-req{display:none!important}
   <button id="c-next" title="下一首 (Ctrl + →)">&#xF8AD;</button>
   <div class="bar"><span id="c-cur">0:00</span><div class="track" id="c-track"><i></i></div><span id="c-dur">0:00</span></div>
   <button id="c-req" title="點歌 (觀眾點的歌、待唱)">&#xE90B;<span class="badge"></span></button>
-  <button id="c-find" title="找歌詞：自動找到的不對，可以在這裡換一個 (L)">&#xE721;</button>
+  <button id="c-find" title="找歌詞：自動找到的不對，可以在這裡換一個 (Ctrl + F 或 /)">&#xE721;</button>
   <button id="c-align" title="對齊歌詞：太快 / 太慢時，聽到一句開始唱就點那一句，整首對好，下次也記得 (A)">&#xE916;</button>
   <div class="vol"><button id="c-vbtn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="c-vrange" min="0" max="100" step="1" value="50" title="音樂音量"></div>
 </div>
@@ -677,6 +677,13 @@ addEventListener('keydown', e => {
   if (e.key === ' '){ e.preventDefault(); sendWs({type: 'toggle'}); }
   else if (e.ctrlKey && e.key === 'ArrowRight'){ e.preventDefault(); sendWs({type: 'next'}); }
   else if (e.ctrlKey && e.key === 'ArrowLeft'){ e.preventDefault(); sendWs({type: 'prev'}); }
+  else if (e.ctrlKey && (e.key === 'f' || e.key === 'F')){ e.preventDefault(); openFind(); }
+  else if (e.key === '/' && !e.ctrlKey){ e.preventDefault(); openFind(); }
+  else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.altKey){  // ← → 微調這首；Shift + ← → 所有歌一起
+    e.preventDefault();
+    const d = e.key === 'ArrowLeft' ? -.25 : .25;
+    if (e.shiftKey){ cfgOffset = +(cfgOffset + d).toFixed(2); sendWs({type: 'offset', value: cfgOffset}); } else Align.nudge(d);
+  }
   else if (e.key === 'ArrowUp'){ e.preventDefault(); sendWs({type: 'volume', delta: .05}); }
   else if (e.key === 'ArrowDown'){ e.preventDefault(); sendWs({type: 'volume', delta: -.05}); }
 });
@@ -1537,7 +1544,6 @@ $('#c-align').onclick = e => { e.stopPropagation(); Align.toggle(); };
 addEventListener('keydown', e => { if ((e.key === 'a' || e.key === 'A') && !OBS && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) Align.toggle(); });
 $('#nolyr-go').onclick = e => { e.stopPropagation(); openFind(); };
 $('#nolyr').addEventListener('click', e => e.stopPropagation());
-addEventListener('keydown', e => { if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.target.closest?.('input,select,textarea')) openFind(); });
 // 沒有同步歌詞 (而且 AI 也沒在寫) 時，滑鼠一動就提示可以找歌詞
 setInterval(() => {
   const none = !!track && !!lyr && !lyr.loading && !lines.length && lyr.ai !== 'live';  // 沒歌詞或只有不同步的歌詞 (舞台顯示不了)

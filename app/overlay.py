@@ -5,7 +5,7 @@
 全域快捷鍵：
   Ctrl+Alt+L  解鎖 / 鎖定位置 (解鎖時可拖曳)
   Ctrl+Alt+H  顯示 / 隱藏
-  Ctrl+Alt+← / →  歌詞提早 / 延後 0.25 秒
+  Ctrl+Alt+← / →  這首歌詞提早 / 延後 0.25 秒
 """
 import ctypes
 import math
@@ -623,8 +623,13 @@ class Overlay:
         elif hid == 2:
             self.hidden_by_hotkey = not self.hidden_by_hotkey
         elif hid in (3, 4):
-            self.config["offset"] = round(self.config.get("offset", 0) + (-0.25 if hid == 3 else 0.25), 2)
-            self.save_config()
+            d = -0.25 if hid == 3 else 0.25
+            nudge = self.runtime.get("nudge")
+            if nudge:  # 跟主視窗的 ← → 一樣：只微調這首 (所有歌一起調在設定 → 歌詞)
+                nudge(d)
+            else:
+                self.config["offset"] = round(self.config.get("offset", 0) + d, 2)
+                self.save_config()
 
     def sync_config(self):
         if self.runtime["cfg_version"] == self.cfg_version:

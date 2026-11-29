@@ -2312,7 +2312,8 @@ async def auto_align_task(track):
     lis = AA.Listener(pid, lambda: now_pos() if alive() else None, lambda: alive() and bool(state["track"]["playing"]))
     import threading
     threading.Thread(target=lis.run, daemon=True).start()
-    last, t0 = None, time.monotonic()
+    last, t0, done = None, time.monotonic(), False
+    await broadcast({"type": "autoalign", "track_id": tid, "state": "listening"})  # 畫面上顯示「正在聽伴奏比對時間」
     try:
         while alive() and time.monotonic() - t0 < (track.get("duration") or 300) + 120:
             await asyncio.sleep(8)
@@ -2338,12 +2339,15 @@ async def auto_align_task(track):
                     n = cur["align"]
                     await broadcast({"type": "aligned", "track_id": tid, "kind": "auto", "a": n.get("a", 1), "b": n.get("b", 0),
                                      "n": 0, "auto": "audio", "by": "audio"})
+                    done = True
                     if CLOUD_UP is not None:
                         CLOUD_UP.set(state["track"], n, 0.0)
                 return
             last = (a, b)
     finally:
         lis.stop = True
+        if not done:  # 沒對成功 (換歌、使用者自己對了、聽不出來)：拿掉「正在聽」
+            await broadcast({"type": "autoalign", "track_id": tid, "state": "idle"})
 
 
 async def align_cmd(kind, pos=None, index=None, delta=0.0, by="app"):
@@ -3844,6 +3848,14 @@ class PrompterApi:
             u.SetWindowPos(hwnd, wt.HWND(-1 if on else -2), 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x4000)
         return bool(on)
 
+    def fullscreen(self):  # F：跟主視窗、舞台一樣是全螢幕
+        if prompter_window is not None:
+            prompter_window.toggle_fullscreen()
+
+    def exit_fullscreen(self):
+        if prompter_window is not None and getattr(prompter_window.native, "is_fullscreen", False):
+            prompter_window.toggle_fullscreen()
+
 
 def open_prompter():
     """直播看板 (以前叫提詞小抄)：給實況主自己看的小視窗 (固定在最上層，不會出現在直播畫面，除非 OBS 去擷取它)。"""
@@ -4237,6 +4249,8 @@ def start_hotkeys():
         runtime["hotkeys"] = None
     if not config.get("hotkeys", True):
         return
+    # 浮動歌詞的 Ctrl + Alt + ← / →：微調這首 (跟各畫面的 ← → 一樣)
+    runtime["nudge"] = lambda d: LOOP and asyncio.run_coroutine_threadsafe(align_cmd("nudge", delta=d, by="hotkey"), LOOP)
     try:
         import hotkeys
         runtime["hotkeys"] = hotkeys.Hotkeys({

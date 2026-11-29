@@ -8,7 +8,8 @@
  *   offset()     全部歌曲共用的歌詞偏移
  *   toast        要不要顯示「已對齊」的提示 (OBS 裡的舞台不要)
  * Align.lyrics(m) 收到歌詞；Align.msg(m) 收到 {type:'aligned'}；Align.track(id) 換歌
- * Align.open() / Align.toggle() / Align.tap(index) */
+ * Align.open() / Align.toggle() / Align.tap(index)
+ * Align.nudge(d)  這首整個提早 (d < 0) / 延後 0.25 秒 (方向鍵 ← →；所有畫面一樣) */
 (function () {
   const css = `
 .hal-panel{position:fixed;left:50%;bottom:24px;transform:translate(-50%,12px);width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 48px);
@@ -62,13 +63,13 @@
 <div class="hal-hint">聽到哪一句<b>開始唱</b>，就點那一句 (或按它的數字鍵)。整首會跟著對好，下次播這首也會記得。</div>
 <div class="hal-list"></div>
 <div class="hal-ft"><span class="hal-st"></span>
-<button class="hal-b" data-d="-0.2" title="這首的歌詞整個提早 0.2 秒">提早 0.2 秒</button>
-<button class="hal-b" data-d="0.2" title="這首的歌詞整個延後 0.2 秒">延後 0.2 秒</button>
-<button class="hal-b hal-reset" title="這首回到原本的時間">重設這首</button></div>`;
+<button class="hal-b" data-d="-0.25" title="這首的歌詞整個提早 0.25 秒 (←)">← 提早</button>
+<button class="hal-b" data-d="0.25" title="這首的歌詞整個延後 0.25 秒 (→)">延後 →</button>
+<button class="hal-b hal-reset" title="這首回到原本的時間 (清掉對齊和微調)">↺ 還原這首</button></div>`;
   const toast = document.createElement('div');
   toast.className = 'hal-toast';
   toast.setAttribute('role', 'status');
-  toast.innerHTML = '<span class="m"></span><button class="hal-b hal-undo">重設這首</button>';
+  toast.innerHTML = '<span class="m"></span><button class="hal-b hal-undo" title="這首回到原本的時間">↺ 還原這首</button>';
   const mount = () => { if (!panel.isConnected){ document.body.appendChild(panel); document.body.appendChild(toast); } };
   if (document.body) mount(); else addEventListener('DOMContentLoaded', mount);
 
@@ -80,19 +81,21 @@
   panel.addEventListener('keydown', e => {
     e.stopPropagation();
     if (e.key === 'Escape') close();
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.altKey && !e.shiftKey){ e.preventDefault(); nudge(e.key === 'ArrowLeft' ? -.25 : .25); }
     const n = +e.key;
     if (n >= 1 && n <= rows.length && !e.ctrlKey && !e.altKey){ e.preventDefault(); tap(rows[n - 1].i); }
   });
   panel.addEventListener('wheel', e => e.stopPropagation(), {passive: true});
   ['click', 'pointerdown', 'mousedown', 'dblclick'].forEach(ev => { panel.addEventListener(ev, e => e.stopPropagation()); toast.addEventListener(ev, e => e.stopPropagation()); });
 
+  const sec = v => String(+Math.abs(v).toFixed(2));  // 0.25 → "0.25"、0.5 → "0.5" (微調是 0.25 一格，不要四捨五入成 0.3)
   function describe(a){
     if (!a || (a.a === 1 && Math.abs(a.b || 0) < 0.05)) return '這首：原本的時間 (還沒對齊)';
     if (a.auto === 'cloud') return `這首：用其他使用者對好的時間 (歌詞${a.b >= 0 ? '延後' : '提早'} ${Math.abs(a.b).toFixed(1)} 秒)`;
     if (a.auto === 'audio') return `這首：聽伴奏自動對好的時間 (歌詞${a.b >= 0 ? '延後' : '提早'} ${Math.abs(a.b).toFixed(1)} 秒${a.a !== 1 ? `、${a.a > 1 ? '放慢' : '加快'} ${(Math.abs(a.a - 1) * 100).toFixed(1)}%` : ''})`;
     if (a.auto) return `這首：伴奏前面有片頭，自動延後 ${Math.abs(a.b).toFixed(1)} 秒`;
     const parts = [];
-    if (Math.abs(a.b) >= 0.05) parts.push(`歌詞${a.b > 0 ? '延後' : '提早'} ${Math.abs(a.b).toFixed(1)} 秒`);
+    if (Math.abs(a.b) >= 0.05) parts.push(`歌詞${a.b > 0 ? '延後' : '提早'} ${sec(a.b)} 秒`);
     if (a.a !== 1) parts.push(`${a.a > 1 ? '放慢' : '加快'} ${(Math.abs(a.a - 1) * 100).toFixed(1)}%`);
     return '這首：' + parts.join('、');
   }
@@ -138,6 +141,10 @@
     opt.send({type: 'align', op: 'tap', pos: opt.pos(), i});
     close();
   }
+  function nudge(d){
+    if (!(lyr && lyr.synced && (lyr.lines || []).length)){ showToast(lyr && lyr.lines?.length ? '這首的歌詞沒有時間，不能微調' : '還沒有歌詞', true); return; }
+    opt.send({type: 'align', op: 'nudge', d});
+  }
   function hideToast(){ toast.classList.remove('show'); }
   function showToast(text, err){
     if (!opt.toast) return;
@@ -167,15 +174,16 @@
         const who = l ? `對到「${(l.text || '').trim().slice(0, 14)}${(l.text || '').trim().length > 14 ? '…' : ''}」　` : '';
         showToast(`✓ ${who}${describe(m).replace('這首：', '')}，只套用這首`);
       } else if (m.kind === 'auto'){
-        if (Math.abs(m.b || 0) >= 0.05) showToast(`✓ 伴奏前面有 ${Math.abs(m.b).toFixed(1)} 秒片頭，歌詞已自動往後移`);
+        if (m.auto === 'audio') showToast(`🎧 聽伴奏自動對準了歌詞 (${describe(m).replace('這首：', '').replace('聽伴奏自動對好的時間 ', '')})`);
+        else if (Math.abs(m.b || 0) >= 0.05) showToast(`✓ 伴奏前面有 ${Math.abs(m.b).toFixed(1)} 秒片頭，歌詞已自動往後移`);
       } else if (m.kind === 'nudge'){
-        showToast(`✓ ${describe(m).replace('這首：', '')}`);
+        showToast(`✓ 這首${describe(m).replace('這首：', '：')}　(Shift + ← → 是所有歌一起)`);
       } else {
         showToast('已回到原本的時間');
         toast.querySelector('.hal-undo').hidden = true;
       }
     },
-    open, close, toggle(){ isOpen() ? close() : open(); }, isOpen, tap,
+    open, close, toggle(){ isOpen() ? close() : open(); }, isOpen, tap, nudge,
     describe,
   };
 })();

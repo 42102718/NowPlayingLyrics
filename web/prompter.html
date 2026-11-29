@@ -189,7 +189,7 @@ body.face-board #list{display:none!important}
 </style>
 </head>
 <body>
-<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="viewbtn" title="歌詞排法：多行 (整份歌詞慢慢往上滑，看得到前後好幾句) / 大字 (一次一句) (V)">☰ 多行</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (F)">🔍 歌詞</button><button id="alignbtn" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)">⏱ 對齊</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面 (玩遊戲、開 OBS 時也看得到)">📌 置頂</button></div>
+<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="viewbtn" title="歌詞排法：多行 (整份歌詞慢慢往上滑，看得到前後好幾句) / 大字 (一次一句) (V)">☰ 多行</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (Ctrl + F 或 /)">🔍 歌詞</button><button id="alignbtn" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)。差一點點按 ← / → 微調這首">⏱ 對齊</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 / 恢復 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面，玩遊戲、開 OBS 時也看得到 (T)　·　F 全螢幕、B 淺色 / 深色、+ / − 字大小">📌 置頂</button></div>
 <div id="modemenu">
   <button data-m="sing"><b>🎤 唱歌台</b><small>唱歌時顯示歌詞，休息時是點唱看板</small></button>
   <button data-m="chat"><b>💬 聊天台</b><small>看板為主，點播可以開關</small></button>
@@ -567,11 +567,23 @@ function connect(){
   };
 }
 addEventListener('keydown', e => {
+  if (e.target.closest?.('input,select,textarea') || e.altKey) return;  // 打字時不要觸發
+  if (e.ctrlKey){
+    if (e.key === 'f' || e.key === 'F'){ e.preventDefault(); openFind(); }
+    return;
+  }
   if (e.key === '+' || e.key === '='){ size = Math.min(2.6, +(size + .1).toFixed(2)); }
   else if (e.key === '-' || e.key === '_'){ size = Math.max(.5, +(size - .1).toFixed(2)); }
-  else if (e.key === 'ArrowLeft'){ offset = +(offset - .25).toFixed(2); send({type: 'offset', value: offset}); return; }
-  else if (e.key === 'ArrowRight'){ offset = +(offset + .25).toFixed(2); send({type: 'offset', value: offset}); return; }
-  else if (e.key === 'l' || e.key === 'L'){ light = !light; }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){  // ← → 微調這首；Shift + ← → 所有歌一起
+    e.preventDefault();
+    const d = e.key === 'ArrowLeft' ? -.25 : .25;
+    if (e.shiftKey){ offset = +(offset + d).toFixed(2); send({type: 'offset', value: offset}); } else Align.nudge(d);
+    return;
+  }
+  else if (e.key === 'b' || e.key === 'B'){ light = !light; }
+  else if (e.key === '/'){ e.preventDefault(); openFind(); return; }
+  else if (e.key === 'f' || e.key === 'F' || e.key === 'F11'){ e.preventDefault(); fullscreen(); return; }
+  else if (e.key === 'Escape'){ window.pywebview?.api?.exit_fullscreen?.(); if (document.fullscreenElement) document.exitFullscreen(); return; }
   else return;
   applyLook();
   try { localStorage.setItem('prompter.size', size); localStorage.setItem('prompter.light', light ? '1' : '0'); } catch {}
@@ -590,7 +602,7 @@ function applyPin(){
 }
 function togglePin(){ pinned = !pinned; try { localStorage.setItem('prompter.pin', pinned ? '1' : '0'); } catch {} applyPin(); }
 $('#pin').onclick = togglePin;
-addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') togglePin(); });
+addEventListener('keydown', e => { if ((e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) togglePin(); });
 // 音樂音量 (只調播放器自己)
 let volLv = null, volDrag = -1e9, volSendT = 0, volLastT = 0;
 function volIcon(lv, ducked){ return ducked || lv <= .15 ? '&#xE993;' : lv <= .5 ? '&#xE994;' : '&#xE995;'; }
@@ -709,7 +721,10 @@ Align.init({send, pos: () => now(), offset: () => offset});
 $('#alignbtn').onclick = e => { e.stopPropagation(); Align.toggle(); };
 addEventListener('keydown', e => { if ((e.key === 'a' || e.key === 'A') && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) Align.toggle(); });
 $('#msg-find').onclick = e => { e.stopPropagation(); openFind(); };
-addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.altKey && !e.target.closest?.('input,select,textarea')) openFind(); });
+function fullscreen(){
+  const a = window.pywebview?.api;
+  if (a?.fullscreen) a.fullscreen(); else document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+}
 
 addEventListener('pywebviewready', applyPin);
 applyPin();
