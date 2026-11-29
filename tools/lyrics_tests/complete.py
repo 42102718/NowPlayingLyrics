@@ -41,7 +41,14 @@ EXTRA = [
 ]
 
 
+CATS = {"zh", "ja", "ko", "en", "traps", "world"}
+
+
 def cases(only):
+    names = [x for x in only if x not in CATS]  # 不是分類的參數 = 只跑歌名含這些字的歌 (重跑沒過的幾首用)
+    only = {x for x in only if x in CATS}
+    if names and not only:
+        only = set(CATS)
     out = list(EXTRA)
     if not only or "traps" in only:
         import traps
@@ -49,7 +56,8 @@ def cases(only):
     if not only or "world" in only:
         import world
         out += [("world", t, a, "") for cc, t, a, ct, ca in world.CASES]
-    return [c for c in out if not only or c[0] in only]
+    out = [c for c in out if not only or c[0] in only]
+    return [c for c in out if not names or any(n.lower() in c[1].lower() for n in names)]
 
 
 async def duration_of(title, artist):
@@ -59,9 +67,17 @@ async def duration_of(title, artist):
         cs = await L.search(server.clean_title(title), server.clean_artist(artist))
     except Exception:
         return 0
-    ds = sorted(c["duration"] for c in cs if c.get("duration") and 60 < c["duration"] < 900
-                and server.title_matches(server.clean_title(title), c.get("title")))
-    return ds[len(ds) // 2] if ds else 0
+    ds = [(c["source"], c["duration"]) for c in cs if c.get("duration") and 60 < c["duration"] < 900
+          and server.title_matches(server.clean_title(title), c.get("title"))]
+    if not ds:
+        return 0
+    # 取「最多不同網站都有」的長度 (差 2 秒內算同一個)；同一個網站的複製品只算一票 (酷狗常有 8 份一樣的短版)
+    def score(d):
+        near = [(s, x) for s, x in ds if abs(x - d) <= 2]
+        return (len({s for s, x in near}), len(near))
+    best = max((d for s, d in ds), key=score)
+    near = sorted(x for s, x in ds if abs(x - best) <= 2)
+    return near[len(near) // 2]
 
 
 async def versions(title, artist, duration, mine):
@@ -120,7 +136,8 @@ async def main():
             if len(v) > votes:
                 best, votes = ls, len(v)
         agree_srcs = {fam(s) for s, ls in vs if same_version(mine, ls)}
-        if best is not None and not same_version(mine, best) and len(agree_srcs) < votes:
+        half = best is not None and server._incomplete([{**l} for l in best], dur) and not server._incomplete(res["lines"], dur)
+        if best is not None and not half and not same_version(mine, best) and len(agree_srcs) < votes:  # 多數那份只有半首：不算錯
             ta, tb = server._time_at(mine, server._FRACS), server._time_at(best, server._FRACS)
             d = sorted(y - x for x, y in zip(ta, tb))
             off = f"{d[len(d) // 2]:+.1f}s" if d else "?"
@@ -144,4 +161,5 @@ async def main():
         print("  BAD", b)
     await (await server.lyrics.session()).close()
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

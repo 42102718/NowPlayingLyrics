@@ -24,6 +24,23 @@ CASES = [
     ("jp-en", "Sparkle", "RADWIMPS", "", "スパークル", "RADWIMPS", "found"),
     ("jp-en", "Haruka", "YOASOBI", "", "ハルカ", "YOASOBI", "found"),
     ("jp-en", "Hana ni Bourei", "Yorushika", "", "花に亡霊", "ヨルシカ", "found"),
+    ("jp-en", "Eclair Boy", "7co", "Eclair Boy - Single", "エクレアボーイ", "7co", "found"),  # 外來語：同歌手還有一首一樣長的歌
+    # ── 外來語歌名用英文寫 (日) ──
+    ("jp-kata", "Dry Flower", "Yuuri", "", "ドライフラワー", "優里", "found"),
+    ("jp-kata", "Betelgeuse", "Yuuri", "", "ベテルギウス", "優里", "found"),
+    ("jp-kata", "Cinderella Boy", "Saucy Dog", "", "シンデレラボーイ", "Saucy Dog", "found"),
+    ("jp-kata", "Happy End", "back number", "", "ハッピーエンド", "back number", "found"),
+    ("jp-kata", "Christmas Song", "back number", "", "クリスマスソング", "back number", "found"),
+    ("jp-kata", "Marigold", "Aimyon", "", "マリーゴールド", "あいみょん", "found"),
+    ("jp-kata", "Blue Bird", "Ikimonogakari", "", "ブルーバード", "いきものがかり", "found"),
+    ("jp-kata", "Koisuru Fortune Cookie", "AKB48", "", "恋するフォーチュンクッキー", "AKB48", "found"),
+    ("jp-kata", "Cry Baby", "Official HIGE DANdism", "", "Cry Baby", "Official髭男dism", "found"),
+    # ── 英文意譯歌名 (華) ──
+    ("zh-en", "Rice Field", "Jay Chou", "", "稻香", "周杰倫", "found"),
+    ("zh-en", "Blue and White Porcelain", "Jay Chou", "", "青花瓷", "周杰倫", "found"),
+    ("zh-en", "A Little Happiness", "Hebe Tien", "", "小幸運", "田馥甄", "found"),
+    ("zh-en", "Stubborn", "Mayday", "", "倔強", "五月天", "found"),
+    ("zh-en", "Light Years Away", "G.E.M.", "", "光年之外", "鄧紫棋", "found"),
     ("jp-en", "Sakura", "Ikimonogakari", "", "SAKURA", "いきものがかり", "found"),
     # ── 英文翻譯歌名 (韓) ──
     ("kr-en", "Seven (feat. Latto)", "Jung Kook, Latto", "", "Seven", "Jung Kook", "found"),
@@ -165,7 +182,9 @@ async def main():
         n += 1
         server.lyrics.cache.clear()
         ref, dur = (await canonical(ct, ca)) if want in ("found", "any") else (None, 213)
-        FIX = {("后来", "Rene Liu"): 341, ("後來", "René Liu"): 341, ("Sunny Day 晴天", "Jay Chou"): 269, ("光年之外", "GEM"): 235}  # 原文查到的是 Live / 热爱版：用正式版長度
+        FIX = {("后来", "Rene Liu"): 341, ("後來", "René Liu"): 341, ("Sunny Day 晴天", "Jay Chou"): 269, ("光年之外", "GEM"): 235,
+               ("Blue and White Porcelain", "Jay Chou"): 239, ("Light Years Away", "G.E.M."): 235,
+               ("Stubborn", "Mayday"): 270}  # 原文查到的是 Live / 热爱版：用正式版長度
         if (title, artist) in FIX:
             dur = FIX[(title, artist)]
             ref = None

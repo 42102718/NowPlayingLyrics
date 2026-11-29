@@ -33,7 +33,11 @@ async def main():
     other = None
     for title, artist, dur in [("晴天", "周杰倫", 269), ("Lemon", "米津玄師", 255), ("小幸運", "田馥甄", 265),
                                ("告白氣球", "周杰倫", 215), ("說好不哭", "周杰倫", 222)]:
-        cands = L.rank(await L.search(title, artist), title, artist, None, strict=False)
+        try:
+            cands = L.rank(await L.search(title, artist), title, artist, None, strict=False)
+        except Exception as e:  # 網路不穩：換下一首試，不要整個測試當掉
+            print("  搜尋失敗，換下一首", repr(e))
+            continue
         cands = [c for c in cands if c.get("source") == "lrclib"]
         tr = {"title": title, "artist": artist, "album": "", "duration": dur, "track_id": "x1", "source": "Spotify", "app": "Spotify.exe"}
         L.cache.clear()
@@ -50,9 +54,9 @@ async def main():
         if other:
             break
     print("  測試用的歌：", title, "版本數", len(cands))
+    # 送到伺服器的歌名每次都不一樣：之前中途當掉的測試留下的投票 (別的安裝 ID 投的，收不回) 不影響這次
+    tr = {**tr, "title": f"{title} {tag}"}
     C.cache.clear()
-    for kind in ("pick", "align"):  # 之前沒跑完的測試留下的
-        await C.vote(title, artist, kind, "")
     check("找得到另一個版本來測", other is not None)
     if other:
         check("還沒人修：查不到", await C.get(tr["title"], artist) is None)

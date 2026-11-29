@@ -710,6 +710,12 @@ def _rom_title_eq(query, cand):
 _ROM_WORD = re.compile(r"^(?:(?:[kgsztdnhbpmyrwfj]|ch|sh|ts|ky|gy|ny|hy|my|ry|by|py)?(?:[aiueo]|eo|eu|ae|oe|ui|wa|wo)n?|n|ng)+$")
 
 
+def _is_romaji_title(t):
+    """歌名整串都是日文羅馬拼音 (Hana ni Bourei、Kaikai Kitan)：唸法對不上的日文歌就一定不是這首。"""
+    words = re.findall(r"[a-z]+", (PAREN.sub("", t or "") or t or "").lower())
+    return len(words) >= 2 and all(_ROM_WORD.match(w) for w in words)
+
+
 def _looks_romanized(lines):
     words = re.findall(r"[a-z]+", " ".join((l.get("text") or "") for l in lines).lower())
     if len(words) < 20:
@@ -1101,9 +1107,45 @@ def _alias_tokens(s):
     return set(re.findall(r"\d{2,}", s)) | set(re.findall(r"[a-z]{3,}", s))
 
 
+def _sound_skeleton_en(t):
+    """英文歌名 → 日文外來語聽起來的子音骨架 (Eclair Boy → krb，跟 エクレアボーイ ekureaboi → krb 一樣)。"""
+    out = []
+    for w in re.findall(r"[a-z]+", (t or "").lower()):
+        for a, b in (("tion", "son"), ("ture", "ta"), ("chr", "kr"), ("ck", "k"), ("ph", "f"), ("th", "s"), ("sh", "s"), ("ch", "t"),
+                     ("qu", "k"), ("q", "k"), ("x", "ks")):  # Station → ステーション、Picture → ピクチャー、Christmas → クリスマス
+            w = w.replace(a, b)
+        w = re.sub(r"c(?=[eiy])", "s", w).replace("c", "k")
+        w = re.sub(r"g(?=[eiy])", "z", w)
+        w = re.sub(r"(?<=[aeiouy])r(?=[^aeiouy]|$)", "", w)  # 「-er」「ar-」的 r 外來語不唸 (Eclair → エクレア、Sparkle → スパークル)
+        out.append(w.translate(str.maketrans("lvjf", "rbzh")))
+    return _skeleton("".join(out))
+
+
+def _sound_skeleton_ja(rom):
+    """羅馬拼音 → 子音骨架。"""
+    r = (rom or "").lower()
+    for a, b in (("tsu", "t"), ("sh", "s"), ("ch", "t"), ("j", "z"), ("f", "h"), ("v", "b")):
+        r = r.replace(a, b)
+    return _skeleton(r)
+
+
+def _skeleton(s):
+    s = re.sub(r"[^a-z]|[aeiouyw]", "", s)
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
+def _sounds_like(query, cand):
+    """播放器的英文歌名，跟候選的片假名歌名唸起來一樣嗎？(Eclair Boy = エクレアボーイ、Fortune Cookie = フォーチュンクッキー)"""
+    if _ASIAN.search(query or "") or not _ASIAN.search(cand or ""):
+        return False
+    q = _sound_skeleton_en(PAREN.sub("", query or "") or query)
+    return len(q) >= 3 and any(_sound_skeleton_ja(r) == q for r in _romanize_title(cand))
+
+
 def _pick_alias(title, duration, hits, album=None):
     """同歌手、長度差不多的歌不只一首時，試著分出是哪一首：
     0. 只有一首在播放器顯示的那張專輯裡 (CROSS THE LINE. → 선 넘네.)
+    0.5 只有一首唸起來一樣 (羅馬拼音 Hana ni Bourei = 花に亡霊、外來語 Eclair Boy = エクレアボーイ)
     1. 好幾個來源都是同一個歌名，其他只零星出現 (原曲 vs 中文版、英文版、翻唱)：取多數
     2. 只有一首跟播放器的歌名有共同的數字 / 英文片段 (互相包含也算)
     3. 或是長度明顯最接近 (差不到 1 秒，其他都差 1.5 秒以上)"""
@@ -1115,6 +1157,9 @@ def _pick_alias(title, duration, hits, album=None):
     rom = [k for k, cs in hits.items() if _rom_title_eq(title, cs[0].get("title"))]
     if len(rom) == 1:  # Hana ni Bourei = 花に亡霊
         return rom[0]
+    snd = [k for k, cs in hits.items() if _sounds_like(title, cs[0].get("title"))]
+    if len(snd) == 1:  # Eclair Boy = エクレアボーイ (外來語)
+        return snd[0]
     counts = sorted(((len(cs), k) for k, cs in hits.items()), reverse=True)
     if len(counts) > 1 and counts[0][0] >= 3 and counts[0][0] >= 2 * counts[1][0]:
         return counts[0][1]
@@ -1213,6 +1258,7 @@ class Lyrics:
         # 原文名字排前面：英文名字常常只搜得到英文版 / 翻唱 (Dry Flower 用 Yuuri 搜到的是英文版，用 優里 才是原曲)
         names = [n for n in await self.native_artists(artist) if n not in names] + names[:2]
         q_asian = set(_ASIAN.findall(clean_title(title)))
+        rom_q = _is_romaji_title(clean_title(title))
         for a in names[:4]:
             try:
                 cands = await self.search("", a, limit=30)  # 只靠歌手找：多拿一些 (這位歌手的歌可能很多)
@@ -1226,6 +1272,8 @@ class Lyrics:
                     continue  # 「晴天」不可能是「等你下課」
                 if (version_tags(c.get("title")) & LANG_TAGS) != want_lang:
                     continue  # 粵語版不能配到國語版 (長度常常一樣)
+                if rom_q and _ASIAN.search(c.get("title") or "") and not _rom_title_eq(title, c.get("title")):
+                    continue  # 「Hana ni Bourei」不可能是「盗作」(網路不穩、原文那首沒搜到時也不能亂猜)
                 if artist_matches(a, c.get("artist")) and c.get("duration") and abs(c["duration"] - duration) <= 2:
                     hits.setdefault(_fnorm(PAREN.sub("", c.get("title") or "") or c.get("title") or ""), []).append(c)
             if len(hits) > 1:
@@ -1771,7 +1819,7 @@ class Lyrics:
             return None
         cands, seen = [], set()
         for t, a in title_variants(title, artist, music=True)[:2]:
-            for c in self.rank(await self.search(t, a, limit=8, duration=duration), t, a, duration):
+            for c in self.rank(await self.search(t, a, limit=12, duration=duration), t, a, duration):  # 8 筆常常排不進第二家網站
                 if (c["source"], c["id"]) not in seen and c.get("synced") is not False:
                     seen.add((c["source"], c["id"]))
                     cands.append(c)
@@ -1807,11 +1855,25 @@ class Lyrics:
             votes = {fam(c2["source"]) for c2, r2, ls2 in others if c2 is c or same_version(ls, ls2)}
             if len(votes) > best_votes:
                 best, best_votes = (c, r, ls), len(votes)
+        lm = _text_len(mine)
         if not best:
+            # 每一句都多塞了一份翻譯 (「原文 英文翻譯」擠在同一行)：字數是別家的 1.6 倍以上、時間對得上，
+            # 別家又至少兩份字數差不多 (同一家網站的也算)，就換成乾淨的那份
+            lens = sorted(_text_len(ls) for c, r, ls in others)
+            med = lens[len(lens) // 2]
+            clean = [(c, r, ls) for c, r, ls in others
+                     if abs(_text_len(ls) - med) <= 0.15 * med and _agree(mine, ls)[1] is not False]
+            if med and lm > 1.6 * med and len(clean) >= 2 and not _incomplete(clean[0][1]["lines"], duration or 0):
+                c, r, ls = clean[0]
+                print(f"[cross] {result.get('source')} 的歌詞每句多了別的內容 (字數 {lm} / {med})：改用 "
+                      f"{SOURCES.get(c['source'], c['source'])} ({len(ls)} 句)", flush=True)
+                return r
             return None
         c, r, ls = best
+        if _incomplete(r["lines"], duration or 0) and not _incomplete(result["lines"], duration or 0):
+            return None  # 大家一致的那份只有半首、找到的這份唱完整 (中間只是間奏很長)：不換
         text_ok, t_ok = _agree(mine, ls)
-        lm, lb = _text_len(mine), _text_len(ls)
+        lb = _text_len(ls)
         why = None
         if _incomplete(result["lines"], duration or 0) and not _incomplete(r["lines"], duration or 0):
             why = "只有半首"
@@ -1857,9 +1919,39 @@ class Lyrics:
                     break
                 if end >= best_end:
                     best, best_end = r, end
+        if not best and artist:
+            best, best_end = await self._complete_by_artist(artist, duration, result, have)
         if best:
             print(f"[complete] 歌詞只到 {have:.0f}s，換成唱到 {best_end:.0f}s 的版本", flush=True)
         return best
+
+    async def _complete_by_artist(self, artist, duration, result, have):
+        """歌名是英文翻譯 (Rice Field = 稻香)：照這個歌名只找得到半首。
+        改用歌手 (原文名字優先) 找長度一樣的歌，歌詞內容是同一首、又唱得比較完整的就用。"""
+        mine = _sung(result["lines"])
+        if len(mine) < 4:
+            return None, 0
+        natives = await self.native_artists(artist)
+        names = natives[:1] + [clean_artist(artist)]
+        same_artist = lambda x: any(artist_matches(n, x) for n in [clean_artist(artist)] + natives[:2])  # Jay Chou = 周杰倫
+        for a in dict.fromkeys(n for n in names if n):
+            try:
+                cands = await self.search("", a, limit=30)
+            except Exception as e:
+                print("[complete]", repr(e), flush=True)
+                return None, 0
+            # 長度差 15 秒內 (英文名那筆常是別的長度)；是不是同一首由下面的歌詞內容比對把關
+            cands = [c for c in cands if c.get("duration") and abs(c["duration"] - duration) <= 15
+                     and c.get("synced") is not False and same_artist(c.get("artist"))][:8]
+            got = await asyncio.gather(*(self.fetch(c) for c in cands), return_exceptions=True)
+            for r in got:
+                if not (isinstance(r, dict) and r.get("synced") and has_real_lyrics(r["lines"])):
+                    continue
+                end = _lyrics_end(r["lines"])
+                ls = _sung(r["lines"])
+                if end is not None and have + 30 <= end <= duration + 3 and len(ls) >= 4 and _same_song(mine, ls):
+                    return r, end
+        return None, 0
 
     async def _lrclib_exact(self, title, artist, album, duration):
         http = await self.session()
