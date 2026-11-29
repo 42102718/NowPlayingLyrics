@@ -3929,16 +3929,17 @@ def set_stream_mode(mode):
 
 
 def apply_prompter_capture():
-    """開台時直播看板不被 OBS 的螢幕擷取錄進去 (給自己看的)。視窗剛開時還找不到，背景多試幾次。"""
+    """開台時直播看板不被 OBS 的螢幕擷取錄進去 (給自己看的)。視窗剛開、還沒顯示時背景多等幾次；
+    看板是關著的就不動 (對藏起來的視窗改擷取設定會留下白色殘影)。"""
     def run():
         import overlay
-        on = overlay.capture_hidden(config, "prompter")
         u = ctypes.windll.user32
         u.FindWindowW.restype = ctypes.c_void_p
         for _ in range(20):
+            if not prompter_want:
+                return
             h = u.FindWindowW(None, "Hummi 直播看板")
-            if h:
-                overlay.set_capture_hidden(h, on)
+            if h and overlay.set_capture_hidden(h, overlay.capture_hidden(config, "prompter")):
                 return
             time.sleep(0.5)
     threading.Thread(target=run, daemon=True).start()
@@ -3978,6 +3979,8 @@ def open_prompter():
             def on_shown():  # 建立需要一點時間：這中間已經換回不要看板的台 (例如連續換台) 就馬上收起來
                 if not prompter_want:
                     prompter_window.hide()
+                else:
+                    apply_prompter_capture()
             prompter_window.events.closing += on_closing
             prompter_window.events.shown += on_shown
         else:

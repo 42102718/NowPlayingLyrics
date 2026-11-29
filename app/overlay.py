@@ -670,9 +670,8 @@ class Overlay:
     def apply_capture(self):
         """開台時 (今天開什麼台 ≠ 不在直播) 浮動歌詞不被 OBS 的螢幕擷取錄進去：自己看得到，觀眾看不到。"""
         on = capture_hidden(self.config, "overlay")
-        if on != getattr(self, "cap_hidden", None):
-            self.cap_hidden = on
-            set_capture_hidden(self.hwnd, on)
+        if on != getattr(self, "cap_hidden", None) and set_capture_hidden(self.hwnd, on):
+            self.cap_hidden = on  # 視窗藏著時還沒套用，顯示出來後下一幀再套
 
     def commit_drag(self):
         """拖曳結束：存成自訂位置。"""
@@ -822,12 +821,22 @@ def capture_hidden(config, kind):
 
 
 def set_capture_hidden(hwnd, on):
-    """WDA_EXCLUDEFROMCAPTURE (Windows 10 2004 以後)：螢幕擷取、錄影、直播都看不到這個視窗。舊版 Windows 就不做。"""
+    """WDA_EXCLUDEFROMCAPTURE (Windows 10 2004 以後)：螢幕擷取、錄影、直播都看不到這個視窗。舊版 Windows 就不做。
+    只改「正在顯示」的視窗：對藏起來的視窗改這個，Windows 會在畫面上留下一個白色空殼 (殘影) 收不掉。
+    回傳 True = 已經是想要的樣子；False = 視窗現在藏著，等它顯示出來再叫一次。"""
+    h = wt.HWND(hwnd)
+    if not user32.IsWindowVisible(h):
+        return False
+    want = 0x11 if on else 0
     try:
-        if not user32.SetWindowDisplayAffinity(wt.HWND(hwnd), 0x11 if on else 0):
+        cur = wt.DWORD(0)
+        if user32.GetWindowDisplayAffinity(h, ctypes.byref(cur)) and cur.value == want:
+            return True
+        if not user32.SetWindowDisplayAffinity(h, want):
             print("[capture] 不能設定", ctypes.get_last_error(), flush=True)
     except Exception as e:
         print("[capture]", repr(e), flush=True)
+    return True
 
 
 def run(state, config, runtime, save_config):

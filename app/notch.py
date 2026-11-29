@@ -1799,9 +1799,8 @@ class Notch:
         key, text, note, prog = self.lyric(t, pos)
         import overlay
         cap = overlay.capture_hidden(self.config, "notch")
-        if cap != getattr(self, "cap_hidden", None):  # 開台時膠囊不被 OBS 的螢幕擷取錄進去
-            self.cap_hidden = cap
-            overlay.set_capture_hidden(self.hwnd, cap)
+        if cap != getattr(self, "cap_hidden", None) and overlay.set_capture_hidden(self.hwnd, cap):
+            self.cap_hidden = cap  # 開台時膠囊不被 OBS 的螢幕擷取錄進去 (膠囊藏著時等它出來再套)
         if not self.expanded and self.config.get("overlay", {}).get("auto_hide", True):
             if overlay.lyrics_window_open(self.mon_rect):  # 主視窗或舞台看得到 (同一個螢幕、沒被蓋住)：膠囊只留封面和音量條
                 key, text = ("covered",), ""
