@@ -54,6 +54,8 @@ if C.lunar(dt.date(2026, 2, 17)):  # CI 上可能沒有 .NET 農曆
           and C.holiday(dt.date(2026, 6, 19))[0] == "端午節" and C.holiday(dt.date(2026, 9, 25))[0] == "中秋節")
     check("農曆閏月", C.lunar(dt.date(2025, 8, 23)) == (7, 1, False) and C.lunar(dt.date(2025, 8, 1))[2] is True)
     check("農曆文字", C.lunar_text(dt.date(2026, 11, 30)) == "農曆十月廿二")
+check("台灣縣市不用連網就找得到", all(C.tw_place(q) for q in ("苗栗縣", "苗栗", "台中", "新北市", "台東縣", "頭份市", "板橋區"))
+      and C.tw_place("嘉義")["name"] == "嘉義市" and C.tw_place("嘉義縣")["name"] == "嘉義縣" and C.tw_place("Tokyo") is None)
 st = C.ListenStats(os.path.join(tempfile.mkdtemp(), "s.json"))
 for i in range(40):
     st.tick({"track_id": "a", "title": "A", "artist": "X, Y"}, True, 1.0)
