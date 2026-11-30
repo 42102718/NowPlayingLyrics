@@ -74,7 +74,7 @@ SETTINGS = [("cat", "哼哼貓 (關 = 音量條)"), ("peek", "換歌時彈出"),
 
 DEFAULT_OPTS = {"battery": True, "peek": True, "spectrum": True, "gestures": True, "cat": True}
 TIMER_PRESETS = (1, 3, 5, 10, 15, 25, 30, 45, 60)  # 分鐘
-URGENT = ("timer", "net_off", "net_on", "low")      # 遊戲中也要彈出來的提醒
+URGENT = ("timer", "net_off", "net_on", "low", "alert")      # 遊戲中也要彈出來的提醒
 ORANGE = (255, 159, 10)
 
 
@@ -765,7 +765,7 @@ class Notch:
                 return self.px(320), self.px(PILL_H + 6)
             if k in ("net_off", "net_on"):
                 return self.px(250), self.px(PILL_H + 6)
-            if k == "note":
+            if k in ("note", "alert"):
                 f, txt = fit(act.get("text") or "", self.d(13), self.d(460), 600)
                 return int(self.px(clamp(14 + 26 + 12 + f.getlength(txt) / SS + 18, 250, 540))), self.px(PILL_H + 6)
         if not t:
@@ -837,12 +837,13 @@ class Notch:
             bw = bf.getlength(btn) + d(20)
             dr.rounded_rectangle((w - d(12) - bw, h / 2 - d(12), w - d(12), h / 2 + d(12)), radius=d(12), fill=ORANGE + (255,))
             dr.text((w - d(12) - bw / 2, h / 2), btn, font=bf, fill=(20, 20, 30, 255), anchor="mm")
-        elif k == "note":  # 一般提醒：ⓘ + 一行字
-            col = (150, 180, 255)
+        elif k in ("note", "alert"):  # 一般提醒：ⓘ + 一行字；天氣特報：紅色的 !
+            col = (150, 180, 255) if k == "note" else (255, 105, 97)
             r = d(13)
             cx = d(14) + r
             dr.ellipse((cx - r, h / 2 - r, cx + r, h / 2 + r), fill=col + (60,))
-            dr.text((cx, h / 2), "i", font=ui_font("i", d(15), 700), fill=col + (255,), anchor="mm")
+            mark = "i" if k == "note" else "!"
+            dr.text((cx, h / 2), mark, font=ui_font(mark, d(15), 700), fill=col + (255,), anchor="mm")
             f, txt = fit(act.get("text") or "", d(13), w - (cx + r + d(12)) - d(16), 600)
             dr.text((cx + r + d(12), h / 2), txt, font=f, fill=(255, 255, 255, 240), anchor="lm")
         elif k in ("net_off", "net_on"):
@@ -1620,6 +1621,16 @@ class Notch:
                 self.runtime["devices"].refresh()
             self.static_sig = None
             return
+        if self.activity and self.activity["kind"] == "alert" and self.exk < 0.3:
+            self.activity = None  # 點天氣特報：展開到天氣頁看詳細
+            self.expanded = True
+            self.hover_since = time.perf_counter()
+            self.leave_since = None
+            if "weather" in self.cards():
+                self.card = "weather"
+                self._was_expanded = True  # 不要被「剛展開就回到播放頁」蓋掉
+            self.static_sig = None
+            return
         if self.activity and self.activity["kind"] in ("timer", "net_off", "net_on") and self.exk < 0.3:
             self.activity = None  # 點「知道了」
             self.static_sig = None
@@ -1992,6 +2003,9 @@ class Notch:
         note = self.runtime.pop("notch_note", None)  # 一般提醒 (例如第一次按 × 關主視窗)
         if note:
             self.push("note", 6.0, text=note)
+        alert = self.runtime.pop("notch_alert", None)  # 中央氣象署的天氣特報
+        if alert:
+            self.push("alert", 10.0, text=alert)
         if self.activity and now > self.activity["until"]:
             self.act_prev, self.activity = self.activity, None
             self.switch_at = now  # 歌詞淡入回來

@@ -233,6 +233,16 @@ WMO = [((0,), "晴", "☀", "🌙"), ((1,), "大致晴朗", "🌤", "🌙"), ((2
        ((80, 81, 82), "陣雨", "🌦", "🌧"), ((85, 86), "陣雪", "🌨", "🌨"), ((95, 96, 99), "雷雨", "⛈", "⛈")]
 
 
+def wx_icon(text, day=True):
+    """氣象署的天氣文字 (多雲時陰短暫陣雨…) → 圖示。看不懂回傳 None。"""
+    t = text or ""
+    for keys, d_icon, n_icon in (("雷", "⛈", "⛈"), ("雪", "❄", "❄"), ("雨", "🌧", "🌧"), ("霧", "🌫", "🌫"),
+                                 ("陰", "☁", "☁"), ("多雲", "⛅", "☁"), ("晴", "☀", "🌙")):
+        if any(k in t for k in keys.split("|")):
+            return d_icon if day else n_icon
+    return None
+
+
 def wmo(code, day=True):
     for codes, name, d_icon, n_icon in WMO:
         if code in codes:
@@ -266,6 +276,19 @@ TW_PLACES = [
 ]
 
 
+TW_TOWN_COUNTY = {'板橋': '新北市', '三重': '新北市', '永和': '新北市', '中和': '新北市', '新店': '新北市', '新莊': '新北市', '淡水': '新北市', '汐止': '新北市', '中壢': '桃園市', '竹北': '新竹縣', '頭份': '苗栗縣', '竹南': '苗栗縣', '豐原': '臺中市', '員林': '彰化縣', '埔里': '南投縣', '斗六': '雲林縣', '新營': '臺南市', '鳳山': '高雄市', '岡山': '高雄市', '恆春': '屏東縣', '墾丁': '屏東縣', '羅東': '宜蘭縣', '礁溪': '宜蘭縣', '日月潭': '南投縣', '阿里山': '嘉義縣', '清境': '南投縣', '九份': '新北市', '馬公': '澎湖縣'}
+TW_COUNTIES = [n for n, _, _ in TW_PLACES[:22]]
+
+
+def tw_county(lat, lon):
+    """台灣境內的座標屬於哪個縣市 (找最近的縣市政府，只用在地名不是內建表裡的時候)。"""
+    if not (21 < lat < 27 and 118 < lon < 123):
+        return None
+    import math
+    best = min(TW_PLACES[:22], key=lambda p: (p[1] - lat) ** 2 + ((p[2] - lon) * math.cos(math.radians(lat))) ** 2)
+    return best[0]
+
+
 def _tw_key(x):
     x = x.replace("台", "臺").strip()
     for suf in ("縣", "市", "鄉", "鎮", "區"):
@@ -279,11 +302,11 @@ def tw_place(name):
     q = name.replace("台", "臺").strip()
     for n, lat, lon in TW_PLACES:  # 完整名稱一樣 (嘉義縣 / 嘉義市 分得出來)
         if q == n:
-            return {"name": n, "lat": lat, "lon": lon, "where": "臺灣"}
+            return {"name": n, "lat": lat, "lon": lon, "where": "臺灣", "county": TW_TOWN_COUNTY.get(n, n)}
     k = _tw_key(q)
     for n, lat, lon in TW_PLACES:
         if _tw_key(n) == k:
-            return {"name": n, "lat": lat, "lon": lon, "where": "臺灣"}
+            return {"name": n, "lat": lat, "lon": lon, "where": "臺灣", "county": TW_TOWN_COUNTY.get(n, n)}
     return None
 
 
@@ -321,14 +344,39 @@ def geocode(name):
         name_t, where = cc.convert(r["name"]), cc.convert(where)
     except Exception:
         name_t = r["name"]
-    return {"name": name_t, "lat": round(r["latitude"], 4), "lon": round(r["longitude"], 4), "where": where}
+    out = {"name": name_t, "lat": round(r["latitude"], 4), "lon": round(r["longitude"], 4), "where": where}
+    if r.get("country_code") == "TW":
+        out["county"] = tw_county(out["lat"], out["lon"])
+    return out
+
+
+CLOUD_URL = "https://hummi-fix.hummi-fix.workers.dev"
+
+
+def fetch_cwa(c, base=CLOUD_URL):
+    """台灣的城市：問中央氣象署 (透過 Hummi 的雲端伺服器，授權碼在那邊)。失敗回傳 None。"""
+    county = c.get("county") or tw_county(c.get("lat") or 0, c.get("lon") or 0)
+    if not county:
+        return None
+    try:
+        d = _get(f"{base}/v1/tw-weather?" + urllib.parse.urlencode({"county": county, "lat": c["lat"], "lon": c["lon"]}), timeout=12)
+    except Exception as e:
+        print("[weather] 氣象署", repr(e)[:120], flush=True)
+        return None
+    return d if d.get("ok") else None
 
 
 class Weather:
-    """背景每 30 分鐘抓一次 (只在設了城市、天氣頁打開時)。"""
+    """背景每 30 分鐘抓一次 (只在設了城市、天氣頁打開時)。台灣的城市另外每 10 分鐘問一次中央氣象署
+    (即時觀測、今明預報、天氣特報)，有新的特報就呼叫 on_alert (膠囊提醒)。"""
 
-    def __init__(self, get_cfg):
-        self.get_cfg = get_cfg  # -> {"name", "lat", "lon"} 或空的
+    def __init__(self, get_cfg, use_cwa=lambda: True, on_alert=None):
+        self.get_cfg = get_cfg  # -> {"name", "lat", "lon", "county"?} 或空的
+        self.use_cwa = use_cwa
+        self.on_alert = on_alert
+        self.cwa = None
+        self.cwa_at = 0.0
+        self.alerts_seen = set()
         self.data = None
         self.error = ""
         self.at = 0.0
@@ -347,7 +395,34 @@ class Weather:
             self.busy = True
             threading.Thread(target=self._fetch, args=(c, key), daemon=True).start()
 
+    def poll_alerts(self):
+        """背景執行緒每 10 分鐘叫一次：台灣的城市才問氣象署 (特報要不看天氣頁也提醒)。"""
+        c = self.get_cfg() or {}
+        if not c.get("lat") or not self.use_cwa() or time.time() - self.cwa_at < 540:
+            return
+        if not (c.get("county") or tw_county(c["lat"], c["lon"])):
+            return
+        self._cwa(c)
+
+    def _cwa(self, c):
+        d = fetch_cwa(c)
+        self.cwa_at = time.time()
+        if d is None:
+            return
+        self.cwa = {**d, "name": c.get("name", "")}
+        for a in d.get("alerts") or []:
+            k = (d.get("county"), a.get("phenomena"), a.get("significance"), a.get("start"))
+            if k not in self.alerts_seen:
+                self.alerts_seen.add(k)
+                if self.on_alert:
+                    try:
+                        self.on_alert(f"{d.get('county', '')}{a['phenomena']}{a.get('significance') or '特報'}")
+                    except Exception as e:
+                        print("[weather] alert", repr(e), flush=True)
+
     def _fetch(self, c, key):
+        if self.use_cwa() and (c.get("county") or tw_county(c["lat"], c["lon"])) and time.time() - self.cwa_at > 300:
+            self._cwa(c)
         try:
             d = _get("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
                 "latitude": c["lat"], "longitude": c["lon"], "timezone": "auto", "forecast_days": 2,

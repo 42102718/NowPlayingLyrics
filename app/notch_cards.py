@@ -58,7 +58,7 @@ def sig(n, card, now):
         return int(now // 20) if st else 0
     if card == "weather":
         w = n.runtime.get("weather")
-        return (w.at, w.busy) if w else 0
+        return (w.at, w.busy, w.cwa_at) if w else 0
     if card in ("system", "stream"):
         return int(time.time())
     return 0
@@ -274,19 +274,39 @@ def draw_weather(n, layer, dr, w, h, hit, now, t):
         dr.text((w / 2, d(90)), msg, font=ui_font(msg, d(13), 500), fill=(255, 255, 255, 150), anchor="mm")
         return
     name, icon = C.wmo(data["code"], data["day"])
+    cwa = wx.cwa if wx and wx.cwa and wx.cwa.get("name") == cfg.get("name") else None
+    obs = (cwa or {}).get("obs") or {}
+    today = ((cwa or {}).get("today") or [None])[0]
+    alerts = (cwa or {}).get("alerts") or []
+    cur_t = obs.get("temp") if obs.get("temp") is not None else data["temp"]
+    if obs.get("weather"):
+        name = obs["weather"]
+    elif today and today.get("wx"):
+        name = today["wx"]
+    icon = C.wx_icon(name, data["day"]) or icon  # 圖示跟著文字 (氣象署的天氣描述)
     draw_emoji(dr, (pad + d(30), d(56)), icon, d(48))
-    temp = f"{round(data['temp'])}°"
+    temp = f"{round(cur_t)}°"
     tf = ui_font(temp, d(40), 700)
     dr.text((pad + d(70), d(56)), temp, font=tf, fill=(255, 255, 255, 250), anchor="lm")
     line = f"{name} · 體感 {round(data['feel'])}°"
     f, line = fit(line, d(13), d(200), 600)
     dr.text((pad, d(104)), line, font=f, fill=(255, 255, 255, 225), anchor="lm")
-    line = f"今天 {round(data['min'])}° – {round(data['max'])}°"
-    if data.get("rain") is not None:
-        line += f" · 降雨 {data['rain']}%"
+    if today and today.get("min") is not None and today.get("max") is not None:
+        line = f"今天 {round(today['min'])}° – {round(today['max'])}°" + (f" · 降雨 {round(today['pop'])}%" if today.get("pop") is not None else "")
+    else:
+        line = f"今天 {round(data['min'])}° – {round(data['max'])}°"
+        if data.get("rain") is not None:
+            line += f" · 降雨 {data['rain']}%"
     dr.text((pad, d(126)), line, font=ui_font(line, d(12), 500), fill=(255, 255, 255, 160), anchor="lm")
+    if alerts:  # 天氣特報：紅色一行
+        al = "、".join(f"{a['phenomena']}{a.get('significance') or ''}" for a in alerts[:2])
+        f, al = fit(al, d(12), d(205), 700)
+        dr.text((pad, d(148)), al, font=f, fill=(255, 120, 110, 255), anchor="lm")
     upd = time.strftime("%H:%M", time.localtime(wx.at)) if wx and wx.at else ""
-    foot = cfg.get("name", "") + (f" · {upd} 更新" if upd else "")
+    if cwa:
+        foot = (f"{obs['station']}站 · " if obs.get("station") else cfg.get("name", "") + " · ") + f"氣象署 {upd}"
+    else:
+        foot = cfg.get("name", "") + (f" · {upd} 更新" if upd else "")
     f, foot = fit(foot, d(11), d(200), 500)
     dr.text((pad, d(170)), foot, font=f, fill=(255, 255, 255, 110), anchor="lm")
     # 右邊：接下來 6 小時

@@ -89,7 +89,8 @@ DEFAULT_CONFIG = {
     },
     # 膠囊展開後可以翻的頁 (notch_cards.py)
     "notch_cards": {"calendar": True, "today": True, "weather": True, "system": False, "stream": True},
-    "weather": {},  # 天氣頁的城市：{"name", "where", "lat", "lon"} (只送城市座標給 Open-Meteo)
+    "weather": {},  # 天氣頁的城市：{"name", "where", "lat", "lon", "county"} (只送城市座標給 Open-Meteo；台灣的送縣市給 Hummi 雲端問氣象署)
+    "weather_alerts": True,  # 台灣：中央氣象署的天氣特報在膠囊提醒
     "folia": {"enabled": False},  # 把歌和歌詞送到 Folia 舞台 (唱歌台用)
     "font": "",  # 字體家族 (英文名)；空白 = 預設 (Inter + 微軟正黑體)
     "ai": {
@@ -242,6 +243,9 @@ def load_config():
         if isinstance(wx, dict) and isinstance(wx.get("lat"), (int, float)) and isinstance(wx.get("lon"), (int, float)):
             cfg["weather"] = {"name": str(wx.get("name") or "")[:40], "where": str(wx.get("where") or "")[:60],
                               "lat": float(wx["lat"]), "lon": float(wx["lon"])}
+            if wx.get("county"):
+                cfg["weather"]["county"] = str(wx["county"])[:10]
+        cfg["weather_alerts"] = bool(saved.get("weather_alerts", True))
         cfg["font"] = str(saved.get("font", "") or "")
         cfg["background"].update({k: v for k, v in saved.get("background", {}).items() if k in cfg["background"]})
         cfg["ai"].update({k: v for k, v in saved.get("ai", {}).items() if k in cfg["ai"]})
@@ -3150,6 +3154,9 @@ async def ws_handler(request):
             elif d.get("type") == "notch_card" and d.get("key") in config["notch_cards"]:
                 config["notch_cards"][d["key"]] = bool(d.get("value"))
                 save_config()
+            elif d.get("type") == "weather_alerts":
+                config["weather_alerts"] = bool(d.get("value"))
+                save_config()
             elif d.get("type") == "weather_city":  # 天氣頁的城市 (空白 = 清掉)
                 name = str(d.get("name") or "").strip()
                 if not name:
@@ -4280,8 +4287,19 @@ def init_cards():
     try:
         import cards
         STATS = cards.ListenStats(DATA / "listen_stats.json")
-        runtime.update(stats=STATS, weather=cards.Weather(lambda: config.get("weather")), system=cards.System(),
-                       stream_info=stream_info)
+        wx = cards.Weather(lambda: config.get("weather"),
+                           use_cwa=lambda: config.get("cloud", {}).get("enabled", True) and config.get("weather_alerts", True),
+                           on_alert=lambda text: runtime.__setitem__("notch_alert", text))
+        runtime.update(stats=STATS, weather=wx, system=cards.System(), stream_info=stream_info)
+
+        def alert_loop():  # 天氣特報：不看天氣頁也要知道 (台灣的城市才會問)
+            while True:
+                try:
+                    wx.poll_alerts()
+                except Exception as e:
+                    print("[weather] poll", repr(e), flush=True)
+                time.sleep(60)
+        threading.Thread(target=alert_loop, daemon=True).start()
     except Exception as e:
         print("[cards] disabled:", repr(e), flush=True)
 
