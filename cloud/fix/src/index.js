@@ -12,13 +12,10 @@
 //
 // GET  /v1/fix?k=<24 hex>         → {"pick": {...} | null, "align": {...} | null}
 // POST /v1/vote {k, kind, val, a, b, id}   (val 空字串 = 收回自己的修正)
-// GET  /v1/tw-weather?county=&lat=&lon=   台灣的天氣 (中央氣象署，見 weather.js)
 // POST /v1/hear {u}                 → {"segs": [[開始, 結束, 文字], ...]}
 //   u = Apple 公開的 30 秒試聽片段 (Hummi 用 iTunes 搜尋找到的原曲)。這裡用 Whisper 聽一次、存起來，
 //   Hummi 用來知道「這 30 秒在原曲歌詞的第幾秒」，再跟正在播的伴奏比和弦，自動對準伴奏的歌詞時間。
 //   使用者的聲音不會傳上來 (伴奏是在 Hummi 裡比對的)。
-
-import { twWeather } from "./weather.js";
 
 const SOURCES = new Set(["lrclib", "netease", "kugou", "qq", "lyricsplus"]);
 const MIN_W = 2;          // 至少 2 個不同的人 (管理員一個人就算 2)
@@ -149,15 +146,6 @@ export default {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return json({}, 204, { "access-control-allow-headers": "content-type" });
     if (url.pathname === "/v1/health") return json({ ok: true });
-
-    if (url.pathname === "/v1/tw-weather" && req.method === "GET") {
-      try {
-        const d = await twWeather(env, ctx, url);
-        return json(d, d.ok ? 200 : 503, d.ok ? { "cache-control": "public, max-age=300" } : {});
-      } catch (e) {
-        return json({ ok: false, error: String((e && e.message) || e) }, 502);
-      }
-    }
 
     if (url.pathname === "/v1/fix" && req.method === "GET") {
       const k = url.searchParams.get("k") || "";

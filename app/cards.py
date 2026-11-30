@@ -4,6 +4,7 @@
 import calendar
 import datetime as dt
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -350,20 +351,103 @@ def geocode(name):
     return out
 
 
-CLOUD_URL = "https://hummi-fix.hummi-fix.workers.dev"
+# 中央氣象署開放資料：從使用者自己的電腦直接問 (氣象署的防火牆擋雲端伺服器的連線)。
+# 授權碼用政府資料開放平臺 (data.gov.tw) 公開給大家用的那組，使用者不用申請。
+CWA_BASE = "https://opendata.cwa.gov.tw/api/v1/rest/datastore/"
+CWA_PUBLIC_KEY = "rdec-key-123-45678-011121314"
 
 
-def fetch_cwa(c, base=CLOUD_URL):
-    """台灣的城市：問中央氣象署 (透過 Hummi 的雲端伺服器，授權碼在那邊)。失敗回傳 None。"""
+def _num(x):
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v > -90 else None  # 氣象署用 -99 / -999 表示沒有資料
+
+
+def _cwa(id_, **params):
+    d = _get(CWA_BASE + id_ + "?" + urllib.parse.urlencode({"Authorization": CWA_PUBLIC_KEY, "format": "JSON", **params}), timeout=15)
+    if str(d.get("success")) == "false":
+        raise RuntimeError(f"{id_} 失敗")
+    return d.get("records") or {}
+
+
+def cwa_forecast(records, county):
+    """今明 36 小時預報 (F-C0032-001) → [{start, end, wx, pop, min, max, ci}]"""
+    locs = records.get("location") or []
+    loc = next((l for l in locs if l.get("locationName") == county), locs[0] if locs else None)
+    if not loc:
+        return []
+    els = {e.get("elementName"): e.get("time") or [] for e in loc.get("weatherElement") or []}
+    out = []
+    for i, t in enumerate(els.get("Wx") or els.get("MinT") or []):
+        def p(name):
+            x = (els.get(name) or [None] * (i + 1))[i] if i < len(els.get(name) or []) else None
+            return ((x or {}).get("parameter") or {}).get("parameterName")
+        out.append({"start": t.get("startTime"), "end": t.get("endTime"), "wx": p("Wx") or "", "pop": _num(p("PoP")),
+                    "min": _num(p("MinT")), "max": _num(p("MaxT")), "ci": p("CI") or ""})
+    return out
+
+
+def cwa_stations(records):
+    """氣象站即時觀測 (O-A0003-001) → 小清單 (用 WGS84 座標)"""
+    out = []
+    for st in records.get("Station") or []:
+        geo = st.get("GeoInfo") or {}
+        cs = geo.get("Coordinates") or []
+        c = next((x for x in cs if str(x.get("CoordinateName", "")).upper() == "WGS84"), cs[0] if cs else None)
+        lat, lon = _num((c or {}).get("StationLatitude")), _num((c or {}).get("StationLongitude"))
+        if lat is None or lon is None:
+            continue
+        we = st.get("WeatherElement") or {}
+        w = str(we.get("Weather") or "")
+        out.append({"station": st.get("StationName") or "", "town": geo.get("TownName") or "", "lat": lat, "lon": lon,
+                    "time": (st.get("ObsTime") or {}).get("DateTime") or "", "temp": _num(we.get("AirTemperature")),
+                    "weather": "" if w.lstrip("-").strip("9") == "" else w,
+                    "humidity": _num(we.get("RelativeHumidity")), "rain": _num((we.get("Now") or {}).get("Precipitation"))})
+    return out
+
+
+def cwa_nearest(stations, lat, lon, max_km=40):
+    import math
+    best, bd = None, 1e9
+    for st in stations:
+        if st["temp"] is None or re.match(r"^國[一二三四五六]", st["station"]):
+            continue  # 國道旁的測站 (國三S037K) 名字看不懂，也不代表市區
+        dd = (st["lat"] - lat) ** 2 + ((st["lon"] - lon) * math.cos(math.radians(lat))) ** 2
+        if dd < bd:
+            best, bd = st, dd
+    return best if best and math.sqrt(bd) * 111 < max_km else None
+
+
+def cwa_alerts(records, county):
+    """天氣特報 (W-C0033-001) → [{phenomena, significance, start, end}]"""
+    loc = next((l for l in records.get("location") or [] if l.get("locationName") == county), None)
+    out = []
+    for h in ((loc or {}).get("hazardConditions") or {}).get("hazards") or []:
+        info, vt = h.get("info") or {}, h.get("validTime") or {}
+        if info.get("phenomena"):
+            out.append({"phenomena": info["phenomena"], "significance": info.get("significance") or "",
+                        "start": vt.get("startTime") or "", "end": vt.get("endTime") or ""})
+    return out
+
+
+def fetch_cwa(c):
+    """台灣的城市：直接問中央氣象署 (預報、最近的氣象站、特報)。三份都拿不到才回傳 None。"""
     county = c.get("county") or tw_county(c.get("lat") or 0, c.get("lon") or 0)
     if not county:
         return None
-    try:
-        d = _get(f"{base}/v1/tw-weather?" + urllib.parse.urlencode({"county": county, "lat": c["lat"], "lon": c["lon"]}), timeout=12)
-    except Exception as e:
-        print("[weather] 氣象署", repr(e)[:120], flush=True)
-        return None
-    return d if d.get("ok") else None
+    out, errs = {"ok": True, "county": county, "obs": None, "today": [], "alerts": []}, []
+    for key, fn in (("today", lambda: cwa_forecast(_cwa("F-C0032-001", locationName=county), county)),
+                    ("alerts", lambda: cwa_alerts(_cwa("W-C0033-001", locationName=county), county)),
+                    ("obs", lambda: cwa_nearest(cwa_stations(_cwa("O-A0003-001")), c["lat"], c["lon"]))):
+        try:
+            out[key] = fn()
+        except Exception as e:
+            errs.append(f"{key}: {e!r}"[:120])
+    if errs:
+        print("[weather] 氣象署", "; ".join(errs), flush=True)
+    return out if (out["today"] or out["obs"]) else None
 
 
 class Weather:

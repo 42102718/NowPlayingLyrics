@@ -89,7 +89,7 @@ DEFAULT_CONFIG = {
     },
     # 膠囊展開後可以翻的頁 (notch_cards.py)
     "notch_cards": {"calendar": True, "today": True, "weather": True, "system": False, "stream": True},
-    "weather": {},  # 天氣頁的城市：{"name", "where", "lat", "lon", "county"} (只送城市座標給 Open-Meteo；台灣的送縣市給 Hummi 雲端問氣象署)
+    "weather": {},  # 天氣頁的城市：{"name", "where", "lat", "lon", "county"} (只送城市座標給 Open-Meteo；台灣的直接問中央氣象署)
     "weather_alerts": True,  # 台灣：中央氣象署的天氣特報在膠囊提醒
     "folia": {"enabled": False},  # 把歌和歌詞送到 Folia 舞台 (唱歌台用)
     "font": "",  # 字體家族 (英文名)；空白 = 預設 (Inter + 微軟正黑體)
@@ -4288,7 +4288,7 @@ def init_cards():
         import cards
         STATS = cards.ListenStats(DATA / "listen_stats.json")
         wx = cards.Weather(lambda: config.get("weather"),
-                           use_cwa=lambda: config.get("cloud", {}).get("enabled", True) and config.get("weather_alerts", True),
+                           use_cwa=lambda: config.get("weather_alerts", True),
                            on_alert=lambda text: runtime.__setitem__("notch_alert", text))
         runtime.update(stats=STATS, weather=wx, system=cards.System(), stream_info=stream_info)
 

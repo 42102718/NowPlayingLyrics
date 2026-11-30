@@ -58,6 +58,27 @@ check("台灣縣市不用連網就找得到", all(C.tw_place(q) for q in ("苗�
       and C.tw_place("嘉義")["name"] == "嘉義市" and C.tw_place("嘉義縣")["name"] == "嘉義縣" and C.tw_place("Tokyo") is None)
 check("台灣座標找得到縣市", C.tw_county(24.5643, 120.8203) == "苗栗縣" and C.tw_county(35.68, 139.69) is None)
 check("氣象署天氣文字的圖示", C.wx_icon("多雲時陰短暫陣雨") == "🌧" and C.wx_icon("晴", day=False) == "🌙" and C.wx_icon("???") is None)
+# 中央氣象署：照實際的回應格式 (2026-11 看過) 做的假資料
+fc = {"location": [{"locationName": "苗栗縣", "weatherElement": [
+    {"elementName": "Wx", "time": [{"startTime": "2026-12-01 00:00:00", "endTime": "2026-12-01 06:00:00", "parameter": {"parameterName": "晴時多雲", "parameterValue": "2"}}]},
+    {"elementName": "PoP", "time": [{"startTime": "a", "endTime": "b", "parameter": {"parameterName": "10", "parameterUnit": "百分比"}}]},
+    {"elementName": "MinT", "time": [{"startTime": "a", "endTime": "b", "parameter": {"parameterName": "16", "parameterUnit": "C"}}]},
+    {"elementName": "MaxT", "time": [{"startTime": "a", "endTime": "b", "parameter": {"parameterName": "17", "parameterUnit": "C"}}]}]}]}
+f0 = C.cwa_forecast(fc, "苗栗縣")[0]
+check("氣象署預報", f0["wx"] == "晴時多雲" and f0["pop"] == 10 and f0["min"] == 16 and f0["max"] == 17)
+stn = {"Station": [
+    {"StationName": "國三S037K", "GeoInfo": {"Coordinates": [{"CoordinateName": "WGS84", "StationLatitude": "24.57", "StationLongitude": "120.82"}]}, "WeatherElement": {"AirTemperature": "16"}},
+    {"StationName": "苗栗", "ObsTime": {"DateTime": "2026-11-30T23:20:00+08:00"}, "GeoInfo": {"Coordinates": [
+        {"CoordinateName": "TWD67", "StationLatitude": "24.55", "StationLongitude": "120.81"},
+        {"CoordinateName": "WGS84", "StationLatitude": "24.5643", "StationLongitude": "120.8203"}], "TownName": "苗栗市"},
+     "WeatherElement": {"Weather": "晴", "AirTemperature": "17.1", "RelativeHumidity": "83", "Now": {"Precipitation": "0.0"}}},
+    {"StationName": "壞的", "GeoInfo": {"Coordinates": [{"CoordinateName": "WGS84", "StationLatitude": "24.56", "StationLongitude": "120.82"}]}, "WeatherElement": {"AirTemperature": "-99", "Weather": "-99"}}]}
+ss = C.cwa_stations(stn)
+near = C.cwa_nearest(ss, 24.5602, 120.8214)
+check("氣象站：用 WGS84、跳過國道和沒有資料的", near and near["station"] == "苗栗" and near["temp"] == 17.1 and ss[2]["weather"] == "")
+al = {"location": [{"locationName": "新北市", "hazardConditions": {"hazards": [{"info": {"language": "zh", "phenomena": "陸上強風", "significance": "特報"},
+       "validTime": {"startTime": "2026-11-30 17:00:00", "endTime": "2026-12-01 12:00:00"}}]}}, {"locationName": "臺南市", "hazardConditions": {"hazards": []}}]}
+check("氣象署特報", C.cwa_alerts(al, "新北市")[0]["phenomena"] == "陸上強風" and C.cwa_alerts(al, "臺南市") == [])
 st = C.ListenStats(os.path.join(tempfile.mkdtemp(), "s.json"))
 for i in range(40):
     st.tick({"track_id": "a", "title": "A", "artist": "X, Y"}, True, 1.0)

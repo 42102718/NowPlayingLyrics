@@ -46,8 +46,6 @@ jobs:
         run: python tools/lyrics_tests/align_test.py
       - name: 伴奏片頭自動對齊
         run: python tools/lyrics_tests/intro_test.py
-      - name: 雲端：中央氣象署資料解析
-        run: node cloud/fix/test/weather.test.mjs
 
   lyrics:
     name: 找歌詞大型測試

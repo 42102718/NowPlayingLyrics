@@ -288,7 +288,10 @@ def draw_weather(n, layer, dr, w, h, hit, now, t):
     temp = f"{round(cur_t)}°"
     tf = ui_font(temp, d(40), 700)
     dr.text((pad + d(70), d(56)), temp, font=tf, fill=(255, 255, 255, 250), anchor="lm")
-    line = f"{name} · 體感 {round(data['feel'])}°"
+    if obs.get("humidity") is not None:  # 氣象站實測：顯示濕度 (體感是 Open-Meteo 模型算的，跟實測對不起來)
+        line = f"{name} · 濕度 {round(obs['humidity'])}%"
+    else:
+        line = f"{name} · 體感 {round(data['feel'])}°"
     f, line = fit(line, d(13), d(200), 600)
     dr.text((pad, d(104)), line, font=f, fill=(255, 255, 255, 225), anchor="lm")
     if today and today.get("min") is not None and today.get("max") is not None:
@@ -311,6 +314,8 @@ def draw_weather(n, layer, dr, w, h, hit, now, t):
     dr.text((pad, d(170)), foot, font=f, fill=(255, 255, 255, 110), anchor="lm")
     # 右邊：接下來 6 小時
     hours = data.get("hours") or []
+    # 接下來幾小時是 Open-Meteo 的模型：有氣象站實測時，照「實測和模型現在差幾度」校正 (差太多就不動)
+    bias = obs["temp"] - data["temp"] if obs.get("temp") is not None and abs(obs["temp"] - data["temp"]) <= 8 else 0
     x0, x1 = pad + d(220), w - pad
     _title(n, dr, x0, d(22), "接下來幾小時")
     if hours:
@@ -320,7 +325,7 @@ def draw_weather(n, layer, dr, w, h, hit, now, t):
             lab = f"{hr['h']}時"
             dr.text((cx, d(50)), lab, font=ui_font(lab, d(10), 600), fill=(255, 255, 255, 140), anchor="mm")
             draw_emoji(dr, (cx, d(80)), C.wmo(hr["code"], hr["day"])[1], d(20))
-            tt = f"{round(hr['t'])}°"
+            tt = f"{round(hr['t'] + bias)}°"
             dr.text((cx, d(112)), tt, font=ui_font(tt, d(13), 600), fill=(255, 255, 255, 235), anchor="mm")
             if hr.get("p") is not None and hr["p"] >= 10:
                 pp = f"{hr['p']}%"
