@@ -326,8 +326,15 @@ class Notch:
         self.card = "main"
         self.cal_month = None          # 月曆翻到哪個月 (None = 這個月)
         self.cal_sel = None            # 月曆點了哪一天 (None = 今天)
-        self.flip_acc = 0              # 翻頁的滾輪累積 (觸控板一次給很多小格)
+        self.flip_acc = 0              # 翻頁的左右滑累積 (觸控板一次給很多小格)
         self.flip_cool = 0.0
+        self.press = None              # 按下滑鼠的位置 (螢幕 x, y, 時間)：拖曳翻頁
+        self.dragging = False          # 已經拖超過門檻 (放開時不算點擊)
+        self.drag_x = 0.0              # 拖了多遠 (畫布像素)
+        self.slide = 0.0               # 頁面目前往左右偏多少 (畫布像素；拖曳中 = drag_x，放開後彈回 0)
+        self.slide_card = None         # 偏移時旁邊露出來的那一頁
+        self.eat_click = False         # 剛拖完：放開的那一下不要當成點擊
+        self.hover_local = None        # 滑鼠在展開畫布上的位置 (畫布像素)，給兩側箭頭用
 
     def opt(self, k):
         return (self.config.get("notch_opts") or {}).get(k, DEFAULT_OPTS[k])
@@ -449,6 +456,11 @@ class Notch:
     def wndproc(self, hwnd, msg, wp, lp):
         if msg == WM_MOUSEACTIVATE:
             return MA_NOACTIVATE  # 點膠囊不會搶走遊戲 / 其他視窗的焦點
+        if msg == 0x201:  # WM_LBUTTONDOWN：可能要拖曳翻頁
+            pt = wt.POINT()
+            user32.GetCursorPos(ctypes.byref(pt))
+            self.press = (pt.x, pt.y, time.perf_counter())
+            return 0
         if msg == WM_LBUTTONUP:
             self.click = (ctypes.c_short(lp & 0xFFFF).value, ctypes.c_short((lp >> 16) & 0xFFFF).value)
             return 0
@@ -1094,16 +1106,33 @@ class Notch:
                                  fill=(ac + (240,)) if k == self.card else (255, 255, 255, 80))
             hit["card:" + k] = (x - gap / 2, y - d(9), x + ww + gap / 2, y + d(9))
             x += ww + gap
-        i = cs.index(self.card) if self.card in cs else 0
-        x0 = (w - total) / 2
-        af = ui_font("‹", d(15), 600)
-        for name, ch, ax, can in (("flip_prev", "‹", x0 - d(20), i > 0), ("flip_next", "›", x + d(10) - gap, i < len(cs) - 1)):
-            dr.text((ax, y - d(1)), ch, font=af, fill=(255, 255, 255, 190 if can else 45), anchor="mm")
-            if can:
-                hit[name] = (ax - d(14), y - d(10), ax + d(14), y + d(10))
         lab = names.get(self.card, "")
         if self.card != "main" and lab:
-            dr.text((x + d(14), y), lab, font=ui_font(lab, d(10), 600), fill=(255, 255, 255, 110), anchor="lm")
+            dr.text((x + d(4), y), lab, font=ui_font(lab, d(10), 600), fill=(255, 255, 255, 110), anchor="lm")
+
+    def neighbor(self, step):
+        cs = self.cards()
+        i = cs.index(self.card) if self.card in cs else 0
+        j = i + step
+        return cs[j] if 0 <= j < len(cs) else None
+
+    def draw_side_arrows(self, dr, w, hit):
+        """滑鼠移到膠囊左右邊緣時，浮出半透明的大箭頭 (點一下翻頁)。"""
+        d = self.d
+        cy = d(EXP_H / 2 - 4)
+        hx = self.hover_local[0] if self.hover_local else None
+        for name, ch, cx, step in (("flip_prev", "‹", d(16), -1), ("flip_next", "›", w - d(16), 1)):
+            if self.neighbor(step) is None:
+                continue
+            hit[name] = (0 if step < 0 else w - d(30), d(24), d(30) if step < 0 else w, d(EXP_H - 24))
+            near = hx is not None and (hx < d(52) if step < 0 else hx > w - d(52))
+            if not near:
+                continue
+            r = d(15)
+            dr.ellipse((cx - r - d(3), cy - r - d(3), cx + r + d(3), cy + r + d(3)), fill=(0, 0, 0, 60))  # 淡淡的影子
+            dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(28, 26, 36, 225), outline=(255, 255, 255, 90), width=max(1, d(1)))
+            dr.text((cx + (-d(1) if step < 0 else d(1)), cy - d(2)), ch, font=ui_font(ch, d(22), 600),
+                    fill=(255, 255, 255, 235), anchor="mm")
 
     def options(self):
         """設定頁的開關狀態 (0.5 秒更新一次)。"""
@@ -1200,6 +1229,69 @@ class Notch:
                 f2, line = fit(line, d(10), x + cw - tx - d(8), 500)
                 dr.text((tx, cy + d(9)), line, font=f2, fill=col + (230,), anchor="lm")
 
+    def _draw_main(self, layer, dr, w, hit, t, pos, text, note, prog, now):
+        """播放頁的內容 (封面、歌名、這句歌詞、進度、按鈕)。"""
+        d = self.d
+        pad = d(20)
+        if t:
+            ac = self.accent(t)
+            cs = d(64)
+            cy0 = d(18)
+            layer.alpha_composite(self.cover(t, cs, d(14)), (pad, cy0))
+            hit["main"] = (pad, cy0, pad + cs, cy0 + cs)
+            eqw = self.eq(dr, w - pad - d(19), d(30), d(18), ac + (255,))
+            tx = pad + cs + d(16)
+            font, title = fit(t.get("title") or "—", d(16), w - tx - pad - eqw - d(12), 600)
+            dr.text((tx, d(38)), title, font=font, fill=(255, 255, 255, 250), anchor="ls")
+            font, artist = fit(t.get("artist") or "", d(13), w - tx - pad, 400)
+            dr.text((tx, d(60)), artist, font=font, fill=(255, 255, 255, 140), anchor="ls")
+            # 這一句歌詞 (卡拉OK)
+            ly = d(108)
+            if text:
+                self.karaoke(layer, text, w / 2, ly, w - 2 * pad, prog, ac)
+                dr = ImageDraw.Draw(layer)
+            else:
+                f = ui_font(note, d(14), 400)
+                dr.text((w / 2, ly), note, font=f, fill=(255, 255, 255, 110), anchor="mm")
+            # 進度條
+            dur = t.get("duration") or 0
+            py = d(140)
+            tf = ui_font("0:00", d(11), 500)
+            bx0, bx1 = pad + d(40), w - pad - d(40)
+            dr.text((pad, py), fmt(pos), font=tf, fill=(255, 255, 255, 140), anchor="lm")
+            dr.text((w - pad, py), fmt(dur), font=tf, fill=(255, 255, 255, 140), anchor="rm")
+            bh = d(5)
+            dr.rounded_rectangle((bx0, py - bh / 2, bx1, py + bh / 2), radius=bh / 2, fill=(255, 255, 255, 46))
+            if dur > 0:
+                fx = bx0 + (bx1 - bx0) * clamp(pos / dur, 0, 1)
+                dr.rounded_rectangle((bx0, py - bh / 2, max(bx0 + bh, fx), py + bh / 2), radius=bh / 2,
+                                     fill=(255, 255, 255, 235))
+                hit["seek"] = (bx0, py - d(10), bx1, py + d(10), dur)
+            # 按鈕
+            by = d(166)
+            cx = w // 2
+            self.glyph(dr, "prev", cx - d(58), by, 15)
+            self.glyph(dr, "pause" if t["playing"] else "play", cx, by, 20)
+            self.glyph(dr, "next", cx + d(58), by, 15)
+            hit["prev"] = (cx - d(78), by - d(16), cx - d(38), by + d(16))
+            hit["toggle"] = (cx - d(22), by - d(18), cx + d(22), by + d(18))
+            hit["next"] = (cx + d(38), by - d(16), cx + d(78), by + d(16))
+        else:
+            f = ui_font("沒有在播放", d(15), 600)
+            dr.text((w / 2, d(76)), "沒有在播放", font=f, fill=(255, 255, 255, 200), anchor="mm")
+            f2 = ui_font("在", d(12), 400)
+            dr.text((w / 2, d(102)), "在 Spotify 或 YouTube Music 播一首歌", font=f2, fill=(255, 255, 255, 110), anchor="mm")
+        # 右下：回到主視窗；左下：設定
+        mx, my = w - pad - d(6), d(166)
+        self.glyph(dr, "window", mx, my, 14, fill=(255, 255, 255, 150))
+        hit["main_btn"] = (mx - d(18), my - d(16), mx + d(18), my + d(16))
+        gx = pad + d(6)
+        self.glyph(dr, "settings", gx, my, 14, fill=(255, 255, 255, 150))
+        hit["settings"] = (gx - d(18), my - d(16), gx + d(18), my + d(16))
+        tx = gx + d(34)  # 計時器 (計時中是橘色)
+        self.glyph(dr, "timer", tx, my, 14, fill=(ORANGE + (230,)) if self.timer_end else (255, 255, 255, 150))
+        hit["timer"] = (tx - d(16), my - d(16), tx + d(16), my + d(16))
+
     def draw_expanded(self, pill, t, pos, text, note, prog, now, alpha):
         if alpha <= 0.01:
             return
@@ -1227,68 +1319,29 @@ class Notch:
         import notch_cards
         if self.card not in self.cards():
             self.card = "main"
-        if self.card != "main":
-            notch_cards.draw(self, self.card, layer, dr, w, h, hit, now, t)
-            dr = ImageDraw.Draw(layer)
-        else:
-            if t:
-                ac = self.accent(t)
-                cs = d(64)
-                cy0 = d(18)
-                layer.alpha_composite(self.cover(t, cs, d(14)), (pad, cy0))
-                hit["main"] = (pad, cy0, pad + cs, cy0 + cs)
-                eqw = self.eq(dr, w - pad - d(19), d(30), d(18), ac + (255,))
-                tx = pad + cs + d(16)
-                font, title = fit(t.get("title") or "—", d(16), w - tx - pad - eqw - d(12), 600)
-                dr.text((tx, d(38)), title, font=font, fill=(255, 255, 255, 250), anchor="ls")
-                font, artist = fit(t.get("artist") or "", d(13), w - tx - pad, 400)
-                dr.text((tx, d(60)), artist, font=font, fill=(255, 255, 255, 140), anchor="ls")
-                # 這一句歌詞 (卡拉OK)
-                ly = d(108)
-                if text:
-                    self.karaoke(layer, text, w / 2, ly, w - 2 * pad, prog, ac)
-                    dr = ImageDraw.Draw(layer)
-                else:
-                    f = ui_font(note, d(14), 400)
-                    dr.text((w / 2, ly), note, font=f, fill=(255, 255, 255, 110), anchor="mm")
-                # 進度條
-                dur = t.get("duration") or 0
-                py = d(140)
-                tf = ui_font("0:00", d(11), 500)
-                bx0, bx1 = pad + d(40), w - pad - d(40)
-                dr.text((pad, py), fmt(pos), font=tf, fill=(255, 255, 255, 140), anchor="lm")
-                dr.text((w - pad, py), fmt(dur), font=tf, fill=(255, 255, 255, 140), anchor="rm")
-                bh = d(5)
-                dr.rounded_rectangle((bx0, py - bh / 2, bx1, py + bh / 2), radius=bh / 2, fill=(255, 255, 255, 46))
-                if dur > 0:
-                    fx = bx0 + (bx1 - bx0) * clamp(pos / dur, 0, 1)
-                    dr.rounded_rectangle((bx0, py - bh / 2, max(bx0 + bh, fx), py + bh / 2), radius=bh / 2,
-                                         fill=(255, 255, 255, 235))
-                    hit["seek"] = (bx0, py - d(10), bx1, py + d(10), dur)
-                # 按鈕
-                by = d(166)
-                cx = w // 2
-                self.glyph(dr, "prev", cx - d(58), by, 15)
-                self.glyph(dr, "pause" if t["playing"] else "play", cx, by, 20)
-                self.glyph(dr, "next", cx + d(58), by, 15)
-                hit["prev"] = (cx - d(78), by - d(16), cx - d(38), by + d(16))
-                hit["toggle"] = (cx - d(22), by - d(18), cx + d(22), by + d(18))
-                hit["next"] = (cx + d(38), by - d(16), cx + d(78), by + d(16))
+        ch_ = d(EXP_H)
+
+        def content(card):
+            cl = Image.new("RGBA", (w, ch_), (0, 0, 0, 0))
+            cdr, chit = ImageDraw.Draw(cl), {}
+            if card != "main":
+                notch_cards.draw(self, card, cl, cdr, w, ch_, chit, now, t)
             else:
-                f = ui_font("沒有在播放", d(15), 600)
-                dr.text((w / 2, d(76)), "沒有在播放", font=f, fill=(255, 255, 255, 200), anchor="mm")
-                f2 = ui_font("在", d(12), 400)
-                dr.text((w / 2, d(102)), "在 Spotify 或 YouTube Music 播一首歌", font=f2, fill=(255, 255, 255, 110), anchor="mm")
-            # 右下：回到主視窗；左下：設定
-            mx, my = w - pad - d(6), d(166)
-            self.glyph(dr, "window", mx, my, 14, fill=(255, 255, 255, 150))
-            hit["main_btn"] = (mx - d(18), my - d(16), mx + d(18), my + d(16))
-            gx = pad + d(6)
-            self.glyph(dr, "settings", gx, my, 14, fill=(255, 255, 255, 150))
-            hit["settings"] = (gx - d(18), my - d(16), gx + d(18), my + d(16))
-            tx = gx + d(34)  # 計時器 (計時中是橘色)
-            self.glyph(dr, "timer", tx, my, 14, fill=(ORANGE + (230,)) if self.timer_end else (255, 255, 255, 150))
-            hit["timer"] = (tx - d(16), my - d(16), tx + d(16), my + d(16))
+                self._draw_main(cl, cdr, w, chit, t, pos, text, note, prog, now)
+            return cl, chit
+        cur, chit = content(self.card)
+        sl = int(round(self.slide))
+        if sl and self.slide_card in self.cards():
+            other, _ = content(self.slide_card)  # 拖曳 / 滑回定位中：旁邊那頁一起畫
+            paste_clipped(layer, cur, sl, 0)
+            paste_clipped(layer, other, sl - w if sl > 0 else sl + w, 0)
+        elif sl:
+            paste_clipped(layer, cur, sl, 0)
+        else:
+            layer.alpha_composite(cur)
+            hit.update(chit)
+            self.draw_side_arrows(ImageDraw.Draw(layer), w, hit)
+        dr = ImageDraw.Draw(layer)
         top = self.top_h()
         self.draw_dots(dr, w, hit, d(EXP_H + DOTS_H / 2 - 3), self.accent(t) if t else (185, 166, 255))
         # 裝置電量列
@@ -1649,11 +1702,11 @@ class Notch:
             save()
 
     def handle_wheel(self, t, now):
-        """收起來時：滾輪只調播放器自己的音量、觸控板左右滑切歌。
-        展開時 (有好幾頁)：滾輪、左右滑都是翻頁 (計時器頁的滾輪是調自訂分鐘)。"""
-        if self.expanded and self.page == "main" and (self.wheel or self.hwheel) and len(self.cards()) > 1:
-            self.flip_acc += -self.wheel + self.hwheel  # 往下滾 / 往右滑 = 下一頁
-            self.wheel = self.hwheel = 0
+        """滾輪：只調播放器自己的音量 (計時器頁是調自訂分鐘)。
+        觸控板兩指左右滑：收起來時切歌；展開時 (有好幾頁) 翻頁，跟按住拖曳一樣。"""
+        if self.expanded and self.page == "main" and self.hwheel and len(self.cards()) > 1:
+            self.flip_acc += self.hwheel  # 往右滑 = 下一頁
+            self.hwheel = 0
             if abs(self.flip_acc) >= 100 and now > self.flip_cool:
                 self.flip(1 if self.flip_acc > 0 else -1)
                 self.flip_acc = 0
@@ -1682,6 +1735,55 @@ class Notch:
                 cmd("next" if self.hwheel > 0 else "prev")
             self.hwheel = 0
             self.swipe_cool = now + 0.9
+
+    def step_drag(self, now, dt):
+        """按住拖曳翻頁：頁面跟著滑鼠走，放開時拖超過四分之一 (或甩得夠快) 就翻過去，不然彈回來。"""
+        W = self.d(EXP_W)
+        if self.press is not None:
+            held = bool(user32.GetAsyncKeyState(0x01) & 0x8000)
+            px, _ = self.cursor()
+            dx = (px - self.press[0]) * SS
+            can = self.expanded and self.page == "main" and len(self.cards()) > 1 and self.exk > 0.7
+            if held and can:
+                if not self.dragging and abs(dx) > self.d(9):
+                    self.dragging = True
+                    self.drag_hist = []
+                if self.dragging:
+                    self.drag_hist = [p for p in self.drag_hist if now - p[0] < 0.12] + [(now, dx)]
+                    self.leave_since = None  # 拖到膠囊外面也不要收起來
+                    nb = self.neighbor(-1 if dx > 0 else 1)
+                    self.drag_x = dx if nb else dx * 0.25  # 沒有下一頁：只能拉一點點 (橡皮筋)
+                    self.slide, self.slide_card = self.drag_x, nb
+                    self.static_sig = None
+            elif not held:
+                if self.dragging:
+                    hist = getattr(self, "drag_hist", []) or [(now, dx)]
+                    t0, x0 = hist[0]
+                    t1, x1 = hist[-1]
+                    speed = (x1 - x0) / max(0.03, t1 - t0)  # 最後 0.1 秒的速度 (畫布像素 / 秒)
+                    step = -1 if self.drag_x > 0 else 1
+                    nb = self.neighbor(step)
+                    if nb and (abs(self.drag_x) > W * 0.25 or (abs(speed) > W * 1.2 and abs(self.drag_x) > self.d(24))):
+                        # 翻過去：新的那頁從現在的位置接著滑到定位
+                        self.card = nb
+                        self.slide = self.drag_x + (W if step > 0 else -W)
+                        self.slide_card = self.neighbor(-step)
+                    self.eat_click = True
+                self.press, self.dragging, self.drag_x = None, False, 0.0
+            if not can and not held:
+                self.press = None
+        if self.press is None and self.slide:
+            self.slide += (0 - self.slide) * min(1.0, dt * 16)  # 放開後滑回定位
+            if abs(self.slide) < 1:
+                self.slide, self.slide_card = 0.0, None
+            self.static_sig = None
+        return bool(self.slide) or self.dragging
+
+    def _arrow_sig(self):
+        if not self.expanded or not self.hover_local:
+            return 0
+        hx, W = self.hover_local[0], self.d(EXP_W)
+        return -1 if hx < self.d(52) else (1 if hx > W - self.d(52) else 0)
 
     def _card_sig(self, now):
         if not self.expanded or self.card == "main":
@@ -1720,6 +1822,9 @@ class Notch:
             if user32.GetWindowRect(self.hwnd, ctypes.byref(wr)):
                 near = wr.left <= px < wr.right and wr.top <= py < wr.bottom
         self.set_ghost(near and wide and not core and not self.expanded and mode != "click", now)
+        if self.expanded:
+            hx = (px - left) * SS - self.exp_offset
+            self.hover_local = (hx, (py - self.y - top) * SS) if inside else None
         if inside:
             self.leave_since = None
             if self.hover_since is None:
@@ -1733,6 +1838,8 @@ class Notch:
             self.hover_since = None
             if self.leave_since is None:
                 self.leave_since = now
+            elif self.dragging:
+                self.leave_since = None
             elif self.expanded and now - self.leave_since > (0.8 if self.page != "main" or self.card != "main" else 0.35):
                 self.expanded = False
                 self.page = "main"
@@ -1851,10 +1958,14 @@ class Notch:
         if t and t.get("duration"):
             pos = clamp(pos, 0, t["duration"])
         self.update_hover(now)
+        dragging = self.step_drag(now, dt)
         if self.click:
             x, y = self.click
             self.click = None
-            self.handle_click(x, y)
+            if self.eat_click:
+                self.eat_click = False
+            else:
+                self.handle_click(x, y)
         if self.rclick:
             self.rclick = False
             if self.runtime.get("open_main"):
@@ -1926,12 +2037,12 @@ class Notch:
             or max(abs(b - g) for b, g in zip(self.bars, self.bar_tgt)) > 0.01 \
             or (act is not None and (now - act["start"] < 0.4 or act["kind"] in ("low", "charge", "full") or (act.get("dev") or {}).get("charging"))) \
             or (self.expanded and any(dv.get("charging") or dv["level"] <= 15 for dv in self.devices))
-        moving = moving or recolor
+        moving = moving or recolor or dragging
         sig = (round(self.cw), round(self.ch), self.exk, key, tid, playing, int(pos) if self.expanded else 0,
                shape, self.fillc, self.border, self.config.get("theme"),
                id(act), len(self.devices), self.page, tuple(sorted(self.opt_cache.items())),
                int(self.timer_left(now)) if self.timer_end else -1, round(self.bub_k, 3), self.bub_kind,
-               self.card, self._card_sig(now))
+               self.card, self._card_sig(now), self._arrow_sig())
         sleepy_cat = self.opt("cat") and not playing and not self.expanded and not act  # 睡覺的 z 要動
         moving = moving or bubbling or (self.bub_kind == "charge" and self.bub_k > 0.5)  # 充電圈會呼吸
         if moving or playing or sleepy_cat or sig != self.static_sig:
