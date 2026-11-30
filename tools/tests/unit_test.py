@@ -72,8 +72,24 @@ os.environ["USERPROFILE"] = tmp
 os.makedirs(os.path.join(tmp, "Desktop"))
 data = os.path.join(tmp, "data")
 os.makedirs(data)
+# 判斷「上次當掉」：先用別的資料夾試兩種不算當掉的情況 (另開一個程式跑，不影響這裡)
+code_chk = ("import sys, os; sys.path.insert(0, r'{app}'); import diag; diag.setup(r'{d}', to_file=True); "
+            "sys.__stdout__.write(str(diag.state['last_unclean'])); diag.clean_exit()")
+for label, logtxt, crash_age in [("其他執行緒的錯誤不算當掉", "12:00:00 [錯誤] 執行緒 x:\nTraceback\n", None),
+                                 ("開機時 .NET 自己接住的錯誤不算當掉", "12:00:00 ok\n", 3600),
+                                 ("停下來那一刻的底層錯誤算當掉", "12:00:00 ok\n", 0)]:
+    dd = tempfile.mkdtemp(prefix="hummi-crash")
+    open(os.path.join(dd, "running.flag"), "w").write("1")
+    open(os.path.join(dd, "app.log"), "w", encoding="utf-8").write(logtxt)
+    if crash_age is not None:
+        cp = os.path.join(dd, "crash.log")
+        open(cp, "w").write("Windows fatal exception: access violation\n")
+        ct = os.path.getmtime(os.path.join(dd, "app.log")) - crash_age
+        os.utime(cp, (ct, ct))
+    r = subprocess.run([sys.executable, "-c", code_chk.format(app=APP, d=dd)], capture_output=True, text=True).stdout
+    check(label, r.strip().endswith("True" if crash_age == 0 else "False"), r.strip()[-20:])
 open(os.path.join(data, "running.flag"), "w").write("1")
-open(os.path.join(data, "app.log"), "w", encoding="utf-8").write("12:00:00 [錯誤] 執行緒 x:\nTraceback\n")
+open(os.path.join(data, "app.log"), "w", encoding="utf-8").write("12:00:00 [錯誤] 主程式:\nTraceback\n")
 import diag
 diag.setup(data, to_file=True)
 check("上次當掉有偵測到", diag.state["last_unclean"] is True)

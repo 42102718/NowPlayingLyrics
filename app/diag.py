@@ -111,11 +111,14 @@ def setup(data_dir, to_file):
     crashed = False
     try:
         cp = os.path.join(data_dir, "crash.log")
-        crashed = os.path.exists(cp) and os.path.getsize(cp) > 0
+        # crash.log 有東西不一定是當掉：.NET (視窗元件) 平常就會丟出再自己接住「記憶體存取錯誤」，
+        # faulthandler 在 Windows 上也會記下來。只有它是在程式停下來那一刻寫的 (跟 app.log 最後一行差不到 3 秒) 才算。
+        if os.path.exists(cp) and os.path.getsize(cp) > 0 and os.path.exists(log):
+            crashed = abs(os.path.getmtime(log) - os.path.getmtime(cp)) < 3
         if not crashed and os.path.exists(log):
             with open(log, encoding="utf-8", errors="replace") as f:
                 f.seek(max(0, os.path.getsize(log) - 200_000))
-                crashed = "[錯誤]" in f.read()
+                crashed = "[錯誤] 主程式" in f.read()  # 主程式沒接住的錯誤會讓程式結束；其他執行緒的錯誤不會
     except OSError:
         pass
     if to_file:
