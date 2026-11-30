@@ -42,6 +42,30 @@ for cf in [None, {"path": os.path.join(O.FONT_DIR, "YuGothB.ttc"), "index": 0}]:
         check(f"浮動歌詞畫得出「{text}」" + (" (自選字體)" if cf else ""), not missing, "缺 " + "".join(missing))
 O.CUSTOM_FONT = None
 
+# ── 膠囊翻頁：月曆、節日、聽歌統計 ──
+import datetime as dt
+import cards as C
+check("月曆格子從星期日開始", C.month_grid(2026, 11)[0][0] == dt.date(2026, 11, 1))
+check("清明節", C.holiday(dt.date(2026, 4, 5)) == ("清明節", True) and C.holiday(dt.date(2025, 4, 4)) == ("清明節", True))
+check("母親節 (五月第二個星期日)", C.holiday(dt.date(2026, 5, 10)) == ("母親節", False))
+check("12/25 放假優先", C.holiday(dt.date(2026, 12, 25)) == ("行憲紀念日", True))
+if C.lunar(dt.date(2026, 2, 17)):  # CI 上可能沒有 .NET 農曆
+    check("農曆：春節、除夕、端午、中秋", C.holiday(dt.date(2026, 2, 17))[0] == "春節" and C.holiday(dt.date(2026, 2, 16))[0] == "除夕"
+          and C.holiday(dt.date(2026, 6, 19))[0] == "端午節" and C.holiday(dt.date(2026, 9, 25))[0] == "中秋節")
+    check("農曆閏月", C.lunar(dt.date(2025, 8, 23)) == (7, 1, False) and C.lunar(dt.date(2025, 8, 1))[2] is True)
+    check("農曆文字", C.lunar_text(dt.date(2026, 11, 30)) == "農曆十月廿二")
+st = C.ListenStats(os.path.join(tempfile.mkdtemp(), "s.json"))
+for i in range(40):
+    st.tick({"track_id": "a", "title": "A", "artist": "X, Y"}, True, 1.0)
+for i in range(20):
+    st.tick({"track_id": "b", "title": "B", "artist": "Z"}, True, 1.0)
+st.tick({"track_id": "b", "title": "B", "artist": "Z"}, False, 1.0)
+sm = st.summary()
+check("聽歌統計：超過 30 秒才算一首", sm["plays"] == 1 and round(sm["sec"]) == 60)
+check("聽歌統計：主要歌手", sm["artists"][0] == ("X", 40.0) and len(sm["week"]) == 7)
+st.save()
+check("聽歌統計：存檔再讀回來", C.ListenStats(st.path).summary()["plays"] == 1)
+
 # ── 錯誤記錄、診斷檔 (放到暫存資料夾，不碰真的設定) ──
 tmp = tempfile.mkdtemp(prefix="hummi-unit")
 os.environ["USERPROFILE"] = tmp

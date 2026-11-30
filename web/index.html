@@ -1574,6 +1574,19 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
       <label class="row" title="網路斷超過 6 秒時膠囊會提醒，恢復時也會說一聲">網路斷線提醒 <span class="switch"><input type="checkbox" id="net-alert"><span></span></span></label>
     </div>
   </section>
+  <section class="grp"><h3>展開後可以翻頁</h3>
+    <p class="desc">膠囊展開後，點下面的小圓點換頁；在月曆、天氣這些頁上滾滾輪也能翻 (播放頁要按住 Ctrl 滾，平常滾輪還是調音量)。沒在播歌時展開會直接打開月曆。</p>
+    <div class="card">
+      <label class="row" title="今天、農曆、國定假日和節日；點日期看那天，左右箭頭換月">📅 月曆 <span class="switch"><input type="checkbox" data-card="calendar"><span></span></span></label>
+      <label class="row" title="今天聽了幾首、多久、最常聽的歌手，還有最近 7 天。只存在這台電腦">🎧 今天聽了什麼 <span class="switch"><input type="checkbox" data-card="today"><span></span></span></label>
+      <label class="row" title="現在的天氣和接下來幾小時，資料來自 Open-Meteo (免費、不用註冊)">🌤 天氣 <span class="switch"><input type="checkbox" data-card="weather"><span></span></span></label>
+      <label class="row" id="weather-row" title="只會把這個城市的位置送給 Open-Meteo 查天氣"><span style="white-space:nowrap">　城市</span>
+        <span style="display:flex;gap:6px;align-items:center;min-width:0"><input type="text" class="cfg-in" id="weather-city" placeholder="例如：臺北、高雄、Tokyo" maxlength="40" autocomplete="off" style="width:170px;min-width:0;flex:1"><button class="chip" id="weather-set" style="white-space:nowrap;flex-shrink:0">設定</button></span></label>
+      <p class="hint" id="weather-msg"></p>
+      <label class="row" title="CPU、記憶體、網路速度，玩遊戲時順便看">💻 電腦狀態 <span class="switch"><input type="checkbox" data-card="system"><span></span></span></label>
+      <label class="row" title="開台多久、今天唱了幾首、點歌單的下一首。只在「今天開什麼台」不是「不在直播」時出現">🎤 直播資訊 <span class="switch"><input type="checkbox" data-card="stream"><span></span></span></label>
+    </div>
+  </section>
   </div>
 
   <!-- ───── 浮動歌詞 ───── -->
@@ -1851,6 +1864,8 @@ function connect(){
     else if (m.type === 'aligned'){ if (m.track_id === track?.track_id) Align.msg(m); }
     else if (m.type === 'autoalign'){ aaListening = m.state === 'listening' ? m.track_id : (aaListening === m.track_id ? null : aaListening); aaShow(); }
     else if (m.type === 'hotkey_result') onHotkeyResult(m);
+    else if (m.type === 'weather_city') onWeatherCity(m);
+    else if (m.type === 'settings_tab'){ if (settingsOnly) setTab(m.tab); }
     else if (m.type === 'lyrics') onLyrics(m);  // 其他訊息 (例如舞台設定 stage_opt) 不能當成歌詞，不然會把歌詞蓋成空白
   };
 }
@@ -1875,6 +1890,12 @@ function onState(m){
     if (performance.now() - apEdit > 1500) document.querySelectorAll('[data-ap]').forEach(i => i.checked = (cfg.auto_pause || {})[i.dataset.ap] !== false);
     if (performance.now() - apEdit > 1500){ $('#tb-progress').checked = cfg.taskbar_progress !== false; $('#notch-on').checked = cfg.notch !== false;
       $('#net-alert').checked = cfg.net_alert !== false;
+      document.querySelectorAll('[data-card]').forEach(i => i.checked = !!(cfg.notch_cards || {})[i.dataset.card]);
+      if (document.activeElement !== $('#weather-city') && !weatherBusy){
+        const wx = cfg.weather || {};
+        $('#weather-city').value = wx.name || '';
+        $('#weather-msg').textContent = wx.name ? `天氣頁顯示：${wx.name}${wx.where ? '（' + wx.where + '）' : ''}` : '還沒設定城市，天氣頁會提醒你來這裡填。';
+      }
       document.querySelectorAll('[data-cap]').forEach(i => i.checked = (cfg.capture_hide || {})[i.dataset.cap] !== false);
       $('#cloud-on').checked = cfg.cloud?.enabled !== false;
       document.querySelectorAll('#jp-reading [data-jp]').forEach(b => b.classList.toggle('on', b.dataset.jp === (cfg.jp_reading || 'off')));
@@ -2811,7 +2832,7 @@ function filterSettings(raw){
 }
 $('#set-search').addEventListener('input', e => filterSettings(e.target.value));
 $('#set-search').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value){ e.stopPropagation(); e.target.value = ''; filterSettings(''); } });
-try { const t = localStorage.getItem('setTab'); if (t) setTab(t); } catch {}
+try { const t = new URLSearchParams(location.search).get('tab') || localStorage.getItem('setTab'); if (t) setTab(t); } catch {}
 let musicOnlyEdit = 0;
 
 
@@ -3466,6 +3487,22 @@ function renderMonitors(list){
   });
 }
 document.querySelectorAll('[data-ap]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'auto_pause', key: i.dataset.ap, value: i.checked}); });
+document.querySelectorAll('[data-card]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'notch_card', key: i.dataset.card, value: i.checked}); });
+let weatherBusy = false;
+function setWeatherCity(){
+  const name = $('#weather-city').value.trim();
+  weatherBusy = true; $('#weather-set').disabled = true;
+  $('#weather-msg').textContent = name ? '找這個城市中…' : '已清除城市';
+  send({type: 'weather_city', name});
+}
+$('#weather-set').onclick = setWeatherCity;
+$('#weather-city').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') setWeatherCity(); };
+function onWeatherCity(m){
+  weatherBusy = false; $('#weather-set').disabled = false;
+  if (m.ok && m.name){ $('#weather-city').value = m.name; $('#weather-msg').textContent = `天氣頁顯示：${m.name}${m.where ? '（' + m.where + '）' : ''}`; }
+  else if (m.ok) $('#weather-msg').textContent = '已清除城市';
+  else $('#weather-msg').textContent = m.error || '找不到這個城市';
+}
 document.querySelectorAll('[data-cap]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'capture_hide', key: i.dataset.cap, value: i.checked}); });
 const KEYS_APP = [
   ['播放', [['空白鍵', '播放 / 暫停'], ['Ctrl + → / ←', '下一首 / 上一首'], ['↑ / ↓', '音樂音量'], ['M', '一鍵壓低音樂 / 恢復']]],

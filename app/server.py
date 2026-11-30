@@ -87,6 +87,9 @@ DEFAULT_CONFIG = {
         "gestures": True,   # 滾輪調播放器音量、觸控板左右滑切歌
         "cat": True,        # 膠囊裡的哼哼貓 (關掉就是原本的音量條)
     },
+    # 膠囊展開後可以翻的頁 (notch_cards.py)
+    "notch_cards": {"calendar": True, "today": True, "weather": True, "system": False, "stream": True},
+    "weather": {},  # 天氣頁的城市：{"name", "where", "lat", "lon"} (只送城市座標給 Open-Meteo)
     "folia": {"enabled": False},  # 把歌和歌詞送到 Folia 舞台 (唱歌台用)
     "font": "",  # 字體家族 (英文名)；空白 = 預設 (Inter + 微軟正黑體)
     "ai": {
@@ -234,6 +237,11 @@ def load_config():
         if isinstance(saved.get("window"), dict):
             cfg["window"] = saved["window"]
         cfg["notch_opts"].update({k: bool(v) for k, v in saved.get("notch_opts", {}).items() if k in cfg["notch_opts"]})
+        cfg["notch_cards"].update({k: bool(v) for k, v in (saved.get("notch_cards") or {}).items() if k in cfg["notch_cards"]})
+        wx = saved.get("weather") or {}
+        if isinstance(wx, dict) and isinstance(wx.get("lat"), (int, float)) and isinstance(wx.get("lon"), (int, float)):
+            cfg["weather"] = {"name": str(wx.get("name") or "")[:40], "where": str(wx.get("where") or "")[:60],
+                              "lat": float(wx["lat"]), "lon": float(wx["lon"])}
         cfg["font"] = str(saved.get("font", "") or "")
         cfg["background"].update({k: v for k, v in saved.get("background", {}).items() if k in cfg["background"]})
         cfg["ai"].update({k: v for k, v in saved.get("ai", {}).items() if k in cfg["ai"]})
@@ -2660,6 +2668,7 @@ async def fetch_lyrics(track):
 
 
 TRANSLATOR = None  # translate.Translator：機器翻譯 + 存檔
+STATS = None  # cards.ListenStats：今天聽了什麼 (膠囊的卡片)
 
 
 def _translator():
@@ -3016,6 +3025,10 @@ async def poll_loop():
             else:
                 state["track"] = None
                 last_id = None
+            if STATS is not None:
+                nowt = time.time()
+                STATS.tick(state["track"], bool(state["track"] and state["track"].get("playing")), nowt - runtime.get("stats_at", nowt))
+                runtime["stats_at"] = nowt
             if QUEUE is not None:
                 try:
                     QUEUE.on_track(state["track"], singing=bool(singing_clients))
@@ -3134,6 +3147,26 @@ async def ws_handler(request):
                         set_option("battery", bool(d.get("value")))
                         svc.refresh()
                         await broadcast(devices_msg())
+            elif d.get("type") == "notch_card" and d.get("key") in config["notch_cards"]:
+                config["notch_cards"][d["key"]] = bool(d.get("value"))
+                save_config()
+            elif d.get("type") == "weather_city":  # 天氣頁的城市 (空白 = 清掉)
+                name = str(d.get("name") or "").strip()
+                if not name:
+                    config["weather"] = {}
+                    save_config()
+                    await ws.send_json({"type": "weather_city", "ok": True, "name": ""})
+                else:
+                    import cards
+                    g = await asyncio.to_thread(cards.geocode, name)
+                    if g:
+                        config["weather"] = g
+                        save_config()
+                        if runtime.get("weather"):
+                            runtime["weather"].want()
+                    await ws.send_json({"type": "weather_city", "ok": bool(g), "name": g["name"] if g else "",
+                                        "where": g["where"] if g else "",
+                                        "error": "" if g else f"找不到「{name}」，試試城市的中文或英文全名"})
             elif d.get("type") == "tour_done":  # 新手導覽看完 / 略過
                 config["tour_done"] = bool(d.get("value", True))
                 save_config()
@@ -3951,6 +3984,10 @@ def set_stream_mode(mode):
     lay[old] = now
     want = {**now, **STREAM_LAYOUT_DEFAULT.get(mode, {}), **lay.get(mode, {})}
     config["stream"]["mode"] = mode
+    if mode == "off":
+        config["stream"].pop("since", None)
+    elif old == "off" or not config["stream"].get("since"):
+        config["stream"]["since"] = time.time()  # 膠囊的直播頁：開台多久
     config["overlay"]["enabled"] = want["overlay"]
     config["notch"] = want["notch"]
     config_changed()
@@ -4183,8 +4220,8 @@ def open_settings_main():
         asyncio.run_coroutine_threadsafe(broadcast({"type": "open_settings"}), LOOP)
 
 
-def open_settings():
-    """膠囊的「更多設定」：只跳出設定面板的小視窗 (在膠囊正下方)。"""
+def open_settings(tab=None):
+    """膠囊的「更多設定」：只跳出設定面板的小視窗 (在膠囊正下方)。tab：直接開到哪一頁 (例如 notch)。"""
     global settings_window
     if window is None:  # 瀏覽器除錯模式：沒有獨立視窗
         return open_settings_main()
@@ -4197,7 +4234,8 @@ def open_settings():
         x, y = int(sw / s / 2 - w / 2), 64
         if settings_window is None:
             settings_window = webview.create_window(
-                "Hummi 設定", f"http://127.0.0.1:{PORT}/?app=1&settings=1&v={VERSION}", width=w, height=h, x=x, y=y,
+                "Hummi 設定", f"http://127.0.0.1:{PORT}/?app=1&settings=1&v={VERSION}" + (f"&tab={tab}" if tab else ""),
+                width=w, height=h, x=x, y=y,
                 frameless=True, easy_drag=False, on_top=True, background_color="#0b0b12", js_api=SettingsApi())
 
             def on_closing():
@@ -4211,9 +4249,44 @@ def open_settings():
         else:
             settings_window.show()
             settings_window.restore()
+            if tab and LOOP is not None:
+                asyncio.run_coroutine_threadsafe(broadcast({"type": "settings_tab", "tab": tab}), LOOP)
     except Exception as e:
         print("[settings]", repr(e), flush=True)
         open_settings_main()
+
+
+def stream_info():
+    """膠囊的直播頁 (別的執行緒呼叫)。"""
+    st = config.get("stream") or {}
+    mode = st.get("mode", "off")
+    if mode == "off":
+        return None
+    import notch_cards
+    q = QUEUE.snapshot() if QUEUE is not None else {}
+    items = q.get("items") or []
+    pend = [i for i in items if i.get("status") in ("pending", "queued")]
+    since = st.get("since")
+    if since and time.time() - since > 16 * 3600:
+        since = None  # 忘了切回「不在直播」：不顯示一個很大的數字
+    return {"mode": mode, "label": notch_cards.STREAM_LABEL.get(mode, "直播中"), "since": since,
+            "sing": mode == "sing", "done": q.get("count", 0), "pending": len(pend), "open": bool(q.get("open")),
+            "next": {"query": pend[0].get("query", ""), "user": pend[0].get("user", "")} if pend else None,
+            "chat": CHAT.status if CHAT is not None and CHAT.status != "off" else ""}
+
+
+def init_cards():
+    global STATS
+    try:
+        import cards
+        STATS = cards.ListenStats(DATA / "listen_stats.json")
+        runtime.update(stats=STATS, weather=cards.Weather(lambda: config.get("weather")), system=cards.System(),
+                       stream_info=stream_info)
+    except Exception as e:
+        print("[cards] disabled:", repr(e), flush=True)
+
+
+init_cards()
 
 
 runtime.update(media_cmd=media_cmd, art=lambda tid: media.art.get(tid), open_main=show_window,
@@ -4483,6 +4556,8 @@ def public_config():
     tl = config["translate"]  # 金鑰、email 不送給網頁 (OBS 的網頁也連得到 /ws)
     c["translate"] = {**tl, "deepl_key": "", "email": "", "has_key": bool(tl.get("deepl_key")), "has_email": bool(tl.get("email"))}
     c["cloud"] = {"enabled": config.get("cloud", {}).get("enabled", True)}  # 安裝 ID、管理密碼不送給網頁
+    wx = config.get("weather") or {}
+    c["weather"] = {"name": wx.get("name", ""), "where": wx.get("where", "")}  # 座標不送給網頁
     return c
 
 
@@ -4627,6 +4702,8 @@ def quit_app(icon=None):
     global quitting
     quitting = True
     diag.clean_exit()
+    if STATS is not None:
+        STATS.save()
     try:
         if wallpaper_window is not None:
             refresh_desktop()
@@ -5105,7 +5182,9 @@ def main():
         ok = True
         for name, fn in [("decode", _selftest_decode), ("whisper-import", _selftest_whisper),
                          ("hotkeys", lambda: __import__("hotkeys").parse("Ctrl+Alt+M") is not None),
-                         ("winrt-media", lambda: bool(SessionManager))]:
+                         ("winrt-media", lambda: bool(SessionManager)),
+                         ("lunar", lambda: __import__("cards").lunar_text(datetime(2026, 2, 17).date()) == "農曆正月初一"),
+                         ("psutil", lambda: __import__("psutil").cpu_percent(0.1) >= 0)]:
             try:
                 r = fn()
                 print(f"[selftest] {name}: {'OK' if r else 'FAIL'}", flush=True)

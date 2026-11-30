@@ -1,0 +1,386 @@
+"""膠囊翻頁的資料：月曆 (農曆、節日)、今天聽了什麼、天氣、電腦狀態。
+
+膠囊在自己的執行緒畫圖，這裡的東西都要能從別的執行緒讀；會連網、會花時間的 (天氣) 在背景執行緒做。"""
+import calendar
+import datetime as dt
+import json
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+UA = "Hummi (lyrics app)"
+
+# ───────────────────────── 月曆 ─────────────────────────
+_LUNAR_M = "正二三四五六七八九十冬臘"
+_LUNAR_D = ["初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
+            "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
+            "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"]
+_cal = None
+_cal_failed = False
+_lunar_cache = {}
+
+
+def _lunar_cal():
+    """Windows 內建的 .NET 農曆 (ChineseLunisolarCalendar)。載入不了就回傳 None (月曆照樣有，只是沒農曆)。"""
+    global _cal, _cal_failed
+    if _cal is None and not _cal_failed:
+        try:
+            try:
+                import clr  # noqa: F401  (主程式的 pywebview 已經載好 .NET)
+            except Exception:
+                import pythonnet
+                pythonnet.load("netfx")
+                import clr  # noqa: F401
+            from System.Globalization import ChineseLunisolarCalendar
+            _cal = ChineseLunisolarCalendar()
+        except Exception as e:
+            print("[cards] 農曆載入失敗:", repr(e), flush=True)
+            _cal_failed = True
+    return _cal
+
+
+def lunar(d):
+    """西元日期 → (農曆月 1-12, 日 1-30, 是不是閏月)；算不出來回傳 None。"""
+    if d in _lunar_cache:
+        return _lunar_cache[d]
+    c = _lunar_cal()
+    out = None
+    if c is not None:
+        try:
+            from System import DateTime
+            t = DateTime(d.year, d.month, d.day)
+            y, m, day = c.GetYear(t), c.GetMonth(t), c.GetDayOfMonth(t)
+            leap = c.GetLeapMonth(y)  # 這一年有閏月時：月份編號在閏月 (含) 之後都多 1
+            is_leap = bool(leap) and m == leap
+            if leap and m >= leap:
+                m -= 1
+            out = (m, day, is_leap)
+        except Exception:
+            out = None
+    if len(_lunar_cache) > 2000:
+        _lunar_cache.clear()
+    _lunar_cache[d] = out
+    return out
+
+
+def lunar_text(d):
+    lu = lunar(d)
+    if not lu:
+        return ""
+    m, day, leap = lu
+    return f"農曆{'閏' if leap else ''}{_LUNAR_M[m - 1]}月{_LUNAR_D[day - 1]}"
+
+
+def _term(year, c):
+    """節氣的日期 (21 世紀的簡易公式，誤差在一天內)：[Y×0.2422 + C] − [Y/4]。"""
+    y = year % 100
+    return int(y * 0.2422 + c) - y // 4
+
+
+def holidays(year):
+    """{日期: (名稱, 是不是國定放假日)}：台灣的國定假日和常見節日 (不含補假、調整放假)。"""
+    out = {}
+
+    def add(d, name, off=False):
+        if d in out and out[d][1] and not off:
+            return  # 同一天已經有放假的節日 (例如 12/25 行憲紀念日 / 聖誕節)：放假的那個優先
+        out[d] = (name, off)
+    for m, d, name, off in [(1, 1, "元旦", True), (2, 14, "情人節", False), (2, 28, "和平紀念日", True),
+                            (3, 8, "婦女節", False), (4, 4, "兒童節", True), (5, 1, "勞動節", True),
+                            (8, 8, "父親節", False), (9, 28, "教師節", True), (10, 10, "國慶日", True),
+                            (10, 25, "光復節", True), (10, 31, "萬聖節", False),
+                            (12, 24, "平安夜", False), (12, 25, "行憲紀念日", True)]:
+        add(dt.date(year, m, d), name, off)
+    add(dt.date(year, 4, _term(year, 4.81)), "清明節", True)
+    add(dt.date(year, 12, _term(year, 21.94)), "冬至")
+    may1 = dt.date(year, 5, 1)  # 母親節：五月第二個星期日
+    add(may1 + dt.timedelta(days=(6 - may1.weekday()) % 7 + 7), "母親節")
+    if _lunar_cal() is not None:  # 農曆節日：掃一遍這一年 (有快取，很快)
+        d = dt.date(year, 1, 1)
+        while d.year == year:
+            lu = lunar(d)
+            if lu and not lu[2]:
+                m, day = lu[0], lu[1]
+                name = {(1, 1): ("春節", True), (1, 2): ("春節", True), (1, 3): ("春節", True), (1, 15): ("元宵節", False),
+                        (5, 5): ("端午節", True), (7, 7): ("七夕", False), (7, 15): ("中元節", False),
+                        (8, 15): ("中秋節", True), (9, 9): ("重陽節", False)}.get((m, day))
+                if name:
+                    add(d, *name)
+                nxt = lunar(d + dt.timedelta(days=1))
+                if m == 12 and nxt and nxt[0] == 1 and nxt[1] == 1:
+                    add(d, "除夕", True)
+            d += dt.timedelta(days=1)
+    return out
+
+
+_hol_cache = {}
+
+
+def holiday(d):
+    if d.year not in _hol_cache:
+        _hol_cache[d.year] = holidays(d.year)
+    return _hol_cache[d.year].get(d)
+
+
+def next_holiday(d, within=120):
+    """今天之後最近的國定放假日：(日期, 名稱)。"""
+    for i in range(1, within):
+        x = d + dt.timedelta(days=i)
+        h = holiday(x)
+        if h and h[1]:
+            return x, h[0]
+    return None
+
+
+def month_grid(year, month):
+    """月曆格子 (星期日開頭)：[[date 或 None]*7, ...]。"""
+    cal = calendar.Calendar(firstweekday=6)
+    return [[d if d.month == month else None for d in week] for week in cal.monthdatescalendar(year, month)]
+
+
+# ───────────────────────── 今天聽了什麼 ─────────────────────────
+PLAY_SEC = 30  # 聽超過 30 秒才算聽了一首
+
+
+def _main_artist(a):
+    for sep in (", ", "、", " & ", " feat. ", " ft. ", " x ", "；", ";", "/"):
+        if sep in a:
+            a = a.split(sep)[0]
+    return a.strip()
+
+
+class ListenStats:
+    """每天聽了幾首、多久、哪些歌手 (只存在這台電腦)。伺服器每 0.2 秒呼叫 tick()。"""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        try:
+            self.days = json.loads(self.path.read_text(encoding="utf-8")).get("days", {})
+        except Exception:
+            self.days = {}
+        self.cur_id = None
+        self.cur_sec = 0.0
+        self.counted = False
+        self.dirty = False
+        self.saved_at = time.time()
+
+    def tick(self, track, playing, secs):
+        if not track or not playing or secs <= 0 or secs > 5:
+            return
+        day = dt.date.today().isoformat()
+        title, artist = (track.get("title") or "").strip(), (track.get("artist") or "").strip()
+        if not title:
+            return
+        with self.lock:
+            if track.get("track_id") != self.cur_id:
+                self.cur_id, self.cur_sec, self.counted = track.get("track_id"), 0.0, False
+            self.cur_sec += secs
+            dd = self.days.setdefault(day, {"sec": 0.0, "plays": 0, "songs": {}, "artists": {}})
+            dd["sec"] += secs
+            k = f"{title}\u0000{artist}"
+            s = dd["songs"].setdefault(k, {"sec": 0.0, "plays": 0})
+            s["sec"] += secs
+            ma = _main_artist(artist)
+            if ma:
+                dd["artists"][ma] = dd["artists"].get(ma, 0.0) + secs
+            if not self.counted and self.cur_sec >= PLAY_SEC:
+                self.counted = True
+                dd["plays"] += 1
+                s["plays"] += 1
+            self.dirty = True
+        if time.time() - self.saved_at > 60:
+            self.save()
+
+    def save(self):
+        with self.lock:
+            if not self.dirty:
+                return
+            keep = sorted(self.days)[-400:]  # 留一年多
+            self.days = {k: self.days[k] for k in keep}
+            data = json.dumps({"days": self.days}, ensure_ascii=False)
+            self.dirty = False
+            self.saved_at = time.time()
+        try:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(data, encoding="utf-8")
+            tmp.replace(self.path)
+        except Exception as e:
+            print("[stats]", repr(e), flush=True)
+
+    def summary(self):
+        """{"plays", "sec", "artists": [(名字, 秒)], "top_song": (歌名, 歌手, 次數), "week": [(date, 秒)] 最近 7 天}"""
+        today = dt.date.today()
+        with self.lock:
+            dd = self.days.get(today.isoformat()) or {"sec": 0.0, "plays": 0, "songs": {}, "artists": {}}
+            arts = sorted(dd["artists"].items(), key=lambda x: -x[1])[:3]
+            top = None
+            if dd["songs"]:
+                k, s = max(dd["songs"].items(), key=lambda x: (x[1]["plays"], x[1]["sec"]))
+                t, _, a = k.partition("\u0000")
+                top = (t, a, s["plays"])
+            week = [(today - dt.timedelta(days=i), (self.days.get((today - dt.timedelta(days=i)).isoformat()) or {}).get("sec", 0.0))
+                    for i in range(6, -1, -1)]
+            return {"plays": dd["plays"], "sec": dd["sec"], "artists": arts, "top_song": top, "week": week}
+
+
+# ───────────────────────── 天氣 (Open-Meteo，免費、不用註冊) ─────────────────────────
+WMO = [((0,), "晴", "☀", "🌙"), ((1,), "大致晴朗", "🌤", "🌙"), ((2,), "多雲時晴", "⛅", "☁"), ((3,), "陰天", "☁", "☁"),
+       ((45, 48), "有霧", "🌫", "🌫"), ((51, 53, 55, 56, 57), "毛毛雨", "🌦", "🌧"),
+       ((61, 63, 65, 66, 67), "下雨", "🌧", "🌧"), ((71, 73, 75, 77), "下雪", "❄", "❄"),
+       ((80, 81, 82), "陣雨", "🌦", "🌧"), ((85, 86), "陣雪", "🌨", "🌨"), ((95, 96, 99), "雷雨", "⛈", "⛈")]
+
+
+def wmo(code, day=True):
+    for codes, name, d_icon, n_icon in WMO:
+        if code in codes:
+            return name, d_icon if day else n_icon
+    return "", "☁"
+
+
+def _get(url, timeout=10):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def geocode(name):
+    """城市名稱 → {"name", "lat", "lon", "where"}；台 / 臺、有沒有「市」都試，選人口最多的。"""
+    name = (name or "").strip()[:40]
+    if not name:
+        return None
+    tries = list(dict.fromkeys([name, name.replace("台", "臺"), name.replace("臺", "台"),
+                                name if name.endswith("市") or not any("一" <= c <= "鿿" for c in name) else name + "市"]))
+    found = {}
+    for q in tries:
+        try:
+            d = _get("https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode(
+                {"name": q, "count": 10, "language": "zh", "format": "json"}))
+        except Exception as e:
+            print("[weather] geocode", repr(e), flush=True)
+            continue
+        for r in d.get("results") or []:
+            found[r["id"]] = r
+    if not found:
+        return None
+    r = max(found.values(), key=lambda r: (r.get("population") or 0, r.get("feature_code", "").startswith("PPLC")))
+    a1 = r.get("admin1")
+    if not a1 or a1 == r.get("name") or " or " in a1:
+        a1 = None
+    where = " · ".join(x for x in (a1, r.get("country")) if x)
+    try:  # 地名常是簡體字：轉成繁體
+        from opencc import OpenCC
+        cc = OpenCC("s2tw")
+        name_t, where = cc.convert(r["name"]), cc.convert(where)
+    except Exception:
+        name_t = r["name"]
+    return {"name": name_t, "lat": round(r["latitude"], 4), "lon": round(r["longitude"], 4), "where": where}
+
+
+class Weather:
+    """背景每 30 分鐘抓一次 (只在設了城市、天氣頁打開時)。"""
+
+    def __init__(self, get_cfg):
+        self.get_cfg = get_cfg  # -> {"name", "lat", "lon"} 或空的
+        self.data = None
+        self.error = ""
+        self.at = 0.0
+        self.key = None
+        self.busy = False
+        self.wanted = 0.0
+
+    def want(self):
+        """膠囊翻到天氣頁時叫：資料太舊就在背景更新。"""
+        self.wanted = time.time()
+        c = self.get_cfg() or {}
+        key = (c.get("lat"), c.get("lon"))
+        if not c.get("lat") or self.busy:
+            return
+        if key != self.key or time.time() - self.at > 1800 or (self.error and time.time() - self.at > 120):
+            self.busy = True
+            threading.Thread(target=self._fetch, args=(c, key), daemon=True).start()
+
+    def _fetch(self, c, key):
+        try:
+            d = _get("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
+                "latitude": c["lat"], "longitude": c["lon"], "timezone": "auto", "forecast_days": 2,
+                "current": "temperature_2m,apparent_temperature,weather_code,is_day",
+                "hourly": "temperature_2m,precipitation_probability,weather_code,is_day",
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max"}), timeout=12)
+            cur = d["current"]
+            now = cur["time"][:13]  # 現在這個小時 (當地時間)
+            hs = d["hourly"]
+            i0 = next((i for i, t in enumerate(hs["time"]) if t[:13] >= now), 0)
+            hours = [{"h": int(hs["time"][i][11:13]), "t": hs["temperature_2m"][i], "p": hs["precipitation_probability"][i],
+                      "code": hs["weather_code"][i], "day": bool(hs["is_day"][i])}
+                     for i in range(i0 + 1, min(len(hs["time"]), i0 + 7))]
+            dy = d["daily"]
+            self.data = {"temp": cur["temperature_2m"], "feel": cur["apparent_temperature"], "code": cur["weather_code"],
+                         "day": bool(cur["is_day"]), "max": dy["temperature_2m_max"][0], "min": dy["temperature_2m_min"][0],
+                         "rain": dy["precipitation_probability_max"][0], "hours": hours, "name": c.get("name", "")}
+            self.error = ""
+            self.key = key
+        except Exception as e:
+            print("[weather]", repr(e), flush=True)
+            self.error = "連不上天氣服務"
+        finally:
+            self.at = time.time()
+            self.busy = False
+
+
+# ───────────────────────── 電腦狀態 ─────────────────────────
+class System:
+    """CPU、記憶體、網路：第一次翻到這頁才開始量 (每秒一次)，5 分鐘沒看就停。"""
+
+    def __init__(self):
+        self.cpu = []  # 最近 60 秒
+        self.mem = None
+        self.net = (0.0, 0.0)  # 下載、上傳 bytes/s
+        self.boot = None
+        self.seen = 0.0
+        self.thread = None
+        self.ok = True
+
+    def want(self):
+        self.seen = time.time()
+        if self.thread is None or not self.thread.is_alive():
+            self.thread = threading.Thread(target=self._loop, daemon=True)
+            self.thread.start()
+
+    def _loop(self):
+        try:
+            import psutil
+        except Exception:
+            self.ok = False
+            return
+        psutil.cpu_percent(None)
+        self.boot = psutil.boot_time()
+        last = psutil.net_io_counters()
+        last_t = time.time()
+        while time.time() - self.seen < 300:
+            time.sleep(1.0)
+            try:
+                self.cpu = (self.cpu + [psutil.cpu_percent(None)])[-60:]
+                vm = psutil.virtual_memory()
+                self.mem = (vm.used, vm.total)
+                n, t = psutil.net_io_counters(), time.time()
+                el = max(0.2, t - last_t)
+                self.net = ((n.bytes_recv - last.bytes_recv) / el, (n.bytes_sent - last.bytes_sent) / el)
+                last, last_t = n, t
+            except Exception as e:
+                print("[system]", repr(e), flush=True)
+
+
+def fmt_rate(b):
+    if b >= 1024 * 1024:
+        return f"{b / 1024 / 1024:.1f} MB/s"
+    return f"{b / 1024:.0f} KB/s"
+
+
+def fmt_dur(sec):
+    m = int(sec // 60)
+    if m < 60:
+        return f"{m} 分鐘"
+    return f"{m // 60} 小時 {m % 60} 分"
