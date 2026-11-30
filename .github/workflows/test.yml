@@ -1,0 +1,66 @@
+# 每次推上 GitHub (或開 PR) 自動檢查：網頁語法、不用網路的測試。
+# 找歌詞的大型測試要連各歌詞網站，從美國的機器連中國網站結果不穩，所以只在手動按「Run workflow」時跑。
+# 公開的 repo 用 GitHub Actions 是免費的。
+name: 測試
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      lyrics:
+        description: "也跑找歌詞的大型測試 (要連網，約 10 分鐘)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    name: 語法與離線測試
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 安裝套件
+        run: python -m pip install -r requirements.txt
+      - name: Python 語法
+        run: python -m compileall -q app tools
+      - name: 網頁 JavaScript 語法
+        run: python tools/tests/check_web.py
+      - name: 快捷鍵、錯誤記錄、解碼
+        run: python tools/tests/unit_test.py
+      - name: 按一下對齊
+        run: python tools/lyrics_tests/align_test.py
+      - name: 伴奏片頭自動對齊
+        run: python tools/lyrics_tests/intro_test.py
+
+  lyrics:
+    name: 找歌詞大型測試
+    if: github.event_name == 'workflow_dispatch' && inputs.lyrics
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: 安裝套件
+        run: python -m pip install -r requirements.txt
+      - name: 陷阱測試 (英文歌名、羅馬拼音、各種後綴…)
+        run: python tools/lyrics_tests/traps.py

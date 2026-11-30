@@ -1,0 +1,118 @@
+"""不用網路的小測試：快捷鍵設定、錯誤記錄 / 診斷檔、試聽片段解碼。GitHub 每次推上去都會跑。
+python tools/tests/unit_test.py"""
+import asyncio, json, os, subprocess, sys, tempfile, threading, zipfile
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = os.path.join(HERE, "..", "..", "app")
+sys.path.insert(0, APP)
+OUT = sys.__stdout__
+OUT.reconfigure(encoding="utf-8")
+fails = []
+
+
+def check(name, cond, info=""):
+    OUT.write(("OK  " if cond else "BAD ") + name + (f"  ({info})" if info else "") + "\n")
+    if not cond:
+        fails.append(name)
+
+
+# ── 快捷鍵：解析、排序、顯示 ──
+import hotkeys as H
+check("Ctrl+Alt+M", H.parse("Ctrl+Alt+M") == (H.MOD_CONTROL | H.MOD_ALT, 0x4D))
+check("只有 Shift 不行 (會吃掉打字)", H.parse("Shift+M") is None)
+check("不認得的鍵", H.parse("Ctrl+Alt+Foo") is None and H.parse("Hyper+M") is None)
+check("修飾鍵排序", H.normalize("Shift+Alt+Ctrl+Up") == "Ctrl+Alt+Shift+Up")
+check("顯示", H.label("Ctrl+Alt+Up") == "Ctrl + Alt + ↑" and H.label("M") == "Ctrl + Alt + M")
+check("F 鍵、數字鍵", H.parse("Ctrl+F9")[1] == 0x78 and H.parse("Alt+Num5")[1] == 0x65)
+check("每個動作都有預設", all(H.default(a) for a in H.ACTIONS))
+check("預設不跟浮動歌詞撞", not ({H.default(a) for a in H.ACTIONS} & H.RESERVED))
+hk = H.Hotkeys({}, custom={"toggle": "Ctrl+Alt+Shift+F11", "bogus": "Ctrl+Alt+X", "next": "Shift+N"})
+check("自訂：不合法的忽略", hk.custom == {"toggle": "Ctrl+Alt+Shift+F11"})
+
+# ── 浮動歌詞的字：每個字都要有字體畫得出來 (正黑體粗體沒有 ♪，以前「♪ 間奏」前面會是方框) ──
+import overlay as O
+for cf in [None, {"path": os.path.join(O.FONT_DIR, "YuGothB.ttc"), "index": 0}]:
+    if cf and not os.path.exists(cf["path"]):
+        continue
+    O.CUSTOM_FONT = cf
+    for text in ["♪  間奏", "♪  尾奏", "我不在意他們說的話", "夜に駆ける ♪", "사랑해 ♥", "Lemon ★"]:
+        f = O.pick_font(text, 40)
+        runs = f.runs if isinstance(f, O.MixedFont) else [(text, f)]
+        missing = [c for t, ff in runs for c in t if c != " " and hasattr(ff, "path")
+                   and (O._cmap({"path": ff.path, "index": getattr(ff, "index", 0) or 0}) or {ord(c)}).__contains__(ord(c)) is False]
+        check(f"浮動歌詞畫得出「{text}」" + (" (自選字體)" if cf else ""), not missing, "缺 " + "".join(missing))
+O.CUSTOM_FONT = None
+
+# ── 錯誤記錄、診斷檔 (放到暫存資料夾，不碰真的設定) ──
+tmp = tempfile.mkdtemp(prefix="hummi-unit")
+os.environ["USERPROFILE"] = tmp
+os.makedirs(os.path.join(tmp, "Desktop"))
+data = os.path.join(tmp, "data")
+os.makedirs(data)
+open(os.path.join(data, "running.flag"), "w").write("1")
+open(os.path.join(data, "app.log"), "w", encoding="utf-8").write("12:00:00 [錯誤] 執行緒 x:\nTraceback\n")
+import diag
+diag.setup(data, to_file=True)
+check("上次當掉有偵測到", diag.state["last_unclean"] is True)
+check("上一次的記錄留著", "[錯誤]" in open(os.path.join(data, "app.prev.log"), encoding="utf-8").read())
+print("token=abcdefgh12345678 oauth:zzzzzzzzzzzz " + tmp)
+t = threading.Thread(target=lambda: 1 / 0, name="boom")
+t.start()
+t.join()
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(diag.asyncio_handler)
+
+
+async def bad():
+    raise ValueError("async boom")
+task = loop.create_task(bad())
+loop.run_until_complete(asyncio.sleep(0.05))
+del task
+import gc
+gc.collect()
+loop.run_until_complete(asyncio.sleep(0.05))
+sys.stdout.flush()
+log = open(os.path.join(data, "app.log"), encoding="utf-8").read()
+first = log.splitlines()[0]
+check("每行有時間", first[:2].isdigit() and first[2] == ":")
+check("執行緒的錯誤有記下來", "ZeroDivisionError" in log and "執行緒 boom" in log)
+check("背景工作的錯誤有記下來", "async boom" in log)
+code = (f"import sys; sys.path.insert(0, r'{APP}'); import diag; diag.setup(r'{data}', to_file=True); "
+        "sys.__stdout__.write(str(diag.state['second']))")
+out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout
+check("又開一個 Hummi：不動到記錄", out.strip().endswith("True") and os.path.exists(os.path.join(data, "running.flag")))
+cfg = {"chat": {"channel": "me", "token": "oauth:secret123456"}, "translate": {"deepl_key": "abc-123", "email": "a@b.c", "lang": "zh-TW"},
+       "cloud": {"enabled": True, "id": "xyz", "admin": "pw"}, "hotkey_map": {"duck": "Ctrl+Alt+Shift+M"}}
+p = diag.export(cfg, "0.0.0")
+z = zipfile.ZipFile(p)
+c = json.loads(z.read("config.json"))
+check("診斷檔放桌面", os.path.dirname(p) == os.path.join(tmp, "Desktop"))
+check("金鑰、權杖、ID 都拿掉", all(v == "<已移除>" for v in [c["chat"]["token"], c["translate"]["deepl_key"],
+                                                         c["translate"]["email"], c["cloud"]["id"], c["cloud"]["admin"]]))
+check("其他設定留著", c["hotkey_map"]["duck"] == "Ctrl+Alt+Shift+M" and c["chat"]["channel"] == "me")
+zl = z.read("app.log").decode()
+check("記錄裡的權杖拿掉", "abcdefgh12345678" not in zl and "zzzzzzzzzzzz" not in zl)
+check("記錄裡的使用者資料夾換掉", tmp not in zl)
+z.close()
+diag.clean_exit()
+check("正常結束會清記號", not os.path.exists(os.path.join(data, "running.flag")))
+
+# ── 試聽片段解碼 (Windows 內建解碼器)：做一個 WAV 試 (CI 上不一定有 AAC 解碼器) ──
+try:
+    import io, wave
+    import numpy as np
+    import mf_decode
+    sr = 44100
+    tone = (np.sin(2 * np.pi * 440 * np.arange(sr * 2) / sr) * 12000).astype("<i2")
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes(np.repeat(tone, 2).tobytes())
+    a = mf_decode.decode(b.getvalue(), 16000)
+    spec = np.abs(np.fft.rfft(a[:16000]))
+    peak = np.argmax(spec) * 16000 / 16000
+    check("解碼：長度、取樣率、音高", abs(len(a) / 16000 - 2) < 0.1 and abs(peak - 440) < 3, f"{len(a)/16000:.2f}s {peak:.0f}Hz")
+except Exception as e:
+    check("解碼", False, repr(e))
+
+OUT.write(f"\n{'全部通過' if not fails else '失敗: ' + ', '.join(fails)}\n")
+sys.exit(1 if fails else 0)

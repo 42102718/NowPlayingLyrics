@@ -166,45 +166,70 @@ def draw_text(draw, xy, text, font, **kw):
         x += f.getlength(t)
 
 
+def _default_path(lang):
+    for f in FONT_FILES[lang]:
+        p = os.path.join(FONT_DIR, f)
+        if os.path.exists(p):
+            return p
+    return None
+
+
 def _default_font(lang, size):
     key = (lang, size)
     if key not in _font_cache:
-        for f in FONT_FILES[lang]:
-            p = os.path.join(FONT_DIR, f)
-            if os.path.exists(p):
-                _font_cache[key] = ImageFont.truetype(p, size)
-                break
-        else:
-            _font_cache[key] = ImageFont.load_default(size)
+        p = _default_path(lang)
+        _font_cache[key] = ImageFont.truetype(p, size) if p else ImageFont.load_default(size)
+    return _font_cache[key]
+
+
+SYMBOL_FILE = "seguisym.ttf"  # Segoe UI Symbol：♪ ★ ♥ 這類符號 (正黑體粗體沒有 ♪，會畫成方框)
+
+
+def _symbol_font(size):
+    key = ("sym", size)
+    if key not in _font_cache:
+        p = os.path.join(FONT_DIR, SYMBOL_FILE)
+        _font_cache[key] = ImageFont.truetype(p, size) if os.path.exists(p) else None
     return _font_cache[key]
 
 
 def pick_font(text, size):
+    """這行字用哪個字體：自選字體 → 預設字體 (依語言) → 符號字體，逐字挑「有這個字」的那個，
+    有字缺的時候分段畫 (不會變方框)。"""
     lang = "ko" if any("\uac00" <= c <= "\ud7af" for c in text) else \
            "ja" if any("\u3040" <= c <= "\u30ff" for c in text) else "zh"
+    chain = []  # [(字體, 字元表 或 None = 當作全部都有)]
     cf = CUSTOM_FONT
     if cf:
         try:
-            custom = _load_custom(cf, size)
+            chain.append((_load_custom(cf, size), _cmap(cf)))
         except Exception:
-            custom = None
-        if custom is not None:
-            have = _cmap(cf)
-            if have is None or all(ord(c) in have or c == " " for c in text):
-                return custom
-            # 逐字檢查：自選字體沒有的字用預設字體補 (不會變方框)
-            fb = _default_font(lang, size)
-            runs = []
-            for c in text:
-                f = custom if (ord(c) in have or c == " ") else fb
-                if runs and runs[-1][1] is f:
-                    runs[-1][0] += c
-                else:
-                    runs.append([c, f])
-            if all(f is fb for _, f in runs):
-                return fb
-            return MixedFont([(t, f) for t, f in runs])
-    return _default_font(lang, size)
+            pass
+    dp = _default_path(lang)
+    chain.append((_default_font(lang, size), _cmap({"path": dp, "index": 0}) if dp else None))
+    sym = _symbol_font(size)
+    if sym is not None:
+        chain.append((sym, _cmap({"path": os.path.join(FONT_DIR, SYMBOL_FILE), "index": 0})))
+
+    def font_for(c):
+        if c == " ":
+            return chain[0][0]
+        for f, have in chain:
+            if have is None or ord(c) in have:
+                return f
+        return chain[1][0] if cf and len(chain) > 1 else chain[0][0]  # 都沒有：用預設字體
+    runs = []
+    for c in text:
+        f = font_for(c)
+        if runs and runs[-1][1] is f:
+            runs[-1][0] += c
+        else:
+            runs.append([c, f])
+    if not runs:
+        return chain[0][0]
+    if len(runs) == 1:
+        return runs[0][1]
+    return MixedFont([(t, f) for t, f in runs])
 
 
 def scale_alpha(img, f):

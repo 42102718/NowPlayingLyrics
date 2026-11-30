@@ -59,6 +59,8 @@
 | `F` (舞台裡) | 全螢幕 |
 | `?` (主視窗裡) | 看所有快捷鍵 (空白鍵、Ctrl+← / →、↑ / ↓、H、S、D、R…) |
 
+`Ctrl+Alt+…` 這些全域快捷鍵可以在快捷鍵表 (`?`) 裡點一下換成自己的組合；被別的程式佔走時會自動改用 `Ctrl+Alt+Shift+` 同一個鍵。
+
 ## AI 歌詞的下載
 
 第一次用到 AI 時會自動下載到 `%LOCALAPPDATA%\NowPlayingLyrics`：
@@ -76,7 +78,7 @@
 - 共享歌詞只寫到你自己選的資料夾；上傳到 LRCLIB 只有你按了才會 (公開)。
 - 聊天室指令只連 Twitch 的聊天室；權杖只存在這台電腦，不會給 OBS 或其他網頁。
 - AI 聽歌、裝置電量、頻譜都只在你的電腦上處理，聲音和裝置資訊不會上傳。
-- 設定存在 `%APPDATA%\NowPlayingLyrics`。
+- 設定和程式記錄 (`app.log`) 存在 `%APPDATA%\NowPlayingLyrics`。「匯出診斷檔」只會在你的桌面做一個 zip (金鑰、權杖都拿掉)，不會自動上傳。
 
 ## 從原始碼建置
 
@@ -99,6 +101,16 @@ installer\build-installer.bat
 | `assets\` | 圖示 (`icon_source.webp` 是原圖，`tools\make_icon.py` 會產生其他尺寸) |
 | `tools\` | 開發用的小工具 |
 | `installer\` | 安裝程式 (Inno Setup) |
+
+測試：
+
+```bat
+python tools\tests\check_web.py        :: 網頁 JavaScript 語法
+python tools\tests\unit_test.py        :: 快捷鍵、錯誤記錄、解碼
+python tools\lyrics_tests\traps.py     :: 找歌詞的大型測試 (要連網，其他見 tools\lyrics_tests\README.md)
+```
+
+每次推上 GitHub 會自動跑不用網路的測試 (`.github\workflows\test.yml`)；找歌詞的大型測試在 Actions 頁面手動按「Run workflow」。打包後可以用 `Hummi.exe --selftest` 快速檢查重要元件。
 
 `web\folia_web\` 是打包好的 Folia 網頁版。要更新它，照 `web\folia_web\FOLIA_SOURCE.txt` 的方式用 Node.js 重新打包。
 

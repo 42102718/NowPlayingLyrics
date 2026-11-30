@@ -223,6 +223,7 @@ async def main():
     print(f"\n{n - len(bad)}/{n} OK ({time.time() - t0:.0f}s)")
     for b in bad:
         print("  BAD", b)
+    return bad
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(1 if asyncio.run(main()) else 0)

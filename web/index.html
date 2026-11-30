@@ -256,6 +256,20 @@ kbd{font:600 11px var(--font);padding:2px 6px;border-radius:5px;background:rgba(
 .keys kbd{white-space:nowrap}
 .keys div.taken{color:#ff9b6b}
 .keys div.taken kbd{text-decoration:line-through;opacity:.7}
+.keys .hk{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.keys div.hkrow{grid-column:1/-1}
+.keys button.kbd{all:unset;cursor:pointer;white-space:nowrap;padding:2px 8px;border-radius:7px;border:1px solid rgba(var(--ink),.16);background:rgba(var(--ink),.06);font:600 12px var(--font);color:var(--fg)}
+.keys button.kbd:hover{border-color:rgba(185,166,255,.7);background:rgba(185,166,255,.14)}
+.keys button.kbd:focus-visible{outline:2px solid #b9a6ff;outline-offset:2px}
+.keys button.kbd:disabled{cursor:default;opacity:.6}
+.keys button.kbd.rec{border-color:#b9a6ff;background:rgba(185,166,255,.22);animation:hkpulse 1s ease-in-out infinite}
+@keyframes hkpulse{50%{box-shadow:0 0 0 3px rgba(185,166,255,.25)}}
+.keys button.reset{all:unset;cursor:pointer;font:500 11px var(--font);color:var(--dim)}
+.keys button.reset:hover{color:var(--fg)}
+.keys .sub{display:block;font:500 11px var(--font);color:var(--dim);margin-top:2px}
+.keys .sub.bad{color:#ff9b6b}
+.keys .sub.good{color:#8fe3b0}
+.keys p.note{grid-column:1/-1;margin:2px 0 0;font:500 12px var(--font);color:var(--dim)}
 @media (max-width:520px){.keys{grid-template-columns:1fr}}
 .hint.warn{color:#ffb86b}
 /* ───── 獨立視窗標題列 ───── */
@@ -354,6 +368,27 @@ body.focus .line{font-size:clamp(30px,4.2vw,64px)}
 .notes li{margin-left:20px}
 .notes code{font:12px Consolas,monospace;background:rgba(var(--ink),.08);padding:1px 5px;border-radius:4px}
 #new-dialog .dialog{width:min(560px,calc(100vw - 32px))}
+/* ───── 新手導覽 ───── */
+#tour{position:fixed;inset:0;z-index:60;display:none}
+#tour.open{display:block}
+#tour .shade{position:fixed;inset:0;background:rgba(0,0,0,.55);transition:opacity .2s}
+#tour .hole{position:fixed;border-radius:14px;box-shadow:0 0 0 9999px rgba(0,0,0,.55),0 0 0 2px var(--accent),0 0 24px 4px rgba(185,166,255,.45);transition:all .25s ease;pointer-events:none}
+#tour.has-hole .shade{opacity:0}
+#tour .card{position:fixed;width:min(340px,calc(100vw - 32px));padding:18px 18px 14px;border-radius:16px;background:rgba(var(--panel),.97);border:1px solid var(--glass-b);
+  box-shadow:0 20px 60px rgba(0,0,0,.45);color:var(--hi);transition:top .25s ease,left .25s ease;animation:pop .2s ease-out}
+#tour .card h3{margin:0 0 8px;font:700 17px var(--font)}
+#tour .card p{margin:0;font:400 13.5px/1.65 var(--font);color:rgba(var(--ink),.82)}
+#tour .card p kbd{padding:0 5px;border-radius:5px;border:1px solid rgba(var(--ink),.18);background:rgba(var(--ink),.06);font:600 11.5px var(--font)}
+#tour .foot{display:flex;align-items:center;gap:8px;margin-top:16px}
+#tour .dots{display:flex;gap:5px;margin-right:auto}
+#tour .dots i{width:6px;height:6px;border-radius:50%;background:rgba(var(--ink),.2);transition:all .2s}
+#tour .dots i.on{width:16px;border-radius:3px;background:var(--accent)}
+#tour button{height:32px;padding:0 14px;border-radius:9px;border:0;font:600 13px var(--font);cursor:pointer}
+#tour .skip{background:none;color:var(--dim)}
+#tour .skip:hover{color:var(--hi)}
+#tour .back{background:rgba(var(--ink),.08);color:var(--hi)}
+#tour .next{background:var(--accent2);color:#fff}
+#tour button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .new-hero{padding:26px 24px 6px;text-align:center}
 .new-hero img{width:72px;height:72px;border-radius:20px;box-shadow:0 10px 30px rgba(160,90,255,.45)}
 .new-hero .v{display:inline-block;margin-top:12px;padding:3px 10px;border-radius:999px;background:rgba(255,214,102,.15);color:#ffd666;font:700 12px var(--font)}
@@ -408,6 +443,17 @@ body.mini #tip,body[data-layout="immersive"] #tip,body.focus #tip{display:none}
 #align-st{margin-left:auto;padding-left:10px;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 #lyr-menu kbd{margin-left:auto;padding:1px 6px;border-radius:5px;border:1px solid rgba(var(--ink),.14);background:rgba(var(--ink),.05);font:600 11px var(--font);color:rgba(var(--ink),.6);white-space:nowrap}
 #lyr-menu .lm-sep{height:1px;margin:5px 8px;background:rgba(var(--ink),.08)}
+#lyr-menu .chev{margin-left:auto;color:rgba(var(--ink),.5);font-size:16px;transition:transform .15s}
+#lyr-menu #btn-versions.on .chev{transform:rotate(90deg)}
+#lm-versions{margin:0 4px 4px 30px;padding-left:8px;border-left:2px solid rgba(var(--ink),.1);max-width:320px}
+#lm-versions .v{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:none;color:var(--hi);cursor:pointer;text-align:left;font:500 13px var(--font)}
+#lm-versions .v:hover:not(:disabled){background:rgba(var(--ink),.08)}
+#lm-versions .v:disabled{cursor:default}
+#lm-versions .v .vt{flex:1;min-width:0}
+#lm-versions .v .vt b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lm-versions .v .vt small{display:block;color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lm-versions .v .tag{font:600 10px var(--font);padding:1px 6px;border-radius:5px;background:rgba(143,227,176,.16);color:#8fe3b0;white-space:nowrap}
+#lm-versions .msg{padding:7px 8px;font:500 12px var(--font);color:var(--dim)}
 #lyr-menu > button.warn,#lyr-menu > button.warn .fi{color:#ffb35c}
 #lyr-menu > button.warn:hover{background:rgba(255,160,60,.12)}
 .offset-row{display:flex;align-items:center;gap:8px;font:500 13.5px var(--font)}
@@ -1321,6 +1367,8 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 <div id="menu"></div>
 <div id="lyr-menu">
   <button id="btn-refetch"><span class="fi">&#xE72C;</span>重新找歌詞<kbd>R</kbd></button>
+  <button id="btn-versions" title="同一首歌在各網站上的其他版本 (完整版、TV 版、別的語言…)，點一個就換"><span class="fi">&#xE8F1;</span>其他版本<span class="chev">›</span></button>
+  <div id="lm-versions" hidden></div>
   <button id="btn-lyrsearch"><span class="fi">&#xE721;</span>手動搜尋歌詞<kbd>Ctrl F</kbd></button>
   <button id="btn-lyrpaste"><span class="fi">&#xE77F;</span>貼上 / 匯入 LRC</button>
   <button id="btn-find"><span class="fi">&#xE8B6;</span>用一句歌詞找歌<kbd>Ctrl K</kbd></button>
@@ -1651,6 +1699,14 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
     </div>
     <div id="ver"></div>
   </section>
+  <section class="grp"><h3>說明與疑難排解</h3>
+    <div class="card">
+      <div class="row">第一次用的導覽 <button class="chip" id="tour-again">重看一次</button></div>
+      <p class="hint warn" id="diag-crash" hidden>上次 Hummi 好像當掉了。如果願意幫忙找原因，可以匯出診斷檔傳給開發者。</p>
+      <div class="row" title="把程式記錄和設定打包成一個 zip 放到桌面 (金鑰、權杖都會拿掉)，不會自動上傳">遇到問題時 <button class="chip" id="diag-btn">匯出診斷檔</button></div>
+      <p class="hint" id="diag-msg">會在桌面做一個 zip：裡面有程式記錄 (含最近播放的歌名)、設定 (金鑰、權杖都拿掉)。不會自動上傳，要不要傳給開發者由你決定。</p>
+    </div>
+  </section>
   </div>
   </div>
   </div>
@@ -1742,6 +1798,9 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
   </div>
 </div>
 <div id="conn">⚠ 與本機伺服器斷線，重新連線中…</div>
+<div id="tour" role="dialog" aria-modal="true" aria-labelledby="tour-h"><div class="shade"></div><div class="hole" hidden></div>
+  <div class="card"><h3 id="tour-h"></h3><p id="tour-p"></p>
+    <div class="foot"><span class="dots" id="tour-dots"></span><button class="skip" id="tour-skip">略過</button><button class="back" id="tour-back">上一步</button><button class="next" id="tour-next">下一步</button></div></div></div>
 <div class="modal" id="lyr-dialog" role="dialog" aria-label="找歌詞">
   <div class="dialog">
     <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="lyr-close" aria-label="關閉">×</button></header>
@@ -1791,6 +1850,7 @@ function connect(){
     if (m.type === 'state') onState(m);
     else if (m.type === 'aligned'){ if (m.track_id === track?.track_id) Align.msg(m); }
     else if (m.type === 'autoalign'){ aaListening = m.state === 'listening' ? m.track_id : (aaListening === m.track_id ? null : aaListening); aaShow(); }
+    else if (m.type === 'hotkey_result') onHotkeyResult(m);
     else if (m.type === 'lyrics') onLyrics(m);  // 其他訊息 (例如舞台設定 stage_opt) 不能當成歌詞，不然會把歌詞蓋成空白
   };
 }
@@ -1842,8 +1902,14 @@ function onState(m){
       document.querySelectorAll('#zooms [data-z]').forEach(b => b.classList.toggle('on', +b.dataset.z === near)); }
     renderChat(m);
     hkFailed = m.hotkeys_failed || [];
+    $('#diag-crash').hidden = !m.last_unclean;
+    if (m.config && m.config.tour_done === false && !tourSeen && document.body.classList.contains('app') && !settingsOnly && !whatsNewShown){
+      tourSeen = true; setTimeout(() => startTour(), 1200);  // 等畫面排好
+    }
+    if (m.hotkeys_table !== undefined && JSON.stringify(m.hotkeys_table) !== JSON.stringify(hkTable)){
+      hkTable = m.hotkeys_table; if ($('#keys-dialog').classList.contains('open') && !hkRec) openKeys(); }
     $('#hotkeys-hint').classList.toggle('warn', !!(m.hotkeys_failed && m.hotkeys_failed.length));
-    if (m.hotkeys_failed && m.hotkeys_failed.length) $('#hotkeys-hint').firstChild.textContent = `這幾組被別的程式佔走了：${m.hotkeys_failed.join('、')}。 `;
+    if (m.hotkeys_failed && m.hotkeys_failed.length) $('#hotkeys-hint').firstChild.textContent = `這幾組被別的程式佔走了：${m.hotkeys_failed.join('、')}，打開快捷鍵表點一下就能換。 `;
     if ($('#folia-on')){
       if (performance.now() - foliaEdit > 1500) $('#folia-on').checked = !!cfg.folia?.enabled;
       const fs = m.folia || {};
@@ -2657,14 +2723,56 @@ $('#btn-lyrmenu').onclick = e => {
   const r = $('#btn-lyrmenu').getBoundingClientRect();
   lyrMenu.style.left = Math.max(8, r.left) + 'px';
   lyrMenu.style.top = '';
+  $('#lm-versions').hidden = true; $('#btn-versions').classList.remove('on');
   lyrMenu.classList.toggle('open');
   const h = lyrMenu.offsetHeight;
   lyrMenu.style.top = Math.max(8, r.top - h - 8) + 'px';
   $('#btn-lyrmenu').classList.toggle('on', lyrMenu.classList.contains('open'));
 };
-lyrMenu.onclick = e => { if (!e.target.closest('.offset')) { lyrMenu.classList.remove('open'); $('#btn-lyrmenu').classList.remove('on'); } e.stopPropagation(); };
+lyrMenu.onclick = e => { if (!e.target.closest('.offset, #btn-versions, #lm-versions .msg, #lm-versions .v:disabled')) { lyrMenu.classList.remove('open'); $('#btn-lyrmenu').classList.remove('on'); } e.stopPropagation(); };
 addEventListener('click', () => { lyrMenu.classList.remove('open'); $('#btn-lyrmenu').classList.remove('on'); });
 $('#btn-lyrpaste').onclick = () => openLyrDialog('paste');
+// 其他版本：在選單裡展開，點一個就換 (跟手動搜尋選的一樣，會記住這首的選擇)
+let versSeq = 0;
+function placeLyrMenu(){ const r = $('#btn-lyrmenu').getBoundingClientRect(); lyrMenu.style.top = Math.max(8, r.top - lyrMenu.offsetHeight - 8) + 'px'; }
+$('#btn-versions').onclick = async () => {
+  const box = $('#lm-versions'), btn = $('#btn-versions');
+  if (!box.hidden){ box.hidden = true; btn.classList.remove('on'); placeLyrMenu(); return; }
+  box.hidden = false; btn.classList.add('on');
+  box.innerHTML = '<div class="msg">找其他版本中…</div>'; placeLyrMenu();
+  const seq = ++versSeq;
+  let d;
+  try { d = await (await fetch('/lyrics/versions')).json(); } catch { d = {versions: [], error: '搜尋失敗，請檢查網路'}; }
+  if (seq !== versSeq || box.hidden) return;
+  box.innerHTML = '';
+  const vs = d.versions || [];
+  if (!vs.length || (vs.length === 1 && vs[0].current)){
+    box.innerHTML = '<div class="msg"></div>';
+    box.firstChild.textContent = d.error || '沒有找到其他版本。可以用「手動搜尋歌詞」換歌名或歌手找找看。';
+  }
+  for (const v of vs){
+    const b = document.createElement('button'); b.className = 'v';
+    b.innerHTML = '<span class="vt"><b></b><small></small></span>';
+    b.querySelector('b').textContent = `${v.source} · ${fmtDur(v.duration)}`;
+    const diff = d.duration && v.duration ? Math.round(v.duration - d.duration) : null;
+    const len = diff == null ? '' : Math.abs(diff) <= 2 ? '長度一樣' : `${diff > 0 ? '長' : '短'} ${Math.abs(diff)} 秒`;
+    b.querySelector('small').textContent = [v.title, `${v.lines} 句`, len].filter(Boolean).join(' · ');
+    b.title = [v.title, v.artist].filter(Boolean).join(' / ');
+    if (v.current){ const tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = '目前'; b.appendChild(tg); b.disabled = true; }
+    else b.onclick = async () => {
+      box.querySelectorAll('.v').forEach(x => x.disabled = true);
+      try {
+        const r = await (await fetch('/lyrics/use', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(v.cand)})).json();
+        if (!r.ok) throw new Error(r.error);
+      } catch (err) {
+        box.querySelectorAll('.v').forEach(x => x.disabled = !!x.querySelector('.tag'));
+        const m = document.createElement('div'); m.className = 'msg'; m.textContent = err.message || '換不了這個版本，網路可能斷了'; box.prepend(m);
+      }
+    };
+    box.appendChild(b);
+  }
+  placeLyrMenu();
+};
 $('#btn-find').onclick = () => openFind();
 // 播放鍵：播放中顯示暫停
 setInterval(() => { const g = playing ? '\uF8AE' : '\uF5B0'; if ($('#btn-play').textContent !== g) $('#btn-play').textContent = g; }, 300);
@@ -3373,7 +3481,73 @@ const KEYS_BOARD = [['F', '全螢幕'], ['Ctrl + F 或 /', '搜尋 / 換歌詞']
   ['V', '多行 / 單句 (直播看板)'], ['B', '淺色 / 深色背景 (直播看板)'], ['+ / −', '字放大 / 縮小 (直播看板)'], ['T', '視窗置頂 (直播看板)'], ['P', '打開直播看板 (在舞台上按)']];
 $('#tips-on').checked = tipsOn();
 $('#tips-on').onchange = e => { try { localStorage.setItem('hummi.tips', e.target.checked ? '1' : '0'); } catch {} nextTip(); };
-let hkFailed = [];
+let hkFailed = [], hkTable = null, hkRec = null, hkNote = {};
+// 錄快捷鍵：e.code → hotkeys.py 認得的鍵名
+function hkKeyName(e){
+  const c = e.code || '';
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+  if (/^Digit\d$/.test(c)) return c.slice(5);
+  if (/^Numpad\d$/.test(c)) return 'Num' + c.slice(6);
+  if (/^F\d{1,2}$/.test(c)) return c;
+  return {ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Space: 'Space', Comma: ',', Period: '.', Slash: '/',
+    Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`',
+    PageUp: 'PageUp', PageDown: 'PageDown', Home: 'Home', End: 'End', Insert: 'Insert', Delete: 'Delete'}[c] || null;
+}
+function hkStop(){ if (!hkRec) return; removeEventListener('keydown', hkCapture, true); hkRec = null; openKeys(); }
+function hkCapture(e){
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === 'Escape'){ hkStop(); return; }
+  if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].includes(e.key)) return;  // 等主鍵
+  const k = hkKeyName(e);
+  const btn = document.querySelector('.keys button.kbd.rec');
+  if (!k){ if (btn) btn.textContent = '這個鍵不能用，換一個'; return; }
+  if (!e.ctrlKey && !e.altKey && !e.metaKey){ if (btn) btn.textContent = '要加上 Ctrl 或 Alt'; return; }
+  const combo = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win', k].filter(Boolean).join('+');
+  const act = hkRec; removeEventListener('keydown', hkCapture, true); hkRec = null;
+  if (btn){ btn.classList.remove('rec'); btn.textContent = '檢查中…'; }
+  send({type: 'hotkey_set', act, combo});
+}
+function hkStart(act){
+  if (hkRec) removeEventListener('keydown', hkCapture, true);
+  hkRec = act; delete hkNote[act]; openKeys();
+  addEventListener('keydown', hkCapture, true);
+}
+function onHotkeyResult(m){
+  hkNote[m.act] = {ok: m.ok, msg: m.msg};
+  if (m.hotkeys_table !== undefined) hkTable = m.hotkeys_table;
+  hkFailed = m.hotkeys_failed || hkFailed;
+  if ($('#keys-dialog').classList.contains('open')) openKeys();
+}
+function addHotkeyRows(box){
+  if (!hkTable) return false;
+  const off = cfg && cfg.hotkeys === false;
+  const h = document.createElement('h4');
+  h.textContent = off ? '全域 (已關閉，到 設定 → 一般 打開)' : '全域：在遊戲、其他程式裡也能用'; box.appendChild(h);
+  if (!off){ const p = document.createElement('p'); p.className = 'note'; p.textContent = '點右邊的按鍵就能換一組 (要包含 Ctrl 或 Alt)。'; box.appendChild(p); }
+  hkTable.forEach(r => {
+    const d = document.createElement('div'); d.className = 'hkrow';
+    const left = document.createElement('span'); left.textContent = r.desc;
+    const sub = document.createElement('span'); sub.className = 'sub';
+    const note = hkNote[r.act];
+    if (note){ sub.textContent = (note.ok ? '✓ ' : '⚠ ') + note.msg; sub.classList.add(note.ok ? 'good' : 'bad'); }
+    else if (!off && !r.ok){ sub.textContent = '⚠ 被別的程式佔用，點按鍵換一組'; sub.classList.add('bad'); d.classList.add('taken'); }
+    else if (r.auto){ sub.textContent = `${r.default} 被別的程式佔走了，自動改用這組`; }
+    if (sub.textContent) left.appendChild(sub);
+    const right = document.createElement('span'); right.className = 'hk';
+    if (r.custom && hkRec !== r.act){
+      const rs = document.createElement('button'); rs.className = 'reset'; rs.textContent = '還原';
+      rs.title = '還原成 ' + r.default; rs.onclick = () => send({type: 'hotkey_set', act: r.act, combo: null}); right.appendChild(rs);
+    }
+    const b = document.createElement('button'); b.className = 'kbd';
+    if (hkRec === r.act){ b.classList.add('rec'); b.textContent = '按下新的組合鍵… (Esc 取消)'; }
+    else { b.textContent = r.combo; b.title = '點一下，再按新的組合鍵'; }
+    b.disabled = off;
+    b.onclick = () => hkRec === r.act ? hkStop() : hkStart(r.act);
+    right.appendChild(b);
+    d.append(left, right); box.appendChild(d);
+  });
+  return true;
+}
 function openKeys(){
   const box = $('#keys-list'); box.innerHTML = '';
   const taken = k => hkFailed.some(f => f === k || (k.startsWith('Ctrl + Alt + ') && k.slice(13).split(' / ').some(x => 'Ctrl + Alt + ' + x === f)));
@@ -3386,14 +3560,89 @@ function openKeys(){
       box.appendChild(d); });
   };
   KEYS_APP.forEach(([t, rows]) => add(t, rows));
-  add(cfg && cfg.hotkeys === false ? '全域 (已關閉，到 設定 → 一般 打開)' : '全域：在遊戲、其他程式裡也能用', KEYS_GLOBAL);
+  if (!addHotkeyRows(box)) add(cfg && cfg.hotkeys === false ? '全域 (已關閉，到 設定 → 一般 打開)' : '全域：在遊戲、其他程式裡也能用', KEYS_GLOBAL);
   add('浮動歌詞 (全域)', KEYS_OVERLAY);
   add('直播看板、舞台', KEYS_BOARD);
   $('#keys-dialog').classList.add('open');
 }
-$('#keys-close').onclick = () => $('#keys-dialog').classList.remove('open');
-$('#keys-dialog').onclick = e => { if (e.target.id === 'keys-dialog') $('#keys-dialog').classList.remove('open'); };
+function closeKeys(){ if (hkRec){ removeEventListener('keydown', hkCapture, true); hkRec = null; } hkNote = {}; $('#keys-dialog').classList.remove('open'); }
+$('#keys-close').onclick = closeKeys;
+$('#keys-dialog').onclick = e => { if (e.target.id === 'keys-dialog') closeKeys(); };
 $('#keys-open').onclick = e => { e.stopPropagation(); openKeys(); };
+// 新手導覽：第一次安裝時跳一次，設定 → 一般 可以重看
+let tourSeen = false, tourI = 0;
+const TOUR = [
+  {t: null, h: '歡迎使用 Hummi 哼哼 🎵', p: '用 Spotify、YouTube Music、Apple Music 或瀏覽器播歌，Hummi 會自動找到同步歌詞。不用登入，也不用設定。'},
+  {t: '#btn-lyrmenu', h: '歌詞不對、不準？', p: '點「歌詞」可以換其他版本、手動搜尋。歌詞太快或太慢：聽到一句開始唱時按 <kbd>A</kbd>，或用 <kbd>←</kbd> <kbd>→</kbd> 微調這首。'},
+  {t: '#tb-mini', h: '縮成膠囊', p: '按這裡 (或 <kbd>C</kbd>) 收起主視窗，只留螢幕頂端的小膠囊。滑鼠移上去就能看歌名、切歌、調音量。'},
+  {t: null, h: '玩遊戲也看得到', p: '浮動歌詞會浮在遊戲畫面上，主視窗看得到時自動藏起來。遊戲中按 <kbd>Ctrl + Alt + P</kbd> 暫停、<kbd>Ctrl + Alt + ,</kbd> <kbd>.</kbd> 切歌。'},
+  {t: '#btn-stage', h: '唱歌、直播', p: '「舞台」是全螢幕歌詞，可以放進 OBS 給觀眾看。開台時在系統匣選「今天開什麼台」，直播看板和其他畫面會自動排好。'},
+  {t: '#btn-settings', h: '還有很多可以調', p: '外觀主題、字體、翻譯、浮動歌詞的位置都在設定裡。忘了快捷鍵就按 <kbd>?</kbd>。'},
+];
+function tourKeys(e){
+  if (!$('#tour').classList.contains('open')) return;
+  e.stopPropagation();
+  if (e.key === 'Escape'){ e.preventDefault(); endTour(); }
+  else if (e.key === 'ArrowRight' || e.key === 'Enter'){ e.preventDefault(); tourGo(tourI + 1); }
+  else if (e.key === 'ArrowLeft'){ e.preventDefault(); tourGo(tourI - 1); }
+}
+function startTour(){
+  document.querySelectorAll('.modal.open').forEach(m => m.classList.remove('open'));
+  panel.classList.remove('open');
+  $('#tour').classList.add('open');
+  addEventListener('keydown', tourKeys, true);
+  addEventListener('resize', tourPlace);
+  tourGo(0);
+}
+function endTour(){
+  $('#tour').classList.remove('open');
+  removeEventListener('keydown', tourKeys, true);
+  removeEventListener('resize', tourPlace);
+  send({type: 'tour_done'});
+}
+function tourGo(i){
+  if (i >= TOUR.length){ endTour(); return; }
+  tourI = Math.max(0, i);
+  const s = TOUR[tourI];
+  $('#tour-h').textContent = s.h;
+  $('#tour-p').innerHTML = s.p;
+  $('#tour-dots').innerHTML = TOUR.map((_, k) => `<i class="${k === tourI ? 'on' : ''}"></i>`).join('');
+  $('#tour-back').hidden = tourI === 0;
+  $('#tour-next').textContent = tourI === TOUR.length - 1 ? '開始使用' : '下一步';
+  tourPlace();
+  $('#tour-next').focus();
+}
+function tourPlace(){
+  const s = TOUR[tourI], card = $('#tour .card'), hole = $('#tour .hole');
+  const el = s.t && document.querySelector(s.t);
+  const r = el && el.getBoundingClientRect();
+  const vis = r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  $('#tour').classList.toggle('has-hole', !!vis);
+  hole.hidden = !vis;
+  const cw = card.offsetWidth, ch = card.offsetHeight, pad = 8, gap = 14;
+  if (!vis){ card.style.left = (innerWidth - cw) / 2 + 'px'; card.style.top = Math.max(16, (innerHeight - ch) / 2) + 'px'; return; }
+  Object.assign(hole.style, {left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px'});
+  let top = r.bottom + pad + gap;  // 放下面，放不下就放上面
+  if (top + ch > innerHeight - 12) top = r.top - pad - gap - ch;
+  top = Math.min(Math.max(12, top), innerHeight - ch - 12);
+  const left = Math.min(Math.max(12, r.left + r.width / 2 - cw / 2), innerWidth - cw - 12);
+  card.style.left = left + 'px'; card.style.top = top + 'px';
+}
+$('#tour-next').onclick = () => tourGo(tourI + 1);
+$('#tour-back').onclick = () => tourGo(tourI - 1);
+$('#tour-skip').onclick = endTour;
+$('#tour-again').onclick = () => startTour();
+$('#diag-btn').onclick = async () => {
+  const b = $('#diag-btn'), msg = $('#diag-msg');
+  b.disabled = true; b.textContent = '打包中…';
+  try {
+    const r = await (await fetch('/diag/export', {method: 'POST'})).json();
+    if (!r.ok) throw new Error(r.error);
+    msg.textContent = `已經放到桌面：${r.name}。要回報問題時把這個檔案傳給開發者就好。`;
+    $('#diag-crash').hidden = true;
+  } catch (e) { msg.textContent = e.message || '做不出診斷檔'; }
+  b.disabled = false; b.textContent = '匯出診斷檔';
+};
 $('#hotkeys-on').onchange = e => { hotkeysEdit = performance.now(); send({type: 'hotkeys', value: e.target.checked}); };
 $('#music-only').onchange = e => { musicOnlyEdit = performance.now(); send({type: 'music_only', value: e.target.checked});
   $('#browser-music-row').classList.toggle('disabled', !e.target.checked); };

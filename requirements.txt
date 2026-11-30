@@ -3,12 +3,16 @@ winrt-runtime
 winrt-Windows.Media.Control
 winrt-Windows.Storage.Streams
 winrt-Windows.Foundation
+winrt-Windows.Media.Transcoding
+winrt-Windows.Media.MediaProperties
+winrt-Windows.Storage
 pillow
 opencc-python-reimplemented
 pystray
 pyinstaller
 fonttools
 faster-whisper
+av  # 只有開發測試用 (打包時排除，程式改用 Windows 內建解碼器)
 soundcard
 numpy
 comtypes

@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -122,6 +123,16 @@ def _dev_model_path():
         if (snap / "model.bin").exists():
             return snap
     return None
+
+
+def _stub_av():
+    """faster_whisper 一 import 就會 import av (FFmpeg，65 MB)，但只有「給它檔名」才用得到；
+    Hummi 都直接給聲音陣列，所以安裝檔不帶 av，用一個空殼頂替。"""
+    try:
+        import av  # noqa: F401 (開發環境有裝就用真的)
+    except ImportError:
+        import types
+        sys.modules["av"] = types.ModuleType("av")
 
 
 def ensure_model(on_progress):
@@ -552,6 +563,7 @@ class AIEngine:
             self._set_status("downloading", f"第一次使用，下載{label}… {done / 1e6:,.0f} / {total / 1e6:,.0f} MB{extra}"
                              "（只要下載一次，中斷了下次會接著下載）", p)
         path = ensure_model(prog)
+        _stub_av()
         from faster_whisper import WhisperModel
         if ctranslate2.get_cuda_device_count() > 0:
             try:

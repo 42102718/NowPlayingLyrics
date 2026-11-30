@@ -21,8 +21,11 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 if sys.stdout:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-else:  # 沒有主控台 (pythonw / .exe)：輸出寫到 app.log 方便除錯
-    sys.stdout = sys.stderr = open(os.path.join(DATA_DIR, "app.log"), "w", encoding="utf-8", buffering=1)
+# 錯誤記錄：沒有主控台 (pythonw / .exe) 時輸出寫到 app.log (每行有時間、上一次的留成 app.prev.log)；
+# 沒接住的錯誤、底層當掉都會記下來 (見 diag.py)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import diag  # noqa: E402
+diag.setup(DATA_DIR, to_file=not sys.stdout or FROZEN)
 import hashlib
 import io
 import json
@@ -48,7 +51,7 @@ ASSETS = ROOT / "assets"  # 圖示
 DATA = Path(DATA_DIR)
 PORT = int(os.environ.get("PORT", 8765))
 POLL_INTERVAL = 0.2  # 秒
-VERSION = "1.8.7"
+VERSION = "1.8.8"
 APP_NAME = "Hummi 哼哼"
 UA = f"Hummi/{VERSION} (https://github.com/42102718/NowPlayingLyrics)"
 
@@ -74,6 +77,7 @@ DEFAULT_CONFIG = {
     "auto_pause": {"lock": True, "unplug": True, "resume": True},  # 鎖定 / 拔耳機時暫停，回來接著播
     "taskbar_progress": True,  # 工作列圖示上顯示播放進度
     "hotkeys": True,     # 全域快捷鍵 Ctrl+Alt+… (遊戲裡也能切歌、調音量)
+    "hotkey_map": {},    # 使用者自己錄的全域快捷鍵：動作 -> "Ctrl+Alt+Shift+M"
     "music_only": True,  # 只偵測音樂 App：不讀瀏覽器、抖音、影片播放器 (開台時不會露出其他分頁的標題)
     "browser_music": False,  # 只偵測音樂 App 時，也讀瀏覽器裡的音樂平台 (YouTube Music、Spotify 網頁版…；一般影片照樣不讀)
     "notch_opts": {
@@ -142,6 +146,7 @@ DEFAULT_CONFIG = {
         "layouts": {}},  # 每種台記住的畫面 (直播看板、浮動歌詞、膠囊開不開)
     # 開台時這些畫面躲開螢幕擷取 (OBS 的顯示器擷取錄不到，自己看得到)
     "capture_hide": {"overlay": True, "notch": True, "prompter": True},
+    "tour_done": True,  # 新手導覽看過了沒 (第一次安裝才是 False；舊使用者不跳)
     "close_hint": False,  # 第一次按 × 關主視窗時提醒過了沒  # 直播聊天室點歌指令 (Twitch)  # 和朋友共享歌詞的雲端資料夾、顯示的名字  # 桌布模式：舞台放在桌面圖示後面
 }
 
@@ -172,6 +177,8 @@ def load_config():
         cfg["music_only"] = bool(saved.get("music_only", True))
         cfg["browser_music"] = bool(saved.get("browser_music", False))
         cfg["hotkeys"] = bool(saved.get("hotkeys", True))
+        hm = saved.get("hotkey_map")
+        cfg["hotkey_map"] = {str(k): str(v) for k, v in hm.items() if isinstance(v, str)} if isinstance(hm, dict) else {}
         cfg["taskbar_progress"] = bool(saved.get("taskbar_progress", True))
         cfg["notch_monitor"] = str(saved.get("notch_monitor", "primary") or "primary")
         gm = saved.get("game") or {}
@@ -239,11 +246,13 @@ def load_config():
                           "hidden": [str(x) for x in dv.get("hidden", [])][:50]}
         # 舊版 (1.4 以前) 沒有 seen_version：算是「更新上來的」，要給他看新功能
         cfg["seen_version"] = str(saved.get("seen_version", "1.4"))
+        cfg["tour_done"] = bool(saved.get("tour_done", True))
         cfg["auto_update"] = bool(saved.get("auto_update", True))
         cfg["folia"]["enabled"] = bool((saved.get("folia") or {}).get("enabled", False))
         cfg["update_notified"] = str(saved.get("update_notified", ""))
     except Exception:
-        cfg["seen_version"] = VERSION  # 第一次安裝：不用跳「新功能」
+        cfg["seen_version"] = VERSION  # 第一次安裝：不用跳「新功能」，改成新手導覽
+        cfg["tour_done"] = False
     return cfg
 
 
@@ -1454,14 +1463,15 @@ class Lyrics:
                     return r
         return None
 
-    async def find(self, title, artist, album, duration, need_artist=False):
+    async def find(self, title, artist, album, duration, need_artist=False, early=None):
+        """early：找到同步歌詞、要開始各來源對照之前先叫一次 (先顯示，對照完有更好的再換)。"""
         tok = WANT_TITLE.set(title)  # 這次要找的完整歌名 (含「粵語版」這類版本字樣)：排序候選時用
         try:
-            return await self._find(title, artist, album, duration, need_artist)
+            return await self._find(title, artist, album, duration, need_artist, early)
         finally:
             WANT_TITLE.reset(tok)
 
-    async def _find(self, title, artist, album, duration, need_artist=False):
+    async def _find(self, title, artist, album, duration, need_artist=False, early=None):
         k = self.key(title, artist)
         if k in self.overrides:
             return {**self.overrides[k], "override": True}
@@ -1511,6 +1521,11 @@ class Lyrics:
             r = await self._more_complete(title, artist, duration, result)
             if r:
                 result = r
+        if early is not None and result and result.get("synced") and result.get("lines"):
+            try:  # 先讓使用者看到歌詞 (對照、版本檢查平均還要 1.5 秒左右)
+                await early(traditionalize({**result, "lines": clean_lines(result["lines"], title, artist)}))
+            except Exception as e:
+                print("[early]", repr(e), flush=True)
         if result and result.get("synced") and duration:  # 不知道歌多長就不比 (會拿到別的錄音版本來比)
             try:  # 各來源互相對照：漏句、時間偏掉的版本換成大多數來源一致的版本 (最多花 6 秒)
                 r = await asyncio.wait_for(self._cross_check(title, artist, duration, result), 6)
@@ -2597,7 +2612,18 @@ async def fetch_lyrics(track):
             await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
         return
     cq = asyncio.ensure_future(CLOUD.get(track["title"], track["artist"])) if CLOUD is not None else None
-    res, inst = await resolve_lyrics(track, kind)
+    shown = {}
+
+    async def early(res):
+        """各來源還在對照時先顯示找到的歌詞。這首還沒有歌詞才給 (重新找的時候不先換掉原本的)。"""
+        cur = state["lyrics"]
+        if not (state["track"] and state["track"]["track_id"] == track["track_id"]) or \
+                (cur and cur.get("track_id") == track["track_id"] and cur.get("lines")):
+            return
+        state["lyrics"] = ALIGN.apply({"track_id": track["track_id"], **res}, track)
+        shown["view"] = json.dumps(lyr_view(state["lyrics"]), ensure_ascii=False, sort_keys=True)
+        await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
+    res, inst = await resolve_lyrics(track, kind, early)
     fix = None
     if cq is not None:
         try:
@@ -2611,7 +2637,11 @@ async def fetch_lyrics(track):
     if state["track"] and state["track"]["track_id"] == track["track_id"]:
         state["lyrics"] = ALIGN.apply({"track_id": track["track_id"], **res}, track)
         cloud_align(fix, track, state["lyrics"])
-        await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
+        view = lyr_view(state["lyrics"])
+        if shown.get("view") != json.dumps(view, ensure_ascii=False, sort_keys=True):  # 跟先顯示的一樣就不用再送 (畫面不會閃)
+            if shown:
+                print(f"[early] 對照後換成更好的版本 ({res.get('source')})", flush=True)
+            await broadcast({"type": "lyrics", **view})
         await apply_intro(track["track_id"])  # 伴奏：片頭已經量好了就馬上套用
         if res.get("inst") and res.get("synced") and not res.get("ai"):
             asyncio.ensure_future(auto_align_task(track))
@@ -2741,8 +2771,9 @@ def inst_pairs(t):
     return [(a, b), (b, a)]
 
 
-async def resolve_lyrics(track, kind="music"):
-    """找這首歌的歌詞 (不廣播)：回傳 (結果, 是不是伴奏版的原曲歌名)。測試也直接呼叫這個。"""
+async def resolve_lyrics(track, kind="music", early=None):
+    """找這首歌的歌詞 (不廣播)：回傳 (結果, 是不是伴奏版的原曲歌名)。測試也直接呼叫這個。
+    early：一般的歌找到同步歌詞時先叫一次 (見 Lyrics.find)；伴奏、翻唱這些要再加工的不先給。"""
     inst = inst_title(track)
     ov = lyrics.overrides.get(lyrics.key(track["title"], track["artist"]))
     if inst and ov:  # 伴奏版手動選過的歌詞 (存的是播放器上的歌名)
@@ -2758,7 +2789,7 @@ async def resolve_lyrics(track, kind="music"):
     if res is None:
         # 一般影片：歌手 (頻道) 也要對得上才算，避免標題剛好跟某首歌同名
         res = await lyrics.find(inst or track["title"], track["artist"], track["album"], track["duration"],
-                                need_artist=(kind == "video"))
+                                need_artist=(kind == "video"), early=None if inst else early)
     cover = None if inst else cover_base(track["title"])
     if cover and not res.get("synced") and not res.get("override"):
         # 翻唱 / 女聲版 / 0.8x…：歌手常是翻唱的人，長度也可能不同 → 用原唱的版本，按比例調時間
@@ -2936,6 +2967,7 @@ async def poll_loop():
     global AI, LOOP
     await media.init()
     LOOP = asyncio.get_running_loop()
+    LOOP.set_exception_handler(diag.asyncio_handler)
     init_queue()
     volume_engine()
     start_chat()
@@ -2997,8 +3029,8 @@ async def poll_loop():
                              "pinned": media.pinned, "config": public_config(), "unlocked": runtime["unlocked"],
                              "chat": CHAT.status if CHAT else "off",
                              "autostart": get_autostart(), "can_autostart": FROZEN, "version": VERSION,
-                             "mica": MICA_OK,
-                             "hotkeys_failed": hotkeys_failed(), "monitors": monitor_list(),
+                             "mica": MICA_OK, "last_unclean": diag.state["last_unclean"],
+                             "hotkeys_failed": hotkeys_failed(), "hotkeys_table": hotkeys_table(), "monitors": monitor_list(),
                              "folia": runtime["folia"].status if runtime.get("folia") else None,
                              "ai": AI.status if AI is not None else None})
         except Exception as e:
@@ -3102,6 +3134,9 @@ async def ws_handler(request):
                         set_option("battery", bool(d.get("value")))
                         svc.refresh()
                         await broadcast(devices_msg())
+            elif d.get("type") == "tour_done":  # 新手導覽看完 / 略過
+                config["tour_done"] = bool(d.get("value", True))
+                save_config()
             elif d.get("type") == "update":  # 更新：檢查 / 安裝 / 看過新功能了
                 act = d.get("action")
                 if act == "check":
@@ -3229,6 +3264,10 @@ async def ws_handler(request):
                 config["hotkeys"] = bool(d.get("value"))
                 save_config()
                 start_hotkeys()
+            elif d.get("type") == "hotkey_set":  # 快捷鍵表裡錄新的一組 (combo 是 null = 還原預設)
+                res = await asyncio.to_thread(set_hotkey, str(d.get("act") or ""), d.get("combo"))
+                await ws.send_json({"type": "hotkey_result", "act": d.get("act"), **res,
+                                    "hotkeys_table": hotkeys_table(), "hotkeys_failed": hotkeys_failed()})
             elif d.get("type") == "volume":  # 主視窗 ↑ / ↓、音量滑桿、直播看板、舞台
                 lv = d.get("level")
                 await asyncio.to_thread(music_volume, float(d.get("delta") or 0),
@@ -4363,7 +4402,7 @@ def start_hotkeys():
     runtime["nudge"] = lambda d: LOOP and asyncio.run_coroutine_threadsafe(align_cmd("nudge", delta=d, by="hotkey"), LOOP)
     try:
         import hotkeys
-        runtime["hotkeys"] = hotkeys.Hotkeys({
+        runtime["hotkeys"] = hotkeys.Hotkeys(custom=config.get("hotkey_map"), actions={
             "toggle": lambda: media_cmd("toggle"),
             "next": lambda: media_cmd("next"),
             "prev": lambda: media_cmd("prev"),
@@ -4543,15 +4582,51 @@ def start_autopause():
 
 def hotkeys_failed():
     hk = runtime.get("hotkeys")
-    if hk is None or not hk.failed:
-        return []
+    return list(hk.failed) if hk is not None else []
+
+
+def hotkeys_table():
+    hk = runtime.get("hotkeys")
+    return hk.table() if hk is not None else None
+
+
+def set_hotkey(act, combo):
+    """改一個全域快捷鍵。回傳 {"ok": bool, "msg": 給人看的}。"""
     import hotkeys
-    return [hotkeys.label(k) for k in hk.failed]
+    if act not in hotkeys.ACTIONS:
+        return {"ok": False, "msg": "不認得這個動作"}
+    hm = config.setdefault("hotkey_map", {})
+    if combo is None:
+        hm.pop(act, None)
+        save_config()
+        start_hotkeys()
+        return {"ok": True, "msg": "已還原成預設"}
+    c = hotkeys.normalize(str(combo))
+    if c is None:
+        return {"ok": False, "msg": "要包含 Ctrl、Alt 或 Win 其中一個，才不會吃掉平常打字"}
+    if c in hotkeys.RESERVED:
+        return {"ok": False, "msg": f"{hotkeys.label(c)} 是浮動歌詞在用的"}
+    hk = runtime.get("hotkeys")
+    for a, now in (hk.bound.items() if hk else []):
+        if now == c and a != act:
+            desc = next(d for _, x, d in hotkeys.KEYS if x == a)
+            return {"ok": False, "msg": f"{hotkeys.label(c)} 已經是「{desc}」在用"}
+    mine = hk.bound.get(act) if hk else None
+    if c != mine and not hotkeys.try_register(c):
+        return {"ok": False, "msg": f"{hotkeys.label(c)} 被別的程式佔用了，換一組試試"}
+    if c == hotkeys.default(act):
+        hm.pop(act, None)
+    else:
+        hm[act] = c
+    save_config()
+    start_hotkeys()
+    return {"ok": True, "msg": f"改成 {hotkeys.label(c)}"}
 
 
 def quit_app(icon=None):
     global quitting
     quitting = True
+    diag.clean_exit()
     try:
         if wallpaper_window is not None:
             refresh_desktop()
@@ -4792,6 +4867,76 @@ def make_app():
             asyncio.create_task(fetch_lyrics(t))
         return web.json_response({"ok": True})
 
+    async def lyr_versions(request):
+        """歌詞選單的「其他版本」：同一首歌在各網站上內容不一樣的同步歌詞 (完整版、TV 版、別的語言…)，
+        內容一樣的只列一次，跟現在這份一樣的標「目前」。"""
+        t = state["track"]
+        if not t:
+            return web.json_response({"versions": []})
+        cur = state.get("lyrics") or {}
+        title, artist = (cur.get("inst_pair") or [None, None]) if cur.get("inst_pair") else (t["title"], t["artist"])
+        title, artist = clean_title(title), clean_artist(artist)
+        dur = t.get("duration") or 0
+        try:
+            cands = await lyrics.search(title, artist, limit=12, duration=dur or None)
+            if not cands and artist:
+                cands = await lyrics.search(title, "", limit=12, duration=dur or None)
+        except Exception as e:
+            print("[versions]", repr(e), flush=True)
+            return web.json_response({"versions": [], "error": "搜尋失敗，請檢查網路"})
+        ranked = [c for c in lyrics.rank(cands, title, artist, dur or None, strict=False)
+                  if c.get("synced") is not False and (not dur or not c.get("duration") or abs(c["duration"] - dur) <= 40)][:10]
+
+        def texts(lines):
+            return [_norm(l.get("text") or "") for l in lines if _norm(l.get("text") or "")]
+
+        def same(a, b):
+            if not a or not b:
+                return False
+            sa, sb = set(a), set(b)
+            return len(sa & sb) / max(1, len(sa | sb)) >= 0.85 and abs(len(a) - len(b)) <= max(2, len(a) // 10)
+
+        async def get(c):
+            try:
+                r = await asyncio.wait_for(lyrics.fetch(c), 6)
+            except Exception:
+                return None
+            if not (r and r.get("synced") and r.get("lines")):
+                return None
+            return traditionalize({**r, "lines": clean_lines(r["lines"], title, artist)})
+        got = await asyncio.gather(*(get(c) for c in ranked))
+        now = texts(cur.get("lines") or [])
+        out, seen = [], []
+        for c, r in zip(ranked, got):
+            if not r:
+                continue
+            tx = texts(r["lines"])
+            if len(tx) < 3 or any(same(tx, x) for x in seen):
+                continue
+            seen.append(tx)
+            last = max((l.get("t") or 0) for l in r["lines"])
+            out.append({"cand": c, "source": SOURCES.get(c.get("source"), c.get("source")), "title": c.get("title"),
+                        "artist": c.get("artist"), "duration": c.get("duration"), "lines": len(tx),
+                        "end": round(last), "current": same(tx, now)})
+        out.sort(key=lambda v: (not v["current"], abs((v["duration"] or dur) - dur) if dur else 0))
+        return web.json_response({"versions": out[:6], "duration": dur})
+
+    async def diag_export(request):
+        """設定 → 一般 → 匯出診斷檔：做一個 zip 放到桌面，並在檔案總管裡選起來。"""
+        try:
+            path = await asyncio.to_thread(diag.export, config, VERSION, {
+                "hotkeys": hotkeys_table(), "hotkeys_failed": hotkeys_failed(), "monitors": monitor_list(),
+                "track_source": (state.get("track") or {}).get("source"),
+                "ai": AI.status if AI is not None else None})
+        except Exception as e:
+            print("[diag]", repr(e), flush=True)
+            return web.json_response({"ok": False, "error": f"做不出診斷檔：{e}"}, status=500)
+        if "--headless" not in sys.argv:
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", path])
+        diag.state["last_unclean"] = False  # 匯出了就不用再提醒
+        return web.json_response({"ok": True, "path": path, "name": os.path.basename(path)})
+
     async def lyr_find(request):
         return web.json_response(await find_by_lyric(request.query.get("q", "").strip()[:120]))
 
@@ -4821,6 +4966,8 @@ def make_app():
     app.router.add_post("/lyrics/publish", lyr_publish)
     app.router.add_get("/share/status", share_status)
     app.router.add_get("/lyrics/find", lyr_find)
+    app.router.add_get("/lyrics/versions", lyr_versions)
+    app.router.add_post("/diag/export", diag_export)
     app.router.add_post("/lyrics/open", lyr_open)
     app.router.add_get("/lyrics/search", lyr_search)
     app.router.add_post("/lyrics/use", lyr_use)
@@ -4887,6 +5034,39 @@ def consume_startup_show_state():
         u.DestroyWindow(h)
 
 
+def _selftest_decode():
+    """Windows 內建解碼器：WAV 一定能解；有網路的話再解一段 Apple 試聽 (m4a)。"""
+    import wave
+    import numpy as np
+    import mf_decode
+    sr = 44100
+    tone = (np.sin(2 * np.pi * 440 * np.arange(sr) / sr) * 12000).astype("<i2")
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes(tone.tobytes())
+    a = mf_decode.decode(b.getvalue(), 16000)
+    good = abs(len(a) - 16000) < 400
+    try:
+        import urllib.request
+        d = json.load(urllib.request.urlopen("https://itunes.apple.com/search?term=YOASOBI&media=music&limit=1", timeout=10))
+        m4a = urllib.request.urlopen(d["results"][0]["previewUrl"], timeout=15).read()
+        n = len(mf_decode.decode(m4a, 16000)) / 16000
+        print(f"[selftest] m4a preview decoded: {n:.1f}s", flush=True)
+        good &= n > 20
+    except OSError as e:
+        print("[selftest] m4a skipped (no network)", repr(e), flush=True)
+    return good
+
+
+def _selftest_whisper():
+    import ai_lyrics
+    ai_lyrics._stub_av()
+    from faster_whisper import WhisperModel  # noqa: F401
+    import ctranslate2
+    return bool(ctranslate2.__version__)
+
+
 def already_running():
     """已經開著的話，叫它把視窗拿出來就好。"""
     import urllib.request
@@ -4921,6 +5101,21 @@ def main():
         ctypes.windll.user32.DisableProcessWindowsGhosting()
     except Exception:
         pass
+    if "--selftest" in sys.argv:  # 打包後的快速檢查 (不開視窗、不下載模型)：重要元件都載得進來，結果寫在 app.log
+        ok = True
+        for name, fn in [("decode", _selftest_decode), ("whisper-import", _selftest_whisper),
+                         ("hotkeys", lambda: __import__("hotkeys").parse("Ctrl+Alt+M") is not None),
+                         ("winrt-media", lambda: bool(SessionManager))]:
+            try:
+                r = fn()
+                print(f"[selftest] {name}: {'OK' if r else 'FAIL'}", flush=True)
+                ok &= bool(r)
+            except Exception as e:
+                print(f"[selftest] {name}: FAIL {e!r}", flush=True)
+                ok = False
+        print("[selftest] ALL OK" if ok else "[selftest] SOME FAILED", flush=True)
+        diag.clean_exit()
+        return
     if "--ai-selftest" in sys.argv:  # 檢查 AI 元件：下載 (需要時)、載入模型、跑一次辨識，結果寫在 app.log
         import ai_lyrics
         import numpy as np
@@ -4953,6 +5148,8 @@ def main():
             threading.Thread(target=overlay.run, args=(state, config, runtime, save_config), daemon=True).start()
             start_notch()
             start_tray()
+        if "--hotkeys" in sys.argv:  # 測試快捷鍵表用
+            start_hotkeys()
         print(f"🎵 Hummi → http://localhost:{PORT}", flush=True)
         web.run_app(make_app(), host="127.0.0.1", port=PORT, print=None)
         return

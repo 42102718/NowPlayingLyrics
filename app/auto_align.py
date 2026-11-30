@@ -96,20 +96,9 @@ def chroma(x):
 
 
 def decode(data):
-    """試聽片段 (m4a / mp3) → 16 kHz 單聲道。"""
-    import av
-    c = av.open(io.BytesIO(data))
-    try:
-        r = av.AudioResampler(format="flt", layout="mono", rate=SR)
-        out = []
-        for f in c.decode(audio=0):
-            for y in r.resample(f):
-                out.append(y.to_ndarray().ravel())
-        for y in r.resample(None):
-            out.append(y.to_ndarray().ravel())
-    finally:
-        c.close()
-    return np.concatenate(out) if out else np.zeros(0, np.float32)
+    """試聽片段 (m4a / mp3) → 16 kHz 單聲道 (用 Windows 內建的解碼器)。"""
+    import mf_decode
+    return mf_decode.decode(data, SR)
 
 
 def _stretch(A, r):
