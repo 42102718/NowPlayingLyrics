@@ -1094,9 +1094,16 @@ class Notch:
                                  fill=(ac + (240,)) if k == self.card else (255, 255, 255, 80))
             hit["card:" + k] = (x - gap / 2, y - d(9), x + ww + gap / 2, y + d(9))
             x += ww + gap
+        i = cs.index(self.card) if self.card in cs else 0
+        x0 = (w - total) / 2
+        af = ui_font("‹", d(15), 600)
+        for name, ch, ax, can in (("flip_prev", "‹", x0 - d(20), i > 0), ("flip_next", "›", x + d(10) - gap, i < len(cs) - 1)):
+            dr.text((ax, y - d(1)), ch, font=af, fill=(255, 255, 255, 190 if can else 45), anchor="mm")
+            if can:
+                hit[name] = (ax - d(14), y - d(10), ax + d(14), y + d(10))
         lab = names.get(self.card, "")
         if self.card != "main" and lab:
-            dr.text((x - gap + d(10), y), lab, font=ui_font(lab, d(10), 600), fill=(255, 255, 255, 110), anchor="lm")
+            dr.text((x + d(14), y), lab, font=ui_font(lab, d(10), 600), fill=(255, 255, 255, 110), anchor="lm")
 
     def options(self):
         """設定頁的開關狀態 (0.5 秒更新一次)。"""
@@ -1617,6 +1624,8 @@ class Notch:
                     self.runtime["open_devices"]()
                 elif name.startswith("card:"):
                     self.card = name[5:]
+                elif name in ("flip_prev", "flip_next"):
+                    self.flip(-1 if name == "flip_prev" else 1)
                 elif name.startswith(("cal_", "day:")):
                     import notch_cards
                     notch_cards.calendar_click(self, name)
@@ -1640,20 +1649,18 @@ class Notch:
             save()
 
     def handle_wheel(self, t, now):
-        """滾輪：只調播放器自己的音量 (計時器頁是調自訂分鐘)；觸控板左右滑：切歌。
-        展開時：播放頁以外的卡片滾輪 / 左右滑是翻頁；播放頁按住 Ctrl 滾也是翻頁。"""
-        if self.expanded and self.page == "main" and (self.wheel or self.hwheel):
-            ctrl = user32.GetKeyState(0x11) < 0
-            if self.card != "main" or (ctrl and self.wheel):
-                self.flip_acc += -self.wheel + self.hwheel  # 往下滾 / 往右滑 = 下一頁
-                self.wheel = self.hwheel = 0
-                if abs(self.flip_acc) >= 100 and now > self.flip_cool:
-                    self.flip(1 if self.flip_acc > 0 else -1)
-                    self.flip_acc = 0
-                    self.flip_cool = now + 0.28
-                elif now > self.flip_cool + 0.6:
-                    self.flip_acc = max(-99, min(99, self.flip_acc))
-                return
+        """收起來時：滾輪只調播放器自己的音量、觸控板左右滑切歌。
+        展開時 (有好幾頁)：滾輪、左右滑都是翻頁 (計時器頁的滾輪是調自訂分鐘)。"""
+        if self.expanded and self.page == "main" and (self.wheel or self.hwheel) and len(self.cards()) > 1:
+            self.flip_acc += -self.wheel + self.hwheel  # 往下滾 / 往右滑 = 下一頁
+            self.wheel = self.hwheel = 0
+            if abs(self.flip_acc) >= 100 and now > self.flip_cool:
+                self.flip(1 if self.flip_acc > 0 else -1)
+                self.flip_acc = 0
+                self.flip_cool = now + 0.28
+            elif now > self.flip_cool + 0.6:
+                self.flip_acc = max(-99, min(99, self.flip_acc))
+            return
         if self.wheel and self.expanded and self.page == "timer" and not self.timer_end:
             steps, self.wheel = self.wheel / 120, 0
             self.set_custom(self.timer_custom + (1 if steps > 0 else -1) * max(1, round(abs(steps))))
