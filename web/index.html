@@ -9,13 +9,15 @@
 <style>
 :root{
   --c1:#3a2a6a; --c2:#a04a7a; --c3:#1f4a7a;
-  --ink:255,255,255; --fg:#fff; --hi:#fff; --dim:rgba(var(--ink),.42);
+  --ink:255,255,255; --fg:#fff; --hi:#fff; --dim:rgba(var(--ink),.62); --lyr-dim:rgba(var(--ink),.42);
   --bg0:#0b0b12; --panel:20,20,30; --dialog:#16161f; --pill:#fff; --pill-fg:#111;
   --accent:#b9a6ff; --accent2:#7c5cff; --shade:0,0,0;
   --glass:rgba(var(--ink),.08); --glass-b:rgba(var(--ink),.14);
   --font:"Inter","Noto Sans TC",system-ui,sans-serif;
 }
 *{box-sizing:border-box;margin:0;padding:0}
+/* 歌詞字體：使用者在「設定 → 外觀 → 字體」選的會直接寫在 body 上；沒選就跟著質感的介面字體。按鈕、設定等介面一直用 --font */
+body{--lfont:var(--font)}
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;background:var(--bg0);color:var(--fg);font-family:var(--font);-webkit-font-smoothing:antialiased}
 
@@ -108,7 +110,7 @@ html.mica #grain{display:none}
 #source.paused .dot{animation:none;opacity:.4;box-shadow:none}
 #source .dot{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(.6);opacity:.6}}
-#title{font:800 clamp(24px,min(3vw,4.6vh),42px)/1.12 var(--font);letter-spacing:-.02em;margin-top:16px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+#title{font:800 clamp(24px,min(3vw,4.6vh),42px)/1.12 var(--lfont);letter-spacing:-.02em;margin-top:16px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 #title.long{font-size:clamp(18px,min(2.1vw,3.4vh),30px);line-height:1.18;-webkit-line-clamp:3}
 #title.xlong{font-size:clamp(16px,min(1.7vw,2.8vh),24px);line-height:1.2;-webkit-line-clamp:3}
 #artist{font:500 clamp(15px,1.4vw,19px) var(--font);color:rgba(var(--ink),.7);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -131,15 +133,15 @@ html.mica #grain{display:none}
   -webkit-mask-image:linear-gradient(transparent 0%,#000 18%,#000 72%,transparent 100%);
           mask-image:linear-gradient(transparent 0%,#000 18%,#000 72%,transparent 100%)}
 #lyrics{position:absolute;left:0;right:0;top:0;will-change:transform;transition:transform .75s cubic-bezier(.22,.9,.24,1)}
-.line{font:800 clamp(24px,2.9vw,42px)/1.28 var(--font);letter-spacing:-.01em;padding:clamp(10px,1.4vh,16px) 12px;margin:0 -12px;border-radius:14px;color:var(--dim);
+.line{font:800 clamp(24px,2.9vw,42px)/1.28 var(--lfont);letter-spacing:-.01em;padding:clamp(10px,1.4vh,16px) 12px;margin:0 -12px;border-radius:14px;color:var(--lyr-dim);
   transform-origin:left center;transform:scale(.94);cursor:pointer;
   transition:transform .6s cubic-bezier(.22,.9,.24,1),color .4s,filter .6s,opacity .6s;}
 .line:hover{background:rgba(var(--ink),.06)}
-.line .tr{display:block;font:600 .55em/1.35 var(--font);margin-top:.3em;opacity:.8}
-.line .rd{display:block;font:600 .5em/1.35 var(--font);margin-top:.25em;opacity:.7;letter-spacing:.02em}
+.line .tr{display:block;font:600 .55em/1.35 var(--lfont);margin-top:.3em;opacity:.8}
+.line .rd{display:block;font:600 .5em/1.35 var(--lfont);margin-top:.25em;opacity:.7;letter-spacing:.02em}
 .line.active .rd{color:rgba(var(--ink),.8)}
 .line ruby{ruby-position:over}
-.line rt{font-size:.45em;font-weight:600;letter-spacing:.02em;opacity:.8;color:var(--dim);-webkit-text-fill-color:currentColor}
+.line rt{font-size:.45em;font-weight:600;letter-spacing:.02em;opacity:.8;color:var(--lyr-dim);-webkit-text-fill-color:currentColor}
 .line.active rt{color:var(--hi);opacity:.9}
 .line.active{transform:scale(1);color:transparent;filter:none!important;opacity:1!important}
 .line.active .txt{background:linear-gradient(90deg,var(--hi) calc(var(--p,0)*100% - 6%),rgba(var(--ink),.55) calc(var(--p,0)*100% + 6%));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
@@ -148,7 +150,7 @@ html.mica #grain{display:none}
 .line.past{color:rgba(var(--ink),.5)}
 .line.empty{min-height:.6em}
 /* 間奏 */
-.line.gap .txt{display:inline-flex;align-items:center;gap:.4em;font-size:.55em;font-weight:700;color:var(--dim);letter-spacing:.08em}
+.line.gap .txt{display:inline-flex;align-items:center;gap:.4em;font-size:.55em;font-weight:700;color:var(--lyr-dim);letter-spacing:.08em}
 .line.gap .note{font-style:normal}
 .line.gap .dots{display:inline-flex;gap:.3em;margin-left:.2em}
 .line.gap .dots i{width:.32em;height:.32em;border-radius:50%;background:currentColor;opacity:.35}
@@ -430,7 +432,9 @@ body.settings-only #settings h2{display:none}
 .ibtn .fi{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-size:17px;line-height:1}
 .ibtn:hover,.ibtn.on{background:rgba(var(--ink),.09);color:var(--hi)}
 #lyr-src{display:block;width:100%;text-align:center;font-size:12px;color:var(--dim);margin-top:2px}
-#tip{display:block;width:100%;text-align:center;font-size:11.5px;color:var(--dim);opacity:.75;margin-top:2px}
+#tip{display:block;width:100%;text-align:center;font-size:12px;color:var(--dim);margin-top:2px}
+/* 壓在專輯背景上的小字：加一點點跟底色反向的陰影，亮的封面也看得清楚 */
+#lyr-src,#tip,.times{text-shadow:0 1px 3px rgba(var(--shade),.55)}
 #tip[hidden]{display:none}
 body.mini #tip,body[data-layout="immersive"] #tip,body.focus #tip{display:none}
 #lyr-menu{position:fixed;z-index:12;display:none;min-width:250px;padding:6px;border-radius:14px;background:rgba(var(--panel),.92);
@@ -526,7 +530,7 @@ body.mini #tip,body[data-layout="immersive"] #tip,body.focus #tip{display:none}
 
 /* ───── 風格 (設定 → 外觀) ───── */
 /* 晨霧：明亮的毛玻璃 */
-body[data-theme="dawn"]{--ink:22,22,38;--fg:#17172a;--hi:#0f0f1c;--dim:rgba(22,22,38,.5);--glass:rgba(255,255,255,.55);--glass-b:rgba(22,22,38,.12);
+body[data-theme="dawn"]{--ink:22,22,38;--fg:#17172a;--hi:#0f0f1c;--dim:rgba(22,22,38,.68);--lyr-dim:rgba(22,22,38,.5);--glass:rgba(255,255,255,.55);--glass-b:rgba(22,22,38,.12);
   --bg0:#eceff6;--panel:250,250,253;--dialog:#fbfbfe;--pill:#17172a;--pill-fg:#fff;--accent:#6a4cff;--accent2:#6a4cff;--shade:255,255,255}
 body[data-theme="dawn"] #bg .art.on{opacity:.55;filter:blur(var(--bg-blur,90px)) saturate(1.3) brightness(1.15)}
 body[data-theme="dawn"] .blob{mix-blend-mode:multiply;opacity:.28}
@@ -549,7 +553,7 @@ body[data-theme="neon"] .seg button.on{background:#22f0ff;color:#06051a;border-c
 body[data-theme="neon"] #bg .art.on{opacity:.5;filter:blur(var(--bg-blur,90px)) saturate(2) hue-rotate(-10deg) brightness(.6)}
 body[data-theme="neon"] #fill{background:linear-gradient(90deg,#22f0ff,#ff2bd6)}
 /* 紙本：米色紙張、墨色文字 */
-body[data-theme="paper"]{--ink:58,42,26;--fg:#2c2116;--hi:#1c140b;--dim:rgba(58,42,26,.5);--glass:rgba(255,250,240,.55);--glass-b:rgba(58,42,26,.14);
+body[data-theme="paper"]{--ink:58,42,26;--fg:#2c2116;--hi:#1c140b;--dim:rgba(58,42,26,.68);--lyr-dim:rgba(58,42,26,.5);--glass:rgba(255,250,240,.55);--glass-b:rgba(58,42,26,.14);
   --bg0:#f1eadb;--panel:250,245,235;--dialog:#faf5ea;--pill:#2c2116;--pill-fg:#faf5ea;--accent:#b0532c;--accent2:#b0532c;--shade:241,234,219}
 body[data-theme="paper"] .blob{display:none}
 body[data-theme="paper"] #bg .art.on{opacity:.16;filter:blur(var(--bg-blur,90px)) sepia(.7) saturate(.8)}
@@ -571,7 +575,7 @@ body[data-theme="crimson"] #cover{border-radius:14px;box-shadow:0 30px 70px -20p
 body[data-theme="crimson"] #fill{background:#ff375f}
 body[data-theme="crimson"] .seg button.on{background:#ff375f;color:#fff;border-color:#ff375f}
 /* 卡帶：復古卡帶機 */
-body[data-theme="cassette"]{--bg0:#1d1712;--panel:38,30,22;--dialog:#261d15;--ink:243,227,195;--fg:#f3e3c3;--hi:#fff4dc;--dim:rgba(243,227,195,.45);
+body[data-theme="cassette"]{--bg0:#1d1712;--panel:38,30,22;--dialog:#261d15;--ink:243,227,195;--fg:#f3e3c3;--hi:#fff4dc;--dim:rgba(243,227,195,.64);--lyr-dim:rgba(243,227,195,.45);
   --accent:#ff9f1c;--accent2:#e36414;--pill:#ff9f1c;--pill-fg:#1d1712;--glass:rgba(243,227,195,.06);--glass-b:rgba(243,227,195,.14)}
 body[data-theme="cassette"] .blob{display:none}
 body[data-theme="cassette"] #bg .art.on{opacity:.22;filter:blur(var(--bg-blur,90px)) sepia(.8) saturate(1.2) brightness(.7)}
@@ -593,7 +597,7 @@ body[data-theme="vapor"] #fill{background:linear-gradient(90deg,#ff71ce,#01cdfe)
 body[data-theme="vapor"] #transport #btn-play{background:linear-gradient(135deg,#ff71ce,#01cdfe);color:#1a0b2e}
 body[data-theme="vapor"] .seg button.on{background:#ff71ce;color:#1a0b2e;border-color:#ff71ce}
 /* 深海 */
-body[data-theme="ocean"]{--bg0:#04111f;--panel:8,28,48;--dialog:#071a2d;--ink:225,242,255;--fg:#e1f2ff;--hi:#fff;--dim:rgba(225,242,255,.45);
+body[data-theme="ocean"]{--bg0:#04111f;--panel:8,28,48;--dialog:#071a2d;--ink:225,242,255;--fg:#e1f2ff;--hi:#fff;--dim:rgba(225,242,255,.64);--lyr-dim:rgba(225,242,255,.45);
   --accent:#4cc9f0;--accent2:#4361ee;--pill:#4cc9f0;--pill-fg:#04111f;--glass-b:rgba(76,201,240,.2)}
 body[data-theme="ocean"] .blob{opacity:.4;filter:blur(120px) hue-rotate(190deg)}
 body[data-theme="ocean"] #bg .art.on{opacity:.45;filter:blur(var(--bg-blur,100px)) saturate(1.2) hue-rotate(160deg) brightness(.55)}
@@ -606,7 +610,7 @@ body[data-theme="cassette"] #bg::after{background:radial-gradient(ellipse at 30%
 body[data-theme="vapor"] #bg::after{background:linear-gradient(180deg,rgba(26,11,46,.82),rgba(90,22,100,.62) 62%,rgba(255,113,206,.45))}
 body[data-theme="ocean"] #bg::after{background:linear-gradient(180deg,rgba(10,42,74,.62),rgba(4,17,31,.86))}
 /* 櫻花 (淺色) */
-body[data-theme="sakura"]{--ink:90,42,63;--fg:#4a2234;--hi:#2e1220;--dim:rgba(90,42,63,.5);--glass:rgba(255,255,255,.6);--glass-b:rgba(90,42,63,.12);
+body[data-theme="sakura"]{--ink:90,42,63;--fg:#4a2234;--hi:#2e1220;--dim:rgba(90,42,63,.68);--lyr-dim:rgba(90,42,63,.5);--glass:rgba(255,255,255,.6);--glass-b:rgba(90,42,63,.12);
   --bg0:#fbf1f4;--panel:255,248,250;--dialog:#fff8fa;--pill:#e05a8a;--pill-fg:#fff;--accent:#e05a8a;--accent2:#e05a8a;--shade:255,245,248}
 body[data-theme="sakura"] .blob{mix-blend-mode:multiply;opacity:.22}
 body[data-theme="sakura"] #bg .art.on{opacity:.4;filter:blur(var(--bg-blur,90px)) saturate(1.2) brightness(1.2)}
@@ -615,7 +619,7 @@ body[data-theme="sakura"] #grain{opacity:.03}
 body[data-theme="sakura"] .modal{background:rgba(240,215,225,.55)}
 body[data-theme="sakura"] #cover{border-radius:22px;box-shadow:0 26px 50px -20px rgba(150,60,100,.35)}
 /* 抹茶 (淺色) */
-body[data-theme="matcha"]{--ink:40,52,30;--fg:#2f3d24;--hi:#1d2715;--dim:rgba(40,52,30,.5);--glass:rgba(255,255,250,.6);--glass-b:rgba(40,52,30,.12);
+body[data-theme="matcha"]{--ink:40,52,30;--fg:#2f3d24;--hi:#1d2715;--dim:rgba(40,52,30,.68);--lyr-dim:rgba(40,52,30,.5);--glass:rgba(255,255,250,.6);--glass-b:rgba(40,52,30,.12);
   --bg0:#eef2e6;--panel:248,250,242;--dialog:#f8faf2;--pill:#5a8f3c;--pill-fg:#fff;--accent:#5a8f3c;--accent2:#5a8f3c;--shade:240,244,232}
 body[data-theme="matcha"] .blob{display:none}
 body[data-theme="matcha"] #bg .art.on{opacity:.2;filter:blur(var(--bg-blur,90px)) saturate(.7) sepia(.2)}
@@ -836,7 +840,7 @@ body.idle #status{display:none}
 #pv-card > *{position:relative}
 #pv-card .pv-art{width:64px;height:64px;border-radius:12px;flex:none;background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 12px 24px -10px rgba(0,0,0,.6)}
 #pv-card .pv-meta{min-width:0;flex:1}
-#pv-card .pv-l{font:800 15px/1.35 var(--font);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-feature-settings:"palt" 1}
+#pv-card .pv-l{font:800 15px/1.35 var(--lfont);color:var(--lyr-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-feature-settings:"palt" 1}
 #pv-card .pv-l.on{font-size:19px;background:linear-gradient(90deg,var(--hi) 55%,rgba(var(--ink),.45) 62%);-webkit-background-clip:text;background-clip:text;color:transparent}
 #pv-card .pv-btn{margin-top:8px;display:flex;gap:6px}
 #pv-card .pv-btn i{display:inline-block;height:6px;border-radius:3px;background:var(--accent)}
@@ -1042,7 +1046,7 @@ body[data-look="y2k"] .line.active .txt{background:var(--holo);background-size:2
 body[data-look="y2k"] #bar > *{background:var(--holo)!important}
 
 /* — 復古 CRT：綠色磷光、掃描線、輕微閃爍 — */
-body[data-look="crt"][data-theme]{--ink:120,255,150;--fg:#7dff9a;--hi:#b8ffca;--dim:rgba(120,255,150,.4);--bg0:#020a04;--panel:4,18,8;
+body[data-look="crt"][data-theme]{--ink:120,255,150;--fg:#7dff9a;--hi:#b8ffca;--dim:rgba(120,255,150,.62);--lyr-dim:rgba(120,255,150,.4);--bg0:#020a04;--panel:4,18,8;
   --accent:#7dff9a!important;--accent2:#33d16a!important;--pill:#7dff9a;--pill-fg:#021a08;--glass:rgba(120,255,150,.06);--glass-b:rgba(120,255,150,.25);
   --font:"VT323","Consolas","Cascadia Mono","MingLiU",monospace}
 body[data-look="crt"] #bg .art.on{opacity:.12;filter:grayscale(1) sepia(1) hue-rotate(70deg) saturate(3) blur(50px)}
@@ -1071,7 +1075,7 @@ body[data-look="aurora"] #bg .art.on{opacity:.35}
 body[data-look="aurora"] .line.active .txt{text-shadow:0 0 24px rgba(80,255,200,.35)}
 
 /* — 水墨 Monochrome Ink：只有黑白灰、宣紙、襯線字 — */
-body[data-look="ink"][data-theme]{--ink:20,20,20;--fg:#1a1a1a;--hi:#000;--dim:rgba(20,20,20,.42);--bg0:#f3efe6;--panel:246,242,233;--dialog:#f6f2e9;
+body[data-look="ink"][data-theme]{--ink:20,20,20;--fg:#1a1a1a;--hi:#000;--dim:rgba(20,20,20,.62);--lyr-dim:rgba(20,20,20,.42);--bg0:#f3efe6;--panel:246,242,233;--dialog:#f6f2e9;
   --accent:#1a1a1a!important;--accent2:#1a1a1a!important;--pill:#111;--pill-fg:#f3efe6;--glass:rgba(20,20,20,.04);--glass-b:rgba(20,20,20,.16);--shade:243,239,230;
   --font:"Noto Serif TC","Source Han Serif TC","PMingLiU",serif}
 body[data-look="ink"] #bg .blob{display:none}
@@ -2260,7 +2264,7 @@ let fontList = null, fontMeta = {};
 function applyFont(f){
   if (f === appliedFont) return;
   appliedFont = f;
-  document.documentElement.style.setProperty('--font', cssFont(f));
+  f ? document.body.style.setProperty('--lfont', cssFont(f)) : document.body.style.removeProperty('--lfont');
   const meta = fontMeta[f];
   $('#font-name').textContent = f ? (meta?.local || f) : '預設（Inter ＋ 微軟正黑體）';
   $('#font-name').style.fontFamily = cssFont(f);
@@ -2327,7 +2331,7 @@ addEventListener('keydown', e => {
     else if (open) open.classList.remove('open');
     else if (settingsOnly) window.pywebview?.api?.close();
     else if (document.fullscreenElement) document.exitFullscreen();
-    else { window.pywebview?.api?.exit_fullscreen?.(); menu.classList.remove('open'); $('#lyr-menu').classList.remove('open'); if (!settingsOnly) panel.classList.remove('open'); }
+    else { window.pywebview?.api?.exit_fullscreen?.(); menu.classList.remove('open'); $('#lyr-menu').classList.remove('open'); $('#btn-lyrmenu').classList.remove('on'); if (!settingsOnly) panel.classList.remove('open'); }
     return;
   }
   if (settingsOnly) return;
@@ -2800,7 +2804,10 @@ $('#btn-find').onclick = () => openFind();
 // 播放鍵：播放中顯示暫停
 setInterval(() => { const g = playing ? '\uF8AE' : '\uF5B0'; if ($('#btn-play').textContent !== g) $('#btn-play').textContent = g; }, 300);
 // 設定分頁 (記住上次看的)
+let curTab = null;
 function setTab(name){
+  if (curTab !== null && curTab !== name) $('.set-main').scrollTop = 0;  // 換分頁：從最上面開始看
+  curTab = name;
   requestAnimationFrame(placeAllThumbs);
   document.querySelectorAll('#set-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   document.querySelectorAll('#settings .pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
@@ -3290,9 +3297,9 @@ $('#font-list').addEventListener('mouseover', e => {
   const b = e.target.closest('button'); if (!b) return;
   const fam = b.querySelector('.pv')?.style.fontFamily; if (!fam) return;
   clearTimeout(pvFontTimer);
-  $('#pv-card').style.setProperty('--font', fam); $('#pv-tag').textContent = '預覽字體';
+  $('#pv-card').style.setProperty('--lfont', fam); $('#pv-tag').textContent = '預覽字體';
 });
-$('#font-list').addEventListener('mouseleave', () => { pvFontTimer = setTimeout(() => { $('#pv-card').style.removeProperty('--font'); $('#pv-tag').textContent = '目前的樣子'; }, 150); });
+$('#font-list').addEventListener('mouseleave', () => { pvFontTimer = setTimeout(() => { $('#pv-card').style.removeProperty('--lfont'); $('#pv-tag').textContent = '目前的樣子'; }, 150); });
 
 
 // ───── 觸感捲動：滾輪 / 拖曳有慣性，捲過頭會回彈，停手後滑回正在唱的那句 ─────

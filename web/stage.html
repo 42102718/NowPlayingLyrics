@@ -204,8 +204,10 @@ body.folia.no-folia-card #card{display:none}
 
 /* 歌曲卡片 (左下) */
 #card{position:fixed;left:3vmin;bottom:3vmin;display:flex;align-items:center;gap:1.6vmin;padding:1.2vmin 2.2vmin 1.2vmin 1.2vmin;border-radius:2.2vmin;
-  background:rgba(10,10,20,.45);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.1);transform:translateY(160%);transition:transform .7s cubic-bezier(.2,.9,.2,1)}
+  background:rgba(10,10,20,.45);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.1);transform:translateY(160%);transition:transform .7s cubic-bezier(.2,.9,.2,1),translate .35s cubic-bezier(.2,.9,.2,1)}
 #card.show{transform:none}
+/* 底部控制列出現時，歌曲卡往上讓開，不要疊在一起 */
+body.ui.ctl:not(.obs) #card{translate:0 calc(3vmin - 100px)}
 #ask{position:fixed;right:3vmin;top:3vmin;z-index:6;max-width:46vw;padding:1.4vmin 2.2vmin;border-radius:2vmin;background:rgba(14,14,22,.78);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(16px);color:#fff;font-family:var(--font);transform:translateY(-140%);opacity:0;transition:transform .5s cubic-bezier(.2,.9,.3,1.2),opacity .4s}
 #ask.show{transform:none;opacity:1}
 #ask .q{font-size:1.6vmin;color:rgba(255,255,255,.65)}

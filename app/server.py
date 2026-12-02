@@ -346,8 +346,35 @@ def to_trad(s: str) -> str:
     return _cc.convert(s)
 
 
+def respace_words(text, w):
+    """有些來源的逐字時間把字和字之間的空白拿掉了 (Beautiful、world)，舞台上就黏成「Beautifulworld」。
+    照整句原文，把兩個字之間的空白補回前一個字後面；對不上原文就整句不動。"""
+    if not text or not w:
+        return
+    pos, adds, last = 0, [], None
+    for i, s in enumerate(w):
+        piece = (s[2] or "").strip()
+        if not piece:
+            if s[2] and last is not None:
+                last = i  # 本來就有一格「空白」：不用再補
+            continue
+        j = text.find(piece, pos)
+        if j < 0:
+            return
+        gap = text[pos:j]
+        if gap.strip():
+            return  # 中間有原文沒有的字：對不上
+        if gap and last is not None and not w[last][2][-1:].isspace() and not s[2][:1].isspace():
+            adds.append((last, gap))
+        pos, last = j + len(piece), i
+    for i, gap in adds:
+        w[i][2] += gap
+
+
 def traditionalize(result):
     for l in result.get("lines", []):
+        if l.get("w"):
+            respace_words(l.get("text") or "", l["w"])
         l["text"] = to_trad(l["text"])
         if l.get("tr"):
             l["tr"] = to_trad(l["tr"])

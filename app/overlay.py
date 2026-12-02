@@ -261,6 +261,11 @@ class TextLayer:
         draw_text(ImageDraw.Draw(sh), (m, m + max(1, size // 20)), text, font, fill=(0, 0, 0, 210),
                   stroke_width=max(1, size // 12), stroke_fill=(0, 0, 0, 210))
         self.shadow = sh.filter(ImageFilter.GaussianBlur(max(2.0, size / 9)))
+        # 細細一圈不模糊的深色描邊：壓在亮的遊戲畫面、網頁上也看得出字形
+        ol = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
+        draw_text(ImageDraw.Draw(ol), (m, m), text, font, fill=(0, 0, 0, 0),
+                  stroke_width=max(1, round(size / 22)), stroke_fill=(0, 0, 0, 150))
+        self.shadow.alpha_composite(ol)
 
         base = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         draw_text(ImageDraw.Draw(base), (m, m), text, font, fill=(255, 255, 255, 255))
@@ -279,7 +284,7 @@ class TextLayer:
             self.strip = strip
         else:
             self.dim = scale_alpha(base, dim_alpha)
-            self.shadow = scale_alpha(self.shadow, dim_alpha)
+            self.shadow = scale_alpha(self.shadow, max(dim_alpha, 0.8))  # 字淡、陰影不要跟著淡，不然亮背景上整行消失
 
     def draw(self, canvas, x, y, progress=None, fade=1.0):
         """x 是文字左緣 (不含邊距)，y 是文字頂端。"""
@@ -561,7 +566,7 @@ class Overlay:
         if ov["show_translation"]:
             items.append(("tr", TextLayer(tr, int(self.fs * 0.62), maxw, dim_alpha=0.88) if tr else None))
         if ov["show_next"]:
-            items.append(("next", TextLayer(nxt, int(self.fs * 0.6), maxw, dim_alpha=0.45) if nxt else None))
+            items.append(("next", TextLayer(nxt, int(self.fs * 0.6), maxw, dim_alpha=0.62) if nxt else None))
         heights = {"main": int(self.fs * 1.45), "rd": int(self.fs * 0.5 * 1.45), "tr": int(self.fs * 0.62 * 1.45), "next": int(self.fs * 0.6 * 1.5)}
         # 底部對齊時只把有內容的行往下貼
         rows = [(k, l) for k, l in items if l is not None]
