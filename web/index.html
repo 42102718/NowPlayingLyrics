@@ -1091,10 +1091,6 @@ body[data-look="aurora"] .blob{filter:blur(90px) saturate(1.6);opacity:.7!import
 body[data-look="aurora"] .b1{background:#22e6a8!important}
 body[data-look="aurora"] .b2{background:#7b4dff!important}
 body[data-look="aurora"] .b3{background:#1fb8ff!important}
-body[data-look="aurora"] #bg::before{content:"";position:absolute;inset:-30%;z-index:1;opacity:.55;mix-blend-mode:screen;filter:blur(60px);
-  background:conic-gradient(from 0deg at 50% 60%,transparent,#24ffb0 12%,transparent 25%,#8f5cff 45%,transparent 60%,#29c4ff 78%,transparent);
-  animation:aurora calc(40s - var(--mood,.5) * 20s) linear infinite}
-@keyframes aurora{to{transform:rotate(1turn)}}
 body[data-look="aurora"] #bg .art.on{opacity:.35}
 body[data-look="aurora"] .line.active .txt{text-shadow:0 0 24px rgba(80,255,200,.35)}
 
@@ -1336,7 +1332,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 /* ═════ 微互動：短 (150–380 ms)、只動小東西；系統關掉動畫時全部不動 ═════ */
 /* 播放 / 暫停：三角形拆成兩半，變形成兩條直線 */
 #btn-play svg{width:24px;height:24px;overflow:visible}
-#btn-play .pp{fill:currentColor;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;transition:d .3s cubic-bezier(.5,0,.2,1)}
+#btn-play .pp{fill:currentColor;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
 #btn-play .pp-a{d:path("M8 4.5L14 8.1L14 15.9L8 19.5Z")}
 #btn-play .pp-b{d:path("M14 8.1L20.5 12L20.5 12L14 15.9Z")}
 #btn-play.on .pp-a{d:path("M6.5 5L10.5 5L10.5 19L6.5 19Z")}
@@ -1356,8 +1352,10 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 .shake{animation:shake .34s cubic-bezier(.36,.07,.19,.97)}
 @keyframes shake{20%{transform:translateX(-6px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
 /* 開關：圓點滑過去時拉長，到了再回彈 */
-.switch.anim input:checked+span::after{animation:knob-on .34s cubic-bezier(.4,0,.2,1)}
-.switch.anim input:not(:checked)+span::after{animation:knob-off .34s cubic-bezier(.4,0,.2,1)}
+.switch.anim input:checked+span{animation:tilt-on .6s}
+.switch.anim input:not(:checked)+span{animation:tilt-off .6s}
+.switch.anim input:checked+span::after{animation:roll-on .6s;transform-origin:100% 50%}
+.switch.anim input:not(:checked)+span::after{animation:roll-off .6s;transform-origin:0 50%}
 /* 設定分頁：選中的那條強調色線，換分頁時像果凍一樣流過去 */
 #set-tabs{position:relative}
 #set-tabs button.on::before{display:none}
@@ -1389,17 +1387,20 @@ body.glass .tind,#settings.searching .tind{display:none}
 #set-tabs button.on .fi{animation:ipop .42s cubic-bezier(.3,1.4,.5,1);color:var(--accent)}
 /* 開關：打開時軌道是漸層、圓點帶光，拉得更長一點 */
 .switch input:checked+span::after{box-shadow:0 0 10px color-mix(in srgb,var(--accent) 80%,transparent),0 1px 3px rgba(0,0,0,.3)}
-/* 液體開關：圓點先衝過去 (稍微拉長)，後面一滴小圓慢一點跟上、最後併回圓點裡 */
-@keyframes knob-on{
-  0%{transform:translateX(0);width:18px;box-shadow:0 0 0 -9px #fff,0 1px 3px rgba(0,0,0,.3)}
-  40%{transform:translateX(10px);width:23px;box-shadow:-7px 0 0 -3px #fff,0 1px 3px rgba(0,0,0,.3)}
-  68%{transform:translateX(18px);width:18px;box-shadow:-10px 0 0 -4px #fff,0 1px 3px rgba(0,0,0,.3)}
-  100%{transform:translateX(18px);width:18px;box-shadow:0 0 0 -9px #fff,0 1px 3px rgba(0,0,0,.3)}}
-@keyframes knob-off{
-  0%{transform:translateX(18px);width:18px;box-shadow:0 0 0 -9px #fff,0 1px 3px rgba(0,0,0,.3)}
-  40%{transform:translateX(3px);width:23px;box-shadow:12px 0 0 -3px #fff,0 1px 3px rgba(0,0,0,.3)}
-  68%{transform:translateX(0);width:18px;box-shadow:10px 0 0 -4px #fff,0 1px 3px rgba(0,0,0,.3)}
-  100%{transform:translateX(0);width:18px;box-shadow:0 0 0 -9px #fff,0 1px 3px rgba(0,0,0,.3)}}
+/* Tilt & Roll 開關：軌道往要去的那邊傾斜，圓點加速滾下去，撞到底壓扁一下，軌道再晃回水平 */
+@keyframes tilt-on{0%{transform:none;animation-timing-function:cubic-bezier(.3,0,.2,1)}20%,58%{transform:rotate(7deg);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}100%{transform:none}}
+@keyframes tilt-off{0%{transform:none;animation-timing-function:cubic-bezier(.3,0,.2,1)}20%,58%{transform:rotate(-7deg);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}100%{transform:none}}
+@keyframes roll-on{0%,16%{transform:translateX(0);animation-timing-function:cubic-bezier(.55,0,.95,.6)}
+  58%{transform:translateX(18px);animation-timing-function:ease-out}68%{transform:translateX(18px) scale(.76,1.14);animation-timing-function:ease-in-out}
+  82%{transform:translateX(18px) scale(1.07,.95)}100%{transform:translateX(18px)}}
+@keyframes roll-off{0%,16%{transform:translateX(18px);animation-timing-function:cubic-bezier(.55,0,.95,.6)}
+  58%{transform:translateX(0);animation-timing-function:ease-out}68%{transform:translateX(0) scale(.76,1.14);animation-timing-function:ease-in-out}
+  82%{transform:translateX(0) scale(1.07,.95)}100%{transform:translateX(0)}}
+/* 播放鍵：舊圖示原地融化往下滴 (canvas)，新圖示從上面掉進來 */
+#btn-play .meltc{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;filter:url(#hm-melt)}
+/* 極光：一根根直立的光芒 (canvas)，跟著重拍往上竄 */
+#aur-c{display:none;position:absolute;inset:0;width:100%;height:100%;z-index:1;mix-blend-mode:screen;opacity:.55;filter:blur(1.5px);pointer-events:none}
+body[data-look="aurora"] #aur-c{display:block}
 /* 套用按鈕：縮成圓圈轉圈 → 變綠、勾一筆畫出來 */
 .mbtn{position:relative;overflow:hidden;white-space:nowrap;transition:width .32s cubic-bezier(.5,0,.2,1.2),background .25s,color .15s}
 .mbtn.mbusy{border-radius:999px!important;color:transparent!important;padding-left:0!important;padding-right:0!important;pointer-events:none}
@@ -1427,14 +1428,15 @@ body.glass .tind,#settings.searching .tind{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   #btn-play .pp{transition:none}
-  .skel i::after,.shake,.switch.anim input+span::after,#upd-bar.show,.mbtn.mdone{animation:none}
+  .skel i::after,.shake,.switch.anim input+span,.switch.anim input+span::after,#upd-bar.show,.mbtn.mdone{animation:none}
   .switch span::before,.mbtn{transition:none}
   #vol-pct{transition:none}
 }
 </style>
 </head>
 <body>
-<div id="bg" data-mode="album"><div class="art" id="bg-art"></div><div id="bg-custom"></div><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+<div id="bg" data-mode="album"><div class="art" id="bg-art"></div><div id="bg-custom"></div><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><canvas id="aur-c" aria-hidden="true"></canvas></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="hm-melt" x="-60%" y="-60%" width="220%" height="320%"><feGaussianBlur in="SourceGraphic" stdDeviation="1.1" result="b"/><feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7"/></filter></svg>
 <div id="grain"></div><div id="vol-osd"><span class="fi"></span><span class="bar"><i></i></span><b></b><small></small></div><div id="timetint"></div>
 
 <header id="set-bar"><div class="drag" data-drag><img src="/icon.png" alt="">Hummi 設定</div>
@@ -2950,7 +2952,7 @@ $('#btn-versions').onclick = async () => {
 };
 $('#btn-find').onclick = () => openFind();
 // 播放鍵：播放中顯示暫停
-setInterval(() => { const b = $('#btn-play'); if (b.classList.contains('on') !== playing){ b.classList.toggle('on', playing); b.setAttribute('aria-label', playing ? '暫停' : '播放'); replay(b, 'ring', 600); } }, 300);  // 兩個圖示互相變形 (CSS 的 d 屬性)
+setInterval(() => { const b = $('#btn-play'); if (b.classList.contains('on') !== playing){ const was = b.classList.contains('on'); b.classList.toggle('on', playing); b.setAttribute('aria-label', playing ? '暫停' : '播放'); replay(b, 'ring', 600); if (b._ready) meltIcon(b, was); } b._ready = true; }, 300);  // 兩個圖示互相變形 (CSS 的 d 屬性)
 // 設定分頁 (記住上次看的)
 let curTab = null;
 function setTab(name){
@@ -3050,7 +3052,7 @@ function initGlassThumbs(){
       }
       if (!on || !on.offsetWidth || !document.body.classList.contains('glass')){ th.style.opacity = 0; return; }
       th.style.opacity = 1;
-      moveJelly(th, {x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight}, on);
+      hopGlass(th, {x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight}, on, getComputedStyle(box).flexDirection.startsWith('row'));
     };
     box._place = place;
     new MutationObserver(place).observe(box, {subtree: true, attributes: true, attributeFilter: ['class']});
@@ -3077,6 +3079,186 @@ function moveJelly(el, r, on){
   el.animate([put(prev), {...put(mid), offset: .45}, put(r)], {duration: 340, easing: 'cubic-bezier(.3,.8,.3,1)'})
     .finished.then(() => { el.style.transition = tr; }, () => {});
 }
+// 玻璃泡泡：先縮成一顆圓泡泡，劃一道弧線跳到新的選項，落地扁一下再撐開
+function hopGlass(el, r, on, row){
+  const prev = el._r, put = (q, extra) => ({width: q.w + 'px', height: q.h + 'px', transform: `translate(${q.x}px, ${q.y}px)`, ...extra});
+  const moved = prev && el._on && el._on !== on && el._on.isConnected && (Math.abs(prev.x - r.x) > 1 || Math.abs(prev.y - r.y) > 1) && motionOK() && el.animate;
+  el._r = r; el._on = on;
+  const tr = el._tr ?? (el._tr = el.style.transition);
+  if (moved) el.style.transition = 'opacity .25s';
+  Object.assign(el.style, put(r), {opacity: 1});
+  if (!moved) return;
+  const rad = getComputedStyle(el).borderRadius;
+  const B = Math.max(14, Math.min(r.w, r.h, prev.w, prev.h) * .9);
+  const ball = (cx, cy, w, h) => ({x: cx - w / 2, y: cy - h / 2, w, h});
+  const pc = [prev.x + prev.w / 2, prev.y + prev.h / 2], nc = [r.x + r.w / 2, r.y + r.h / 2];
+  // 橫的一排往上跳，直的一排往右邊跳出去
+  const lift = Math.min(26, B * .8), mid = [(pc[0] + nc[0]) / 2 + (row ? 0 : lift), (pc[1] + nc[1]) / 2 - (row ? lift : 0)];
+  const sq = row ? [B + 12, B - 8, 0, 4] : [B - 8, B + 12, -4, 0];  // 落地：沿著跳的方向壓扁
+  el.getAnimations().forEach(a => a.cancel());
+  el.animate([
+    put(prev, {borderRadius: rad, easing: 'cubic-bezier(.4,0,.2,1)'}),
+    put(ball(pc[0], pc[1], B, B), {borderRadius: '999px', offset: .2, easing: 'cubic-bezier(.2,.6,.35,1)'}),
+    put(ball(mid[0], mid[1], row ? B - 4 : B + 4, row ? B + 4 : B - 4), {borderRadius: '999px', offset: .48, easing: 'cubic-bezier(.6,0,.85,.45)'}),
+    put(ball(nc[0] + sq[2], nc[1] + sq[3], sq[0], sq[1]), {borderRadius: '999px', offset: .7, easing: 'ease-out'}),
+    put(ball(nc[0], nc[1], B - 2, B + 2), {borderRadius: '999px', offset: .82, easing: 'ease-in-out'}),
+    put(r, {borderRadius: rad})], {duration: 660})
+    .finished.then(() => { el.style.transition = tr; }, () => {});
+}
+// 播放 / 暫停：舊圖示畫成點陣，一欄一欄往下拉長融化、最長那條斷成水珠；新圖示從上面掉進來壓扁一下
+const PP_D = {false: ['M8 4.5L14 8.1L14 15.9L8 19.5Z', 'M14 8.1L20.5 12L20.5 12L14 15.9Z'], true: ['M6.5 5L10.5 5L10.5 19L6.5 19Z', 'M13.5 5L17.5 5L17.5 19L13.5 19Z']};
+function meltIcon(b, was){
+  const svg = b.querySelector('svg'); if (!svg || !motionOK() || !b.offsetWidth) return;
+  b.querySelector('.meltc')?.remove();
+  const col = getComputedStyle(svg).color, BOX = b.offsetWidth, IC = svg.offsetWidth || svg.getBoundingClientRect().width * BOX / b.getBoundingClientRect().width || 24;
+  const DPR = Math.min(3, Math.max(2, devicePixelRatio || 1)), PX = Math.round(BOX * DPR), OFF = (BOX - IC) / 2;
+  const src = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${IC * DPR}" height="${IC * DPR}"><g fill="${col}" stroke="${col}" stroke-width="1.6" stroke-linejoin="round">${PP_D[was].map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
+  const img = new Image();
+  // 新圖示：先藏起來，等一下從上面掉進來
+  svg.getAnimations().forEach(a => a.cancel());
+  const drop = svg.animate([
+    {transform: 'translateY(-26px) scale(.92,1.12)', opacity: 0, easing: 'cubic-bezier(.55,0,1,.6)'},
+    {transform: 'translateY(0) scale(.95,1.07)', opacity: 1, offset: .52, easing: 'ease-out'},
+    {transform: 'translateY(1.5px) scale(1.22,.8)', offset: .66, easing: 'ease-in-out'},
+    {transform: 'translateY(0) scale(.96,1.04)', offset: .84},
+    {transform: 'none', opacity: 1}], {duration: 500, delay: 300, fill: 'backwards'});
+  img.onload = () => {
+    const raster = document.createElement('canvas'); raster.width = raster.height = PX;
+    raster.getContext('2d').drawImage(img, OFF * DPR, OFF * DPR);
+    const cv = document.createElement('canvas'); cv.width = cv.height = PX; cv.className = 'meltc'; b.appendChild(cv);
+    const ctx = cv.getContext('2d'), T = 720, BRK = .58;
+    const drips = Array.from({length: 4 + (Math.random() * 2 | 0)}, () => ({x: OFF + 2 + Math.random() * (IC - 4), w: 1.2 + Math.random() * 1.8, a: .5 + Math.random() * 1.2, d: Math.random() * .25}));
+    const big = drips.reduce((m, d) => d.a > m.a ? d : m, drips[0]); big.a = 2;
+    const ease = t => t * t * (3 - 2 * t), top = OFF * DPR, h = PX - top;
+    const tipAt = p => { const sag = ease(Math.min(1, p / .9)), q = Math.max(0, (p - big.d) / (1 - big.d)); return OFF + sag * 3 + IC * .8 * (1 + .1 * sag + big.a * q ** 1.6 * 1.5); };
+    const draw = p => {
+      ctx.clearRect(0, 0, PX, PX);
+      const sag = ease(Math.min(1, p / .9));
+      for (let x = 0; x < PX; x++){
+        const X = x / DPR; let st = .1 * sag;
+        for (const d of drips){
+          const q = Math.max(0, (p - d.d) / (1 - d.d)), g = (X - d.x) / d.w;
+          st += d.a * Math.exp(-g * g) * q ** 1.6 * 1.5 * (d === big && p > BRK ? 1 - .45 * (p - BRK) / (1 - BRK) : 1);
+        }
+        ctx.drawImage(raster, x, top, 1, h, x, top + sag * 3 * DPR, 1, h * (1 + st));
+      }
+      if (p > BRK){ const q = (p - BRK) / (1 - BRK); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(big.x * DPR, (tipAt(BRK) + 2 + q * q * 26) * DPR, 1.6 * DPR, 0, 7); ctx.fill(); }
+      cv.style.opacity = p < .5 ? 1 : Math.max(0, 1 - (p - .5) / .5);
+    };
+    const t0 = performance.now();
+    const tick = now => { const p = Math.min(1, (now - t0) / T); draw(p); if (p < 1 && cv.isConnected) requestAnimationFrame(tick); else cv.remove(); };
+    b._melt = draw;  // 測試用：可以直接畫某一格
+    draw(0); requestAnimationFrame(tick);
+  };
+  img.onerror = () => drop.finish();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src);
+}
+// 播放列的圓形按鈕：按在哪裡就從哪裡凹下去，放開像橡膠一樣彈回、扭幾下
+const fingerDent = (() => {
+  const st = new WeakMap(), G = .62;
+  // 沿著按鈕外框 (圓角矩形) 取點；每一點往中心推 d * 權重 (離按的方向越近推越多)
+  const outline = (w, h, rr, n) => {
+    const pts = [], L = [w - 2 * rr, Math.PI * rr / 2, h - 2 * rr, Math.PI * rr / 2, w - 2 * rr, Math.PI * rr / 2, h - 2 * rr, Math.PI * rr / 2];
+    const per = L.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < n; i++){
+      let s = per * i / n, k = 0;
+      while (k < 7 && s > L[k]){ s -= L[k]; k++; }
+      const P = (x, y) => pts.push([x, y]);
+      const arc = (cx, cy, a0) => { const a = a0 + (rr ? s / rr : 0); P(cx + rr * Math.cos(a), cy + rr * Math.sin(a)); };
+      [() => P(rr + s, 0), () => arc(w - rr, rr, -Math.PI / 2), () => P(w, rr + s), () => arc(w - rr, h - rr, 0),
+       () => P(w - rr - s, h), () => arc(rr, h - rr, Math.PI / 2), () => P(0, h - rr - s), () => arc(rr, rr, Math.PI)][k]();
+    }
+    return pts;
+  };
+  function shape(b, S){
+    const w = b.offsetWidth, h = b.offsetHeight, cx = w / 2, cy = h / 2;
+    const rr = Math.min(parseFloat(getComputedStyle(b).borderTopLeftRadius) || 0, w / 2, h / 2);
+    const dd = Math.max(0, S.d), bul = Math.max(0, -S.d) / Math.min(w, h);
+    const pts = outline(w, h, rr, 64).map(([x, y]) => {
+      let da = Math.atan2(y - cy, x - cx) - S.a; da = Math.atan2(Math.sin(da), Math.cos(da));
+      const g = Math.exp(-((da / G) ** 2)) * dd, len = Math.hypot(x - cx, y - cy) || 1;
+      return `${((x - (x - cx) / len * g) / w * 100).toFixed(2)}% ${((y - (y - cy) / len * g) / h * 100).toFixed(2)}%`;
+    });
+    b.style.clipPath = `polygon(${pts.join(',')})`;
+    const sx = 1 + bul * .5 + S.j * .06, sy = 1 + bul * .5 - S.j * .06;
+    b.style.transform = `scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
+    const ic = b.firstElementChild; if (ic) ic.style.translate = `${(-Math.cos(S.a) * dd * .3).toFixed(2)}px ${(-Math.sin(S.a) * dd * .3).toFixed(2)}px`;
+  }
+  function tick(b, now){
+    const S = st.get(b), dt = Math.min(.032, (now - S.last) / 1000); S.last = now;
+    for (let i = 0; i < 4; i++){
+      const q = dt / 4, w = 32, jw = 19, jz = .16;
+      S.dv += (w * w * (S.dT - S.d) - 2 * S.z * w * S.dv) * q; S.d += S.dv * q;
+      S.jv += (-jw * jw * S.j - 2 * jz * jw * S.jv) * q; S.j += S.jv * q;
+    }
+    if (S.down || Math.abs(S.dT - S.d) > .03 || Math.abs(S.dv) > .05 || Math.abs(S.j) > .002 || Math.abs(S.jv) > .003){ shape(b, S); S.raf = requestAnimationFrame(n => tick(b, n)); }
+    else { S.raf = 0; b.style.clipPath = b.style.transform = ''; if (b.firstElementChild) b.firstElementChild.style.translate = ''; }
+  }
+  const kick = (b, S) => { if (!S.raf){ S.last = performance.now(); S.raf = requestAnimationFrame(n => tick(b, n)); } };
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest?.('#transport button'); if (!b || b.disabled || e.button || !motionOK()) return;
+    const S = st.get(b) || {d: 0, dv: 0, dT: 0, z: .62, j: 0, jv: 0, a: -Math.PI / 2, raf: 0, last: 0};
+    st.set(b, S);
+    const r = b.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    S.a = Math.hypot(x, y) < Math.min(r.width, r.height) * .18 ? -Math.PI / 2 : Math.atan2(y, x);  // 按正中間：從上面凹
+    S.down = true; S.dT = Math.min(b.offsetWidth, b.offsetHeight) * .2; S.z = .62; kick(b, S);
+    const up = () => { removeEventListener('pointerup', up); removeEventListener('pointercancel', up); S.down = false; S.dT = 0; S.z = .14; S.jv += 2.6; kick(b, S); };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }, {passive: true});
+  return {st, shape};
+})();
+// 極光：一根根直立的光芒，下緣最亮、往上淡掉；重拍時從某個地方往上竄
+const aurora = (() => {
+  const cv = $('#aur-c'); if (!cv) return {surge(){}};
+  const ctx = cv.getContext('2d'), S = .5;
+  let W = 0, H = 0, surges = [], raf = 0, lastDraw = 0;
+  const CURT = [
+    {base: .84, amp: 18, h: .62, col: [34, 230, 168], f1: .009, s1: .35, f2: .023, s2: .22, a: .5},
+    {base: .74, amp: 24, h: .52, col: [123, 77, 255], f1: .007, s1: .27, f2: .018, s2: .31, a: .45},
+    {base: .93, amp: 14, h: .4, col: [31, 184, 255], f1: .012, s1: .41, f2: .029, s2: .18, a: .32}];
+  const sprites = CURT.map(c => {
+    const g = document.createElement('canvas'); g.width = 1; g.height = 128;
+    const x = g.getContext('2d'), gr = x.createLinearGradient(0, 128, 0, 0), [r, gg, b] = c.col;
+    gr.addColorStop(0, `rgba(${r},${gg},${b},0)`); gr.addColorStop(.06, `rgba(${Math.min(255, r + 120)},${Math.min(255, gg + 60)},${Math.min(255, b + 60)},1)`);
+    gr.addColorStop(.3, `rgba(${r},${gg},${b},.7)`); gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    x.fillStyle = gr; x.fillRect(0, 0, 1, 128); return g;
+  });
+  const on = () => document.body.dataset.look === 'aurora';
+  const size = () => { W = Math.max(1, Math.round(cv.offsetWidth * S)); H = Math.max(1, Math.round(cv.offsetHeight * S)); if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; } };
+  const env = d => d < 0 ? 0 : d < .18 ? d / .18 : Math.exp(-(d - .18) * 2.4);
+  function draw(t){
+    const mood = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mood')) || .5, sp = .6 + mood * .8;
+    ctx.clearRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter';
+    surges = surges.filter(u => t - u.t0 < 2.5);
+    let glow = 0; for (const u of surges) glow += u.k * env(t - u.t0) * .25;
+    CURT.forEach((c, ci) => {
+      for (let x = 0; x < W; x += 1.5){
+        const X = x / S, tt = t * sp;
+        const bottom = H * c.base + (Math.sin(X * c.f1 + tt * c.s1) * c.amp + Math.sin(X * c.f2 - tt * c.s2) * c.amp * .5) * S;
+        const n = .5 + .25 * Math.sin(X * .037 + tt * .9 + ci) + .25 * Math.sin(X * .101 - tt * 1.7 + ci * 2);
+        let boost = 0; for (const u of surges){ const dx = (x / W - u.x) / .07; boost += u.k * Math.exp(-dx * dx) * env(t - u.t0); }
+        const h = H * c.h * (.45 + .7 * n) * (1 + boost * .9);
+        const edge = Math.min(1, x / (W * .12), (W - x) / (W * .12));
+        ctx.globalAlpha = Math.max(0, Math.min(1, c.a * (.35 + .9 * n * n) * edge * (1 + glow + boost * .8)));
+        ctx.drawImage(sprites[ci], x, bottom - h, 1.6, h * 1.1);
+      }
+    });
+  }
+  // 最多 30 fps；看不到、不是極光風格、或系統關掉動畫時就停 (關動畫時畫一張靜止的)
+  const loop = now => {
+    raf = 0;
+    if (!on() || document.hidden) return;
+    if (!motionOK()){ size(); draw(4.2); return; }
+    if (now - lastDraw > 32){ lastDraw = now; draw(now / 1000); }
+    raf = requestAnimationFrame(loop);
+  };
+  const kick = () => { if (!raf && on()){ size(); raf = requestAnimationFrame(loop); } };
+  new MutationObserver(kick).observe(document.body, {attributes: true, attributeFilter: ['data-look']});
+  document.addEventListener('visibilitychange', kick);
+  addEventListener('resize', () => { if (on()){ size(); draw(performance.now() / 1000); } });
+  kick();
+  return {surge(k){ if (on() && motionOK()) surges.push({x: .15 + Math.random() * .7, k, t0: performance.now() / 1000}); }, draw};
+})();
 const placeAllThumbs = () => document.querySelectorAll('.seg, #set-tabs, #lyr-styles').forEach(b => b._place && b._place());
 // 游標光暈：記住滑鼠在按鈕上的位置
 document.addEventListener('pointermove', e => {
@@ -3228,6 +3410,7 @@ function onViz(m){
   const hit = e > beatAvg * 1.3 + .03 ? 1 : 0;   // 比平均大很多 = 重拍
   beatV = Math.max(beatV * .86, Math.min(1, e * 1.2) * .35 + hit * .6);
   updateMood(e, hit);
+  if (hit) aurora.surge(.55);  // 重拍：極光往上竄一下
   document.documentElement.style.setProperty('--beat', beatV.toFixed(3));
 }
 document.body.classList.add('beat');
@@ -3803,13 +3986,13 @@ $('#keys-open').onclick = e => { e.stopPropagation(); openKeys(); };
 document.addEventListener('change', e => {
   const sw = e.target.closest?.('.switch'); if (!sw) return;
   sw.classList.remove('anim'); void sw.offsetWidth; sw.classList.add('anim');
-  clearTimeout(sw._t); sw._t = setTimeout(() => sw.classList.remove('anim'), 450);
+  clearTimeout(sw._t); sw._t = setTimeout(() => sw.classList.remove('anim'), 650);
 });
 // 重新播一次某個動畫 class (連按也會每次都動)
 function replay(el, cls, ms){ if (!el || !motionOK()) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); clearTimeout(el['_' + cls]); el['_' + cls] = setTimeout(() => el.classList.remove(cls), ms); }
 // 按下圖示按鈕：圖示壓一下再彈回來
 document.addEventListener('pointerdown', e => {
-  const b = e.target.closest?.('.ibtn, #transport button'); if (!b || b.disabled) return;
+  const b = e.target.closest?.('.ibtn'); if (!b || b.disabled) return;
   replay(b.querySelector('.fi, svg') || b, 'ipop', 450);
 }, {passive: true});
 function shake(el){ if (!el || !motionOK()) return; el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 400); }

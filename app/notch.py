@@ -52,6 +52,7 @@ SS = 2                           # 膠囊內容的超取樣倍數
 WIN_W, WIN_H = 640, 236          # 視窗本身 (最大展開 + 邊緣)
 MIN_W, MAX_W, PILL_H = 196, 560, 36
 EXP_W, EXP_H, DEV_ROW = 460, 186, 36
+BLOOM_T = 0.45                   # 換頁時新頁從中間開出來要多久 (秒)
 DOTS_H = 14                      # 翻頁小圓點那一列
 EAR = 10                         # 頂端兩側往外彎的小弧
 FLOAT_GAP = 6                    # 浮動膠囊離螢幕上緣多遠 (dp)
@@ -1105,8 +1106,14 @@ class Notch:
         i = cs.index(self.card) if self.card in cs else 0
         j = max(0, min(len(cs) - 1, i + step))
         if j != i:
-            self.card = cs[j]
-            self.static_sig = None
+            self.set_card(cs[j])
+
+    def set_card(self, card):
+        """換頁 (點小圓點、箭頭、滾輪)：舊的那頁留著，新的從中間開花一樣長出來。"""
+        if card != self.card and self.expanded and animations_on() and not self.slide:
+            self.bloom = (self.card, time.perf_counter())
+        self.card = card
+        self.static_sig = None
 
     def draw_dots(self, dr, w, hit, y, ac):
         d = self.d
@@ -1356,7 +1363,16 @@ class Notch:
             return cl, chit
         cur, chit = content(self.card)
         sl = int(round(self.slide))
-        if sl and self.slide_card in self.cards():
+        bl = getattr(self, "bloom", None)
+        if bl and (sl or bl[0] not in self.cards() or bl[0] == self.card):
+            bl = self.bloom = None
+        if bl:
+            k = clamp((time.perf_counter() - bl[1]) / BLOOM_T, 0, 1)
+            old, _ = content(bl[0])
+            layer.alpha_composite(old)
+            self.bloom_reveal(layer, cur, k, self.accent(t) if t else (185, 166, 255), bg)
+            hit.update(chit)
+        elif sl and self.slide_card in self.cards():
             other, _ = content(self.slide_card)  # 拖曳 / 滑回定位中：旁邊那頁一起畫
             paste_clipped(layer, cur, sl, 0)
             paste_clipped(layer, other, sl - w if sl > 0 else sl + w, 0)
@@ -1392,6 +1408,36 @@ class Notch:
         self.hit = hit
         self.blend(pill, layer, alpha, (off, 0))
 
+    def bloom_reveal(self, layer, cur, k, ac, bg=None):
+        """新的那頁從中間的圓長大蓋過舊的；圓的邊緣有一圈主題色的光，舊的那頁稍微變暗。"""
+        w, h = cur.size
+        e = 1 - (1 - k) ** 3  # ease-out：一開始開得快，快蓋滿時放慢
+        R = e * (w * w + h * h) ** 0.5 / 2 + 1
+        cx, cy = w / 2, h / 2
+        if k < 1:
+            dim = Image.new("RGBA", (w, h), (0, 0, 0, int(70 * min(1, k * 3) * (1 - k))))
+            layer.alpha_composite(dim, (0, 0))
+        m = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(m).ellipse((cx - R, cy - R, cx + R, cy + R), fill=255)
+        m = ImageChops.multiply(m, cur.getchannel("A"))
+        piece = cur.copy()
+        piece.putalpha(m)
+        # 新頁底下先鋪膠囊底色 (有封面模糊背景就鋪那個)，舊頁才不會從新頁的透明處透出來
+        base = bg.crop((0, 0, w, h)) if bg is not None else Image.new("RGBA", (w, h), tuple(self.fillc[:3]) + (255,))
+        fill = Image.new("RGBA", (w, h), tuple(self.fillc[:3]) + (255,))
+        fill.alpha_composite(base)
+        bm = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(bm).ellipse((cx - R, cy - R, cx + R, cy + R), fill=255)
+        fill.putalpha(bm)
+        layer.alpha_composite(fill)
+        layer.alpha_composite(piece)
+        if k < 1:
+            ring = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            a = int(230 * (1 - k) ** .7)
+            ImageDraw.Draw(ring).ellipse((cx - R, cy - R, cx + R, cy + R), outline=tuple(ac[:3]) + (a,), width=max(3, self.d(2.5)))
+            ring = ring.filter(ImageFilter.GaussianBlur(self.d(1.5)))
+            layer.alpha_composite(ring)
+
     def rim(self, pill, color, strength, r):
         """膠囊邊緣跟著音樂亮起來 (畫在膠囊裡面，不會擋到滑鼠)。"""
         a = int(clamp(strength, 0, 1) * 200)
@@ -1410,7 +1456,7 @@ class Notch:
     def blend(dst, layer, alpha, at=(0, 0)):
         if alpha < 0.999:
             layer.putalpha(layer.getchannel("A").point(lambda v: int(v * alpha)))
-        dst.alpha_composite(layer, at)
+        paste_clipped(dst, layer, at[0], at[1])
 
     def bubble_kind(self):
         """第二顆泡泡要顯示什麼：計時中 > 有裝置在充電。展開時收回膠囊裡。"""
@@ -1711,7 +1757,7 @@ class Notch:
                 elif name == "devices_main" and self.runtime.get("open_devices"):
                     self.runtime["open_devices"]()
                 elif name.startswith("card:"):
-                    self.card = name[5:]
+                    self.set_card(name[5:])
                 elif name in ("flip_prev", "flip_next"):
                     self.flip(-1 if name == "flip_prev" else 1)
                 elif name.startswith(("cal_", "day:")):
@@ -1812,7 +1858,13 @@ class Notch:
             if abs(self.slide) < 1:
                 self.slide, self.slide_card = 0.0, None
             self.static_sig = None
-        return self.step_dots(dt) or bool(self.slide) or self.dragging
+        bl = getattr(self, "bloom", None)
+        if bl and time.perf_counter() - bl[1] > BLOOM_T:
+            self.bloom = bl = None
+            self.static_sig = None
+        if bl:
+            self.static_sig = None
+        return self.step_dots(dt) or bool(self.slide) or self.dragging or bool(bl)
 
     def step_dots(self, dt):
         """翻頁小圓點像尺蠖：前端先伸到新的那格，前端快到了後端才收過去 (約 0.35 秒)。跳越遠伸越長。"""
@@ -1858,6 +1910,8 @@ class Notch:
             return
         px, py = self.cursor()
         w, h = self.cw, self.ch
+        if self.expanded:
+            w, h = max(w, self.px(EXP_W)), max(h, self.px(self.exp_height()))
         m = self.px(10) if self.expanded else 0
         mv = m
         shape = self.shape()
@@ -1996,9 +2050,9 @@ class Notch:
             time.sleep(max(0.002, delay - (time.perf_counter() - t0)))
 
     @staticmethod
-    def spring(x, v, target, dt):
-        """有一點點回彈的彈簧 (像手機的動態島)。"""
-        k, c = 380.0, 30.0
+    def spring(x, v, target, dt, w0=None, zeta=None):
+        """有一點點回彈的彈簧 (像手機的動態島)。給 w0 / zeta 就用那組 (例如展開時的 Wobbly)。"""
+        k, c = (380.0, 30.0) if w0 is None else (w0 * w0, 2 * zeta * w0)
         steps = max(1, int(dt / (1 / 240)))
         h = dt / steps
         for _ in range(steps):
@@ -2073,8 +2127,15 @@ class Notch:
             tw, th = self.collapsed_size(t, text)
         if self.cw is None:
             self.cw, self.ch = float(tw), float(th)
-        self.cw, self.vw = self.spring(self.cw, self.vw, tw, dt)
-        self.ch, self.vh = self.spring(self.ch, self.vh, th, dt)
+        # 展開 / 收起的那一下用 Wobbly 彈簧 (ζ≈0.3，衝過頭約 37%、晃一秒左右)；收起稍微硬一點
+        if self.expanded != getattr(self, "_wob_dir", self.expanded):
+            self.wob_until = now + 1.6
+        self._wob_dir = self.expanded
+        wob = (13.0, 0.3) if self.expanded else (16.0, 0.45)
+        if not animations_on() or now > getattr(self, "wob_until", 0):
+            wob = (None, None)
+        self.cw, self.vw = self.spring(self.cw, self.vw, tw, dt, *wob)
+        self.ch, self.vh = self.spring(self.ch, self.vh, th, dt, *wob)
         self.ch = max(self.ch, self.px(BAR_H if shape == "bar" else PILL_H) * 0.9)
         if shape == "bar":
             self.thin_k = clamp((self.px(PILL_H) - self.ch) / max(1, self.px(PILL_H) - self.px(BAR_H)), 0, 1)
