@@ -19,6 +19,10 @@
 /* 歌詞字體：使用者在「設定 → 外觀 → 字體」選的會直接寫在 body 上；沒選就跟著質感的介面字體。按鈕、設定等介面一直用 --font */
 body{--lfont:var(--font)}
 [hidden]{display:none!important}
+/* 鍵盤操作 (Tab) 時的焦點框：跟著主題的強調色；滑鼠點的時候不會出現 */
+:where(button,a,summary,select,[tabindex],input[type=range],input[type=checkbox],input[type=color],.line):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.switch input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+:where(input[type=text],input[type=search],input:not([type]),textarea):focus-visible{outline:none}
 html,body{height:100%;overflow:hidden;background:var(--bg0);color:var(--fg);font-family:var(--font);-webkit-font-smoothing:antialiased}
 
 /* ───── 背景 ───── */
@@ -71,10 +75,10 @@ html.mica #grain{display:none}
 .dialog .msg{font:500 13px var(--font);color:var(--dim);min-height:18px}
 .dialog .msg.err{color:#ff8a8a}
 #lyr-results{display:flex;flex-direction:column;gap:4px}
-#lyr-results button{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid transparent;background:rgba(var(--ink),.04);color:var(--fg);cursor:pointer}
+#lyr-results button{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid transparent;background:rgba(var(--ink),.04);color:var(--fg);cursor:pointer}
 #lyr-results button:hover{background:rgba(var(--ink),.1);border-color:var(--glass-b)}
 #lyr-results button:disabled{opacity:.5}
-#lyr-results .src{font:700 11px var(--font);padding:3px 8px;border-radius:6px;white-space:nowrap}
+#lyr-results .src{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis;font:700 11px var(--font);padding:3px 8px;border-radius:6px;white-space:nowrap}  /* 標籤欄固定寬：每一列歌名從同一個位置開始 */
 #lyr-results .src.lrclib{background:#2f6f5e}#lyr-results .src.netease{background:#a3262a}#lyr-results .src.kugou{background:#1f5fbf}#lyr-results .src.qq{background:#1f9d55}#lyr-results .src.lyricsplus{background:#c2185b}
 #lyr-results .t{display:block;font:700 15px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lyr-results .a{display:block;font:500 12px var(--font);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -250,9 +254,9 @@ kbd{font:600 11px var(--font);padding:2px 6px;border-radius:5px;background:rgba(
 .cfg-in:focus{border-color:rgba(185,166,255,.6)}
 #share-name{width:180px;height:32px;padding:0 10px;border-radius:9px;border:1px solid var(--glass-b);background:rgba(var(--ink),.06);color:var(--fg);font:500 13px var(--font);outline:none}
 /* ───── 快捷鍵表 ───── */
-#keys-dialog .dialog{width:min(560px,calc(100vw - 32px))}
+#keys-dialog .dialog{width:min(480px,calc(100vw - 32px))}
 #keys-dialog header h2{font:700 18px var(--font);margin:0 auto 0 6px}
-.keys{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;padding:4px 18px 18px;overflow:auto}
+.keys{display:grid;grid-template-columns:1fr;gap:0;padding:4px 20px 18px;overflow:auto}  /* 一欄：動作在左、按鍵在右，每列都對齊 */
 .keys h4{grid-column:1/-1;margin:12px 0 2px;font:700 12px var(--font);letter-spacing:.06em;color:var(--dim)}
 .keys div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;font:500 13px var(--font);color:rgba(var(--ink),.85);border-bottom:1px solid rgba(var(--ink),.05)}
 .keys kbd{white-space:nowrap}
@@ -311,6 +315,11 @@ body.focus .line{font-size:clamp(30px,4.2vw,64px)}
   #artist{font-size:14px}
   #progress,#controls{width:100%}
   .line{font-size:24px}
+  /* 窄的時候把空間留給歌詞：提示收起來；歌詞來源平常也收起來 (「歌詞」選單的「其他版本」看得到)，
+     有狀態訊息、AI 正在聽、或有「恢復自動」這類按鈕時才出現 */
+  #left #tip{display:none}
+  #lyr-src:not([data-old]):not(:has(button,.ai-dot,#aa-st:not(:empty))){display:none}
+  .ibtn{min-width:0;flex:1;padding:6px 2px}
 }
 @media (prefers-reduced-motion:reduce){.blob{animation:none}#lyrics,.line{transition:none}}
 
@@ -436,6 +445,11 @@ body.settings-only #settings h2{display:none}
 /* 壓在專輯背景上的小字：加一點點跟底色反向的陰影，亮的封面也看得清楚 */
 #lyr-src,#tip,.times{text-shadow:0 1px 3px rgba(var(--shade),.55)}
 #tip[hidden]{display:none}
+/* 介面裡的小圖示 (Segoe Fluent Icons)，跟文字排在一起 */
+.lbl-i{display:inline-flex;align-items:center;gap:8px}
+.lbl-i .fi{font-size:15px;width:18px;text-align:center;opacity:.8}
+#status-actions .chip .fi,#unlock .fi,.q-btn .fi,.dialog header .tab .fi,#conn .fi{font-size:13px;margin-right:6px;vertical-align:-1px}
+#tip .fi{font-size:12px;margin-right:6px;vertical-align:-1px;color:var(--accent)}
 body.mini #tip,body[data-layout="immersive"] #tip,body.focus #tip{display:none}
 #lyr-menu{position:fixed;z-index:12;display:none;min-width:250px;padding:6px;border-radius:14px;background:rgba(var(--panel),.92);
   border:1px solid var(--glass-b);backdrop-filter:blur(24px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
@@ -654,7 +668,8 @@ body[data-ls="pop"] .line.active{animation:lyrpop .55s cubic-bezier(.3,1.6,.5,1)
 body[data-ls="pop"] .line.active .txt{filter:drop-shadow(0 0 14px color-mix(in srgb,var(--accent) 60%,transparent))}
 @keyframes lyrpop{0%{transform:scale(.88)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
 /* 風格選擇卡片 */
-#themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px}
+#themes{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}  /* 12 個剛好排滿：寬 6 欄、窄 4 欄 */
+@container (max-width:540px){#themes{grid-template-columns:repeat(4,1fr)}}
 #themes button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px;border-radius:12px;border:1px solid var(--glass-b);background:var(--glass);
   color:var(--fg);font:600 12px var(--font);cursor:pointer}
 #themes button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
@@ -872,6 +887,12 @@ body.beat .line.active .txt{text-shadow:0 0 calc(var(--beat,0) * (14px + var(--m
 /* ═════════════ 設計風格 (body[data-look]) ═════════════
    每個風格只改「形狀、材質、字體」；顏色大多沿用主題，少數風格 (瑞士、粗獷、CRT、水墨) 有自己的配色 */
 #ui-looks.looks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+/* 先只放 6 種常用的質感；其他的按「更多質感」才展開 (正在用的那個一定看得到) */
+#ui-looks:not(.all) > button:nth-of-type(n+7):not(.on){display:none!important}
+.more-looks{align-self:center;margin-top:8px;height:28px;padding:0 12px;border:0;border-radius:999px;background:rgba(var(--ink),.07);color:var(--dim);font:600 12px var(--font);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.more-looks:hover{background:rgba(var(--ink),.12);color:var(--fg)}
+.more-looks .fi{font-size:10px;transition:transform .2s}
+.more-looks[aria-expanded="true"] .fi{transform:rotate(180deg)}
 #ui-looks.looks > button{height:auto;min-height:48px;padding:7px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.2}
 #ui-looks.looks > button small{font:400 10.5px var(--font);color:var(--dim);opacity:.9}
 #ui-looks.looks > button.on small{color:inherit;opacity:.7}
@@ -1364,7 +1385,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
     <div id="idle"><div class="clock"></div><div class="date"></div><h4 hidden>最近播放</h4><div class="recent"></div></div>
     <div id="lyrics"></div>
     <div id="status"><span id="status-text">正在連線…</span><small id="status-sub"></small>
-      <div id="status-actions"><button class="chip primary" data-open="search">🔍 手動搜尋歌詞</button><button class="chip" data-open="paste">📋 貼上歌詞 / 匯入 LRC</button></div></div>
+      <div id="status-actions"><button class="chip primary" data-open="search"><span class="fi">&#xE721;</span>手動搜尋歌詞</button><button class="chip" data-open="paste"><span class="fi">&#xE77F;</span>貼上歌詞 / 匯入 LRC</button></div></div>
   </section>
 </main>
 
@@ -1403,7 +1424,8 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
       <div class="pv-meta"><div class="pv-l">上一句的歌詞在這裡</div><div class="pv-l on">現在唱到的這一句</div><div class="pv-l">下一句的歌詞</div>
         <div class="pv-btn"><i style="width:46%"></i><i style="width:30%"></i></div></div></div>
   </section>
-  <section class="grp"><h3>風格</h3>
+  <section class="grp"><h3>配色</h3>
+    <p class="desc">整個介面的顏色。</p>
     <div class="card"><div id="themes">
       <button data-theme="night"><span class="sw" style="background:linear-gradient(135deg,#2a1f5c,#0b0b12)"><b style="background:#fff"></b><i style="background:#fff"></i></span>夜光</button>
       <button data-theme="dawn"><span class="sw" style="background:linear-gradient(135deg,#dfe4f3,#f7f2fa)"><b style="background:#17172a"></b><i style="background:#6a4cff"></i></span>晨霧</button>
@@ -1419,10 +1441,12 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
       <button data-theme="matcha"><span class="sw" style="background:linear-gradient(135deg,#e3ebd3,#f3f5ea)"><b style="background:#2f3d24"></b><i style="background:#5a8f3c"></i></span>抹茶</button>
     </div></div>
   </section>
-  <section class="grp"><h3>介面質感與版面</h3>
+  <section class="grp"><h3>質感與版面</h3>
+    <p class="desc">質感是按鈕、面板的樣子 (配色不變)；版面是封面和歌詞怎麼擺。</p>
     <div class="card">
       <div class="row col">質感
-        <div class="seg looks" id="ui-looks"><button data-look="glass"><b>✨ 玻璃</b><small>Liquid Glass</small></button><button data-look="flat"><b>簡潔</b><small>純色、少裝飾</small></button><button data-look="fluent"><b>Fluent</b><small>Win11 壓克力</small></button><button data-look="material"><b>Material</b><small>大圓角色調</small></button><button data-look="neu"><b>新擬物</b><small>同色凸起凹下</small></button><button data-look="clay"><b>黏土</b><small>圓鼓鼓粉彩</small></button><button data-look="bento"><b>便當格</b><small>一格一格磚</small></button><button data-look="swiss"><b>瑞士</b><small>網格・紅・直角</small></button><button data-look="editorial"><b>雜誌</b><small>襯線・細線</small></button><button data-look="brutal"><b>粗獷</b><small>粗框硬陰影</small></button><button data-look="skeuo"><b>擬物</b><small>金屬・皮革</small></button><button data-look="y2k"><b>Y2K</b><small>鉻・彩虹全像</small></button><button data-look="crt"><b>復古 CRT</b><small>綠磷光掃描線</small></button><button data-look="aurora"><b>極光</b><small>流動色帶</small></button><button data-look="ink"><b>水墨</b><small>黑白・宣紙</small></button></div>
+        <div class="seg looks" id="ui-looks"><button data-look="glass"><b>玻璃</b><small>Liquid Glass</small></button><button data-look="flat"><b>簡潔</b><small>純色、少裝飾</small></button><button data-look="fluent"><b>Fluent</b><small>Win11 壓克力</small></button><button data-look="material"><b>Material</b><small>大圓角色調</small></button><button data-look="neu"><b>新擬物</b><small>同色凸起凹下</small></button><button data-look="clay"><b>黏土</b><small>圓鼓鼓粉彩</small></button><button data-look="bento"><b>便當格</b><small>一格一格磚</small></button><button data-look="swiss"><b>瑞士</b><small>網格・紅・直角</small></button><button data-look="editorial"><b>雜誌</b><small>襯線・細線</small></button><button data-look="brutal"><b>粗獷</b><small>粗框硬陰影</small></button><button data-look="skeuo"><b>擬物</b><small>金屬・皮革</small></button><button data-look="y2k"><b>Y2K</b><small>鉻・彩虹全像</small></button><button data-look="crt"><b>復古 CRT</b><small>綠磷光掃描線</small></button><button data-look="aurora"><b>極光</b><small>流動色帶</small></button><button data-look="ink"><b>水墨</b><small>黑白・宣紙</small></button></div>
+        <button type="button" class="more-looks" id="more-looks" aria-expanded="false">更多質感 (9 種) <span class="fi">&#xE70D;</span></button>
       </div>
       <div class="row col">版面
         <div class="seg five" id="layouts"><button data-layout="classic" title="封面在左、歌詞在右">經典</button><button data-layout="mirror" title="歌詞在左、封面在右">鏡像</button>
@@ -1581,15 +1605,15 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
   <section class="grp"><h3>展開後可以翻頁</h3>
     <p class="desc">膠囊展開後，按住滑鼠往左 / 往右拖就能翻頁 (觸控板兩指左右滑也可以)；滑鼠移到左右邊緣會浮出大箭頭，下面的小圓點也能點。滾輪一直都是調音樂音量。沒在播歌時展開會直接打開月曆。</p>
     <div class="card">
-      <label class="row" title="今天、農曆、國定假日和節日；點日期看那天，左右箭頭換月">📅 月曆 <span class="switch"><input type="checkbox" data-card="calendar"><span></span></span></label>
-      <label class="row" title="今天聽了幾首、多久、最常聽的歌手，還有最近 7 天。只存在這台電腦">🎧 今天聽了什麼 <span class="switch"><input type="checkbox" data-card="today"><span></span></span></label>
-      <label class="row" title="現在的天氣和接下來幾小時，資料來自 Open-Meteo (免費、不用註冊)">🌤 天氣 <span class="switch"><input type="checkbox" data-card="weather"><span></span></span></label>
+      <label class="row" title="今天、農曆、國定假日和節日；點日期看那天，左右箭頭換月"><span class="lbl-i"><span class="fi">&#xE787;</span>月曆</span> <span class="switch"><input type="checkbox" data-card="calendar"><span></span></span></label>
+      <label class="row" title="今天聽了幾首、多久、最常聽的歌手，還有最近 7 天。只存在這台電腦"><span class="lbl-i"><span class="fi">&#xE7F6;</span>今天聽了什麼</span> <span class="switch"><input type="checkbox" data-card="today"><span></span></span></label>
+      <label class="row" title="現在的天氣和接下來幾小時，資料來自 Open-Meteo (免費、不用註冊)"><span class="lbl-i"><span class="fi">&#xE753;</span>天氣</span> <span class="switch"><input type="checkbox" data-card="weather"><span></span></span></label>
       <label class="row" id="weather-row" title="只會把這個城市的位置送給 Open-Meteo 查天氣"><span style="white-space:nowrap">　城市</span>
         <span style="display:flex;gap:6px;align-items:center;min-width:0"><input type="text" class="cfg-in" id="weather-city" placeholder="例如：臺北、高雄、Tokyo" maxlength="40" autocomplete="off" style="width:170px;min-width:0;flex:1"><button class="chip" id="weather-set" style="white-space:nowrap;flex-shrink:0">設定</button></span></label>
       <p class="hint" id="weather-msg"></p>
       <label class="row" title="城市在台灣時，直接向中央氣象署查即時觀測和預報 (不用申請帳號)；有颱風、豪雨、低溫、強風這些特報時膠囊會跳出來提醒 (遊戲中也會)">台灣：中央氣象署資料和特報提醒 <span class="switch"><input type="checkbox" id="weather-alerts"><span></span></span></label>
-      <label class="row" title="CPU、記憶體、網路速度，玩遊戲時順便看">💻 電腦狀態 <span class="switch"><input type="checkbox" data-card="system"><span></span></span></label>
-      <label class="row" title="開台多久、今天唱了幾首、點歌單的下一首。只在「今天開什麼台」不是「不在直播」時出現">🎤 直播資訊 <span class="switch"><input type="checkbox" data-card="stream"><span></span></span></label>
+      <label class="row" title="CPU、記憶體、網路速度，玩遊戲時順便看"><span class="lbl-i"><span class="fi">&#xE7F8;</span>電腦狀態</span> <span class="switch"><input type="checkbox" data-card="system"><span></span></span></label>
+      <label class="row" title="開台多久、今天唱了幾首、點歌單的下一首。只在「今天開什麼台」不是「不在直播」時出現"><span class="lbl-i"><span class="fi">&#xE720;</span>直播資訊</span> <span class="switch"><input type="checkbox" data-card="stream"><span></span></span></label>
     </div>
   </section>
   </div>
@@ -1604,7 +1628,7 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
       <div class="row col">位置
         <div class="seg" id="presets">
           <button data-p="bottom-left">左下</button><button data-p="bottom-center">下方中間</button><button data-p="bottom-right">右下</button>
-          <button data-p="top-center">上方中間</button><button data-p="custom">自訂</button><button id="unlock">🔓 拖曳</button>
+          <button data-p="top-center">上方中間</button><button data-p="custom">自訂</button><button id="unlock"><span class="fi">&#xE785;</span>拖曳</button>
         </div>
       </div>
     </div>
@@ -1735,12 +1759,12 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
 <div class="modal" id="q-dialog" role="dialog" aria-label="點歌">
   <div class="dialog">
     <header><h2>點歌</h2>
-      <button class="q-btn" id="q-board" title="給自己看的小視窗：點歌、待唱、誰問了歌名；唱歌時顯示大字歌詞。觀眾看不到" style="margin-right:12px">📋 打開直播看板</button>
+      <button class="q-btn" id="q-board" title="給自己看的小視窗：點歌、待唱、誰問了歌名；唱歌時顯示大字歌詞。觀眾看不到" style="margin-right:12px"><span class="fi">&#xE8A7;</span>打開直播看板</button>
       <label class="q-openpill" title="關掉時，觀眾點歌會收到「現在沒有開放點歌」"><span id="q-open-lbl">開放點歌</span><span class="switch"><input type="checkbox" id="q-open"><span></span></span></label>
       <button class="x" id="q-close" aria-label="關閉">×</button></header>
     <div class="body">
-      <div class="q-modes" id="q-modes"><button data-m="sing"><span>🎤</span>唱歌台</button><button data-m="chat"><span>💬</span>聊天台</button>
-        <button data-m="draw"><span>🎨</span>畫畫台</button><button data-m="game"><span>🎮</span>遊戲台</button><button data-m="off"><span>⏻</span>不在直播</button></div>
+      <div class="q-modes" id="q-modes"><button data-m="sing"><span class="fi">&#xE720;</span>唱歌台</button><button data-m="chat"><span class="fi">&#xE8BD;</span>聊天台</button>
+        <button data-m="draw"><span class="fi">&#xE790;</span>畫畫台</button><button data-m="game"><span class="fi">&#xE7FC;</span>遊戲台</button><button data-m="off"><span class="fi">&#xE7E8;</span>不在直播</button></div>
       <p class="q-modehint" id="q-modehint"></p>
       <div class="q-stats">
         <div class="q-stat" title="舞台 (或 OBS 歌詞畫面) 開著的時候，每播完一首歌自動加一；早上 6 點重新算">
@@ -1815,13 +1839,13 @@ body[data-layout="vinyl"] #cover,body[data-layout="vinyl"] #cover-wrap,body[data
     <div class="keys" id="keys-list"></div>
   </div>
 </div>
-<div id="conn">⚠ 與本機伺服器斷線，重新連線中…</div>
+<div id="conn"><span class="fi">&#xE7BA;</span> 與本機伺服器斷線，重新連線中…</div>
 <div id="tour" role="dialog" aria-modal="true" aria-labelledby="tour-h"><div class="shade"></div><div class="hole" hidden></div>
   <div class="card"><h3 id="tour-h"></h3><p id="tour-p"></p>
     <div class="foot"><span class="dots" id="tour-dots"></span><button class="skip" id="tour-skip">略過</button><button class="back" id="tour-back">上一步</button><button class="next" id="tour-next">下一步</button></div></div></div>
 <div class="modal" id="lyr-dialog" role="dialog" aria-label="找歌詞">
   <div class="dialog">
-    <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="lyr-close" aria-label="關閉">×</button></header>
+    <header><button class="tab on" data-tab="search"><span class="fi">&#xE721;</span>搜尋</button><button class="tab" data-tab="paste"><span class="fi">&#xE77F;</span>貼上 / 匯入</button><button class="x" id="lyr-close" aria-label="關閉">×</button></header>
     <div class="body" data-pane="search">
       <form class="q" id="lyr-form"><input type="text" id="q-title" placeholder="歌名"><input type="text" id="q-artist" placeholder="歌手 (可留空)"><button class="btn" type="submit">搜尋</button></form>
       <div class="msg" id="lyr-msg">同時搜尋 LRCLIB、網易雲、酷狗、QQ音樂、Apple Music。點一個結果就會套用，並記住這首歌的選擇。</div>
@@ -1986,7 +2010,7 @@ const tipsOn = () => { try { return localStorage.getItem('hummi.tips') !== '0'; 
 function nextTip(){
   const el = $('#tip'); if (!el) return;
   el.hidden = !tipsOn();
-  el.textContent = '💡 ' + TIPS[tipN++ % TIPS.length];
+  el.innerHTML = '<span class="fi">&#xEA80;</span>'; el.append(TIPS[tipN++ % TIPS.length]);
 }
 function onTrackChange(t){
   nextTip();
@@ -2089,7 +2113,7 @@ function setStatus(text, sub='', spin=false, actions=false){
 let aaListening = null;  // 正在聽伴奏比對時間的那首 (track_id)
 function aaShow(){
   const el = $('#aa-st');
-  if (el) el.textContent = aaListening && aaListening === track?.track_id && lyr?.align?.auto !== 'audio' ? '・🎧 正在聽伴奏比對時間…' : '';
+  if (el) el.textContent = aaListening && aaListening === track?.track_id && lyr?.align?.auto !== 'audio' ? '・正在聽伴奏比對時間…' : '';
 }
 function renderLyrics(){
   els.lyrics.innerHTML = ''; lineEls = []; activeIdx = -2;
@@ -2245,7 +2269,7 @@ function syncSettings(force){
   $('#autostart').checked = autostart; $('#autostart').disabled = !canAutostart;
   $('#autostart-row').classList.toggle('disabled', !canAutostart);
   $('#autostart-row').title = canAutostart ? '' : '安裝成應用程式 (.exe) 後才能設定';
-  $('#unlock').textContent = unlocked ? '🔒 鎖定' : '🔓 拖曳';
+  $('#unlock').innerHTML = unlocked ? '<span class="fi">&#xE72E;</span>鎖定' : '<span class="fi">&#xE785;</span>拖曳';
 }
 panel.querySelectorAll('[data-k]').forEach(el => {
   el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
@@ -2365,7 +2389,9 @@ addEventListener('keydown', e => {
   else if (low === 'c') $('#tb-mini')?.click();
   else if (low === 't') $('#tb-pin')?.click();
 });
-addEventListener('resize', () => activeIdx = -2);
+let rsTimer = 0;  // 視窗大小變了：馬上重排一次，停下來之後再排一次 (版面要等一下才會排好)
+addEventListener('resize', () => { activeIdx = -2; clearTimeout(rsTimer); rsTimer = setTimeout(() => activeIdx = -2, 250); });
+document.fonts?.addEventListener?.('loadingdone', () => activeIdx = -2);
 
 // 來源選單
 const menu = $('#menu');
@@ -3515,16 +3541,16 @@ function onWeatherCity(m){
 }
 document.querySelectorAll('[data-cap]').forEach(i => i.onchange = () => { apEdit = performance.now(); send({type: 'capture_hide', key: i.dataset.cap, value: i.checked}); });
 const KEYS_APP = [
-  ['播放', [['空白鍵', '播放 / 暫停'], ['Ctrl + → / ←', '下一首 / 上一首'], ['↑ / ↓', '音樂音量'], ['M', '一鍵壓低音樂 / 恢復']]],
-  ['歌詞', [['A', '對齊這首歌詞 (聽到一句開始唱時點那一句)'], ['← / →', '這首歌詞提早 / 延後 0.25 秒'], ['Shift + ← / →', '所有歌一起提早 / 延後 0.25 秒'],
-           ['R', '重新找歌詞'], ['Ctrl + F 或 /', '手動搜尋歌詞'], ['Ctrl + K', '用一句歌詞找歌']]],
-  ['畫面', [['H', '只看歌詞'], ['F', '全螢幕'], ['S', '舞台'], ['D', '電量'], ['C', '縮成膠囊 (收起主視窗)'], ['T', '視窗置頂'], ['Ctrl + ,', '設定'], ['Ctrl + + / −', '介面放大 / 縮小'], ['?', '這個快捷鍵表'], ['Esc', '關閉選單 / 視窗']]],
+  ['播放', [['空白鍵', '播放 / 暫停'], ['Ctrl + ← / →', '上一首 / 下一首'], ['↑ / ↓', '音樂音量'], ['M', '一鍵壓低音樂 / 恢復']]],
+  ['歌詞', [['A', '對齊這首歌詞'], ['← / →', '這首歌詞提早 / 延後 0.25 秒'], ['Shift + ← / →', '所有歌一起提早 / 延後 0.25 秒'],
+           ['R', '重新找歌詞'], ['Ctrl + F、/', '手動搜尋歌詞'], ['Ctrl + K', '用一句歌詞找歌']]],
+  ['畫面', [['H', '只看歌詞'], ['F', '全螢幕'], ['S', '舞台'], ['D', '電量'], ['C', '縮成膠囊'], ['T', '視窗置頂'], ['Ctrl + ,', '設定'], ['Ctrl + + / −', '介面放大 / 縮小'], ['?', '這個快捷鍵表'], ['Esc', '關閉選單 / 視窗']]],
 ];
-const KEYS_GLOBAL = [['Ctrl + Alt + P', '播放 / 暫停'], ['Ctrl + Alt + . / ,', '下一首 / 上一首'], ['Ctrl + Alt + ↑ / ↓', '音樂音量'], ['Ctrl + Alt + M', '一鍵壓低音樂 / 恢復'],
+const KEYS_GLOBAL = [['Ctrl + Alt + P', '播放 / 暫停'], ['Ctrl + Alt + , / .', '上一首 / 下一首'], ['Ctrl + Alt + ↑ / ↓', '音樂音量'], ['Ctrl + Alt + M', '一鍵壓低音樂 / 恢復'],
   ['Ctrl + Alt + W', '主視窗 顯示 / 隱藏'], ['Ctrl + Alt + S', '打開舞台'], ['Ctrl + Alt + A', '歌詞對齊：聽到一句剛開始唱時按 (對到最近的一句，適合差一點點的時候)']];
 const KEYS_OVERLAY = [['Ctrl + Alt + H', '隱藏 / 顯示浮動歌詞'], ['Ctrl + Alt + L', '解鎖浮動歌詞 (可拖曳)'], ['Ctrl + Alt + ← / →', '這首歌詞提早 / 延後 0.25 秒']];
 // 直播看板、舞台的鍵跟主視窗一樣 (F 全螢幕、Ctrl + F 或 / 搜尋、← → 這首、Shift + ← → 所有歌、A 對齊)
-const KEYS_BOARD = [['F', '全螢幕'], ['Ctrl + F 或 /', '搜尋 / 換歌詞'], ['A', '對齊這首歌詞'], ['← / →', '這首歌詞提早 / 延後'], ['Shift + ← / →', '所有歌一起提早 / 延後'],
+const KEYS_BOARD = [['F', '全螢幕'], ['Ctrl + F、/', '搜尋 / 換歌詞'], ['A', '對齊這首歌詞'], ['← / →', '這首歌詞提早 / 延後'], ['Shift + ← / →', '所有歌一起提早 / 延後'],
   ['V', '多行 / 單句 (直播看板)'], ['B', '淺色 / 深色背景 (直播看板)'], ['+ / −', '字放大 / 縮小 (直播看板)'], ['T', '視窗置頂 (直播看板)'], ['P', '打開直播看板 (在舞台上按)']];
 $('#tips-on').checked = tipsOn();
 $('#tips-on').onchange = e => { try { localStorage.setItem('hummi.tips', e.target.checked ? '1' : '0'); } catch {} nextTip(); };
@@ -3693,7 +3719,53 @@ $('#diag-btn').onclick = async () => {
 $('#hotkeys-on').onchange = e => { hotkeysEdit = performance.now(); send({type: 'hotkeys', value: e.target.checked}); };
 $('#music-only').onchange = e => { musicOnlyEdit = performance.now(); send({type: 'music_only', value: e.target.checked});
   $('#browser-music-row').classList.toggle('disabled', !e.target.checked); };
+$('#more-looks').onclick = () => { const on = $('#ui-looks').classList.toggle('all'); $('#more-looks').setAttribute('aria-expanded', on);
+  $('#more-looks').firstChild.textContent = on ? '收起 ' : '更多質感 (9 種) '; };
 $('#browser-music').onchange = e => { musicOnlyEdit = performance.now(); send({type: 'browser_music', value: e.target.checked}); };
+
+// ───── 對話框的鍵盤焦點 ─────
+// 打開時：記住是誰打開的、焦點移進框裡、Tab 只在框裡轉；關掉時：焦點還給原本的按鈕。
+// 用監看 class 的方式，所有 .modal 都適用，不用每個開關都改。
+const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const visibleIn = el => [...el.querySelectorAll(FOCUSABLE)].filter(x => x.offsetParent !== null || x === document.activeElement);
+document.querySelectorAll('.modal').forEach(m => {
+  m.setAttribute('aria-modal', 'true');
+  let wasOpen = m.classList.contains('open');
+  new MutationObserver(() => {
+    const open = m.classList.contains('open');
+    if (open === wasOpen) return;
+    wasOpen = open;
+    if (open){
+      const a = document.activeElement;
+      m._opener = a && a !== document.body && !m.contains(a) ? a : null;
+      setTimeout(() => {  // 各自的開啟程式可能自己會把焦點放到搜尋框：讓它先
+        if (m.classList.contains('open') && !m.contains(document.activeElement)){
+          // 焦點放在框本身 (不直接放在某個按鈕上，免得按 Enter 就觸發)；再按 Tab 從第一個按鈕開始
+          const box = m.querySelector('.dialog,.box') || m;
+          if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
+          box.style.outline = 'none';
+          box.focus({preventScroll: true});
+        }
+      }, 80);
+    } else {
+      const o = m._opener; m._opener = null;
+      if (o && o.isConnected && (m.contains(document.activeElement) || document.activeElement === document.body)) o.focus({preventScroll: true});
+    }
+  }).observe(m, {attributes: true, attributeFilter: ['class']});
+});
+addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const open = [...document.querySelectorAll('.modal.open')];
+  const m = open[open.length - 1];
+  if (!m) return;
+  const items = visibleIn(m);
+  if (!items.length){ e.preventDefault(); return; }
+  const i = items.indexOf(document.activeElement);
+  if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === items.length - 1)){
+    e.preventDefault();
+    items[e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i < 0 || i === items.length - 1 ? 0 : i + 1)].focus();
+  }
+}, true);
 </script>
 </body>
 </html>

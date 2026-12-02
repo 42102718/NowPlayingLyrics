@@ -350,11 +350,17 @@ def draw_system(n, layer, dr, w, h, hit, now, t):
     # 最近 60 秒的折線
     gx0, gx1, gy0, gy1 = pad, pad + d(200), d(78), d(140)
     dr.rounded_rectangle((gx0, gy0, gx1, gy1), radius=d(8), fill=(255, 255, 255, 10))
+    gm = (gy0 + gy1) / 2  # 50% 的淡淡參考線：低使用率時也看得出圖在哪
+    dr.line([(gx0 + d(8), gm), (gx1 - d(8), gm)], fill=(255, 255, 255, 22), width=1)
     pts = sy.cpu[-60:]
     if len(pts) >= 2:
         step = (gx1 - gx0) / 59
         xs = [gx1 - step * (len(pts) - 1 - i) for i in range(len(pts))]
         ys = [gy1 - d(4) - (gy1 - gy0 - d(8)) * min(100, p) / 100 for p in pts]
+        x = gx0 + d(6)  # 剛開始量、還不滿 60 秒：前面沒資料的地方畫一條虛線接過去，不要空一大塊
+        while x < xs[0] - d(2):
+            dr.line([(x, ys[0]), (min(x + d(4), xs[0]), ys[0])], fill=ac + (110,), width=max(1, d(1.2)))
+            x += d(8)
         dr.polygon([(xs[0], gy1)] + list(zip(xs, ys)) + [(xs[-1], gy1)], fill=ac + (50,))
         dr.line(list(zip(xs, ys)), fill=ac + (255,), width=max(2, d(1.6)), joint="curve")
     else:

@@ -186,6 +186,15 @@ body.face-board #list{display:none!important}
 #list .ln .cdn{display:inline-block;min-width:1.6em;margin-right:.35em;padding:0 .35em;border-radius:.4em;background:var(--fill);color:var(--bg);font-size:.62em;text-align:center;vertical-align:.18em;font-variant-numeric:tabular-nums}
 #list .ln .cdn:empty{display:none}
 #list .gap{font:700 calc(2.2 * var(--u) * var(--size)) var(--font);color:var(--dim);padding:calc(.5 * var(--u) * var(--size)) 0 calc(.5 * var(--u) * var(--size)) calc(2.2 * var(--u) * var(--size))}
+/* 上排：直播中要一眼看清楚、一下點到 (按鈕高 30px、字 13px；歌名、時間字也大一點、亮一點) */
+#top{padding:10px 16px;font-size:14px;color:color-mix(in srgb,var(--fg) 68%,transparent)}
+#top :is(#modebtn,#facebtn,#viewbtn,#findbtn,#alignbtn,#pin){height:30px;padding:0 12px;border-radius:15px;font-size:13px}
+#pin{color:var(--fg)}
+#vol,#v-btn{height:30px}
+#v-btn{width:30px;font-size:15px}
+#v-range{width:84px}
+@media (min-height:191px){#wrap,#plain,#list,#board{top:52px}}
+#modemenu{top:48px}
 </style>
 </head>
 <body>

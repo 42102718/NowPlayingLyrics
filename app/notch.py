@@ -632,10 +632,11 @@ class Notch:
             else:
                 hi = mid - 1
         if idx < 0:
-            return ("intro", t["track_id"]), "", "♪", 0
+            return ("intro", t["track_id"]), "", "♪  前奏", 0  # 寫出來，不要中間只有一個音符
         text = (lines[idx]["text"] or "").strip()
         if not text:
-            return ("gap", t["track_id"], idx), "", "♪", 0
+            more = any((l.get("text") or "").strip() for l in lines[idx + 1:])
+            return ("gap", t["track_id"], idx), "", "♪  間奏" if more else "♪  尾奏", 0
         start = lines[idx]["t"]
         end = lines[idx + 1]["t"] if idx + 1 < len(lines) and lines[idx + 1]["t"] else start + 5
         dur = max(0.3, min(end - start, len(text) * 0.35 + 2.5))
@@ -1100,16 +1101,18 @@ class Notch:
         names = dict(notch_cards.CARDS)
         gap, small, big = d(10), d(5), d(16)
         total = sum(big if k == self.card else small for k in cs) + gap * (len(cs) - 1)
-        x = (w - total) / 2
+        lab = names.get(self.card, "") if self.card != "main" else ""
+        lfont = ui_font(lab, d(10), 600) if lab else None
+        lw = lfont.getlength(lab) + d(6) if lab else 0
+        x = (w - total - lw) / 2  # 小圓點和頁名當成一組置中
         for k in cs:
             ww = big if k == self.card else small
             dr.rounded_rectangle((x, y - small / 2, x + ww, y + small / 2), radius=small / 2,
                                  fill=(ac + (240,)) if k == self.card else (255, 255, 255, 80))
             hit["card:" + k] = (x - gap / 2, y - d(9), x + ww + gap / 2, y + d(9))
             x += ww + gap
-        lab = names.get(self.card, "")
-        if self.card != "main" and lab:
-            dr.text((x + d(4), y), lab, font=ui_font(lab, d(10), 600), fill=(255, 255, 255, 110), anchor="lm")
+        if lab:
+            dr.text((x - gap + d(6), y), lab, font=lfont, fill=(255, 255, 255, 120), anchor="lm")
 
     def neighbor(self, step):
         cs = self.cards()
