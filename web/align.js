@@ -37,10 +37,10 @@
 .hal-b:hover{background:rgba(255,255,255,.14)}
 .hal-b:disabled{opacity:.4;cursor:default}
 .hal-empty{padding:14px 6px;color:rgba(243,243,247,.6);text-align:center}
-.hal-toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,10px);max-width:calc(100vw - 32px);display:flex;align-items:center;gap:10px;
+.hal-toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,14px) scale(.96);max-width:calc(100vw - 32px);display:flex;align-items:center;gap:10px;
   padding:9px 10px 9px 14px;border-radius:12px;background:rgba(22,22,30,.95);color:#f3f3f7;border:1px solid rgba(255,255,255,.12);
   box-shadow:0 10px 30px rgba(0,0,0,.4);font:500 13px/1.35 "Segoe UI","Microsoft JhengHei UI","Microsoft JhengHei",system-ui,sans-serif;
-  z-index:2147483001;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+  z-index:2147483001;opacity:0;pointer-events:none;transition:opacity .2s,transform .34s cubic-bezier(.3,1.5,.5,1)}
 .hal-toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .hal-toast .m{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hal-toast.err{border-color:rgba(255,120,120,.4)}
@@ -52,7 +52,15 @@
 .hal-toast.ok.show .hal-ck circle{animation:hal-draw .32s cubic-bezier(.6,0,.4,1) forwards}
 .hal-toast.ok.show .hal-ck path{animation:hal-draw .24s cubic-bezier(.5,0,.3,1) .16s forwards}
 @keyframes hal-draw{to{stroke-dashoffset:0}}
-@media (prefers-reduced-motion:reduce){.hal-panel,.hal-toast{transition:none}.hal-ck circle,.hal-ck path{animation:none!important;stroke-dashoffset:0}}`;
+.hal-ckw{position:relative;flex:none;display:none;width:20px;height:20px;margin-left:-2px}
+.hal-toast.ok .hal-ckw{display:block}
+.hal-ckw .hal-ck{margin:0}
+.hal-sp{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#7ee2a8;opacity:0;pointer-events:none}
+.hal-toast.ok.show .hal-sp{animation:hal-sp .5s cubic-bezier(.2,.7,.3,1) .34s}
+@keyframes hal-sp{0%{opacity:1;transform:rotate(var(--a)) translateY(-8px) scale(1)}100%{opacity:0;transform:rotate(var(--a)) translateY(-17px) scale(.4)}}
+.hal-toast.ok.show .hal-ck{animation:hal-ckpop .4s cubic-bezier(.3,1.6,.5,1) .3s}
+@keyframes hal-ckpop{50%{transform:scale(1.18)}}
+@media (prefers-reduced-motion:reduce){.hal-panel,.hal-toast{transition:none}.hal-ck circle,.hal-ck path{animation:none!important;stroke-dashoffset:0}.hal-sp,.hal-toast.ok.show .hal-ck{animation:none!important}}`;
   const st = document.createElement('style');
   st.textContent = css;
   document.head.appendChild(st);
@@ -77,7 +85,7 @@
   const toast = document.createElement('div');
   toast.className = 'hal-toast';
   toast.setAttribute('role', 'status');
-  toast.innerHTML = '<svg class="hal-ck" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg><span class="m"></span><button class="hal-b hal-undo" title="這首回到原本的時間">↺ 還原這首</button>';
+  toast.innerHTML = '<span class="hal-ckw" aria-hidden="true"><svg class="hal-ck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg>' + [0, 60, 120, 180, 240, 300].map(a => `<i class="hal-sp" style="--a:${a}deg"></i>`).join('') + '</span><span class="m"></span><button class="hal-b hal-undo" title="這首回到原本的時間">↺ 還原這首</button>';
   const mount = () => { if (!panel.isConnected){ document.body.appendChild(panel); document.body.appendChild(toast); } };
   if (document.body) mount(); else addEventListener('DOMContentLoaded', mount);
 

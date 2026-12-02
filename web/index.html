@@ -1371,6 +1371,40 @@ body.glass .tind,#settings.searching .tind{display:none}
 /* 有新版本：從上面掉下來、輕輕彈一下 */
 #upd-bar.show{animation:drop .38s cubic-bezier(.2,.8,.3,1)}
 @keyframes drop{0%{opacity:0;transform:translate(-50%,-28px)}60%{opacity:1;transform:translate(-50%,4px)}82%{transform:translate(-50%,-1px)}100%{transform:translate(-50%,0)}}
+/* ── 第二輪：選中的有光、按下去有彈性、成功有一點小驚喜 ── */
+/* 按下圖示：先壓扁再彈大一點，然後回到原本的大小 */
+.ipop{animation:ipop .42s cubic-bezier(.3,1.4,.5,1)}
+@keyframes ipop{0%{transform:scale(1)}28%{transform:scale(.78)}62%{transform:scale(1.14)}100%{transform:scale(1)}}
+.ibtn .fi{display:inline-block;transition:color .2s,filter .2s}
+.ibtn.on .fi{color:var(--accent);filter:drop-shadow(0 0 7px color-mix(in srgb,var(--accent) 65%,transparent))}
+/* 播放鍵：切換時一圈光往外擴散 */
+#transport #btn-play{position:relative}
+#btn-play::after{content:"";position:absolute;inset:0;border-radius:inherit;border:2px solid var(--accent);opacity:0;pointer-events:none}
+#btn-play.ring::after{animation:ring .55s cubic-bezier(.2,.7,.3,1)}
+@keyframes ring{0%{opacity:.85;transform:scale(1)}100%{opacity:0;transform:scale(1.6)}}
+/* 設定分頁：那條線是漸層、帶一點光；選中的圖示彈一下 */
+.tind{background:linear-gradient(180deg,var(--accent),var(--accent2));box-shadow:0 0 10px color-mix(in srgb,var(--accent) 70%,transparent)}
+#set-tabs button .fi{display:inline-block}
+#set-tabs button.on .fi{animation:ipop .42s cubic-bezier(.3,1.4,.5,1);color:var(--accent)}
+/* 開關：打開時軌道是漸層、圓點帶光，拉得更長一點 */
+.switch input:checked+span{background:linear-gradient(90deg,var(--accent2),color-mix(in srgb,var(--accent) 80%,var(--accent2)))}
+.switch input:checked+span::after{box-shadow:0 0 10px color-mix(in srgb,var(--accent) 80%,transparent),0 1px 3px rgba(0,0,0,.3)}
+@keyframes knob-on{0%{transform:translateX(0);width:18px}45%{transform:translateX(4px);width:27px}100%{transform:translateX(18px);width:18px}}
+@keyframes knob-off{0%{transform:translateX(18px);width:18px}45%{transform:translateX(9px);width:27px}100%{transform:translateX(0);width:18px}}
+/* 骨架：掃過去的光帶一點主題色 */
+.skel i::after{background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 16%,rgba(var(--ink),.08)) 42%,color-mix(in srgb,var(--accent) 30%,rgba(var(--ink),.14)) 50%,color-mix(in srgb,var(--accent) 16%,rgba(var(--ink),.08)) 58%,transparent)}
+/* 找不到：抖的時候框線短暫變紅 */
+.shake input{border-color:rgba(255,120,120,.75)!important;transition:border-color .2s}
+/* 選單、對話框：從按鈕那邊彈出來 (稍微超過一點再回來) */
+#lyr-menu.open{animation:springin .26s cubic-bezier(.2,.9,.3,1.2)}
+.modal.open .dialog{animation:springin .3s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes springin{0%{opacity:0;transform:translateY(-6px) scale(.94)}100%{opacity:1;transform:none}}
+/* 更新通知：左邊的小圓點掉下來後擴散一圈 */
+#upd-bar.show .dot{position:relative}
+#upd-bar.show .dot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px solid #78aaff;opacity:0;animation:ring .7s .3s ease-out}
+@media (prefers-reduced-motion:reduce){
+  .ipop,#btn-play.ring::after,#set-tabs button.on .fi,#lyr-menu.open,.modal.open .dialog,#upd-bar.show .dot::after{animation:none}
+}
 @media (prefers-reduced-motion:reduce){
   #btn-play .pp{transition:none}
   .skel i::after,.shake,.switch.anim input+span::after,#upd-bar.show{animation:none}
@@ -2883,7 +2917,7 @@ $('#btn-versions').onclick = async () => {
 };
 $('#btn-find').onclick = () => openFind();
 // 播放鍵：播放中顯示暫停
-setInterval(() => { const b = $('#btn-play'); if (b.classList.contains('on') !== playing){ b.classList.toggle('on', playing); b.setAttribute('aria-label', playing ? '暫停' : '播放'); } }, 300);  // 兩個圖示互相變形 (CSS 的 d 屬性)
+setInterval(() => { const b = $('#btn-play'); if (b.classList.contains('on') !== playing){ b.classList.toggle('on', playing); b.setAttribute('aria-label', playing ? '暫停' : '播放'); replay(b, 'ring', 600); } }, 300);  // 兩個圖示互相變形 (CSS 的 d 屬性)
 // 設定分頁 (記住上次看的)
 let curTab = null;
 function setTab(name){
@@ -3738,6 +3772,13 @@ document.addEventListener('change', e => {
   sw.classList.remove('anim'); void sw.offsetWidth; sw.classList.add('anim');
   clearTimeout(sw._t); sw._t = setTimeout(() => sw.classList.remove('anim'), 400);
 });
+// 重新播一次某個動畫 class (連按也會每次都動)
+function replay(el, cls, ms){ if (!el || !motionOK()) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); clearTimeout(el['_' + cls]); el['_' + cls] = setTimeout(() => el.classList.remove(cls), ms); }
+// 按下圖示按鈕：圖示壓一下再彈回來
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest?.('.ibtn, #transport button'); if (!b || b.disabled) return;
+  replay(b.querySelector('.fi, svg') || b, 'ipop', 450);
+}, {passive: true});
 function shake(el){ if (!el || !motionOK()) return; el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 400); }
 // 新手導覽：第一次安裝時跳一次，設定 → 一般 可以重看
 let tourSeen = false, tourI = 0;
