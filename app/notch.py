@@ -348,7 +348,7 @@ class Notch:
         self.drag_x = 0.0              # 拖了多遠 (畫布像素)
         self.slide = 0.0               # 頁面目前往左右偏多少 (畫布像素；拖曳中 = drag_x，放開後彈回 0)
         self.slide_card = None         # 偏移時旁邊露出來的那一頁
-        self.dot_w = {}                # 翻頁小圓點：每一頁「被選中」的程度 0~1 (換頁時像果凍一樣流過去)
+        self.dot_w = {}                # 翻頁小圓點 (尺蠖)：h 前端、t 後端，都是第幾頁 (可以是小數)
         self.eat_click = False         # 剛拖完：放開的那一下不要當成點擊
         self.hover_local = None        # 滑鼠在展開畫布上的位置 (畫布像素)，給兩側箭頭用
 
@@ -1115,22 +1115,25 @@ class Notch:
             return
         import notch_cards
         names = dict(notch_cards.CARDS)
-        gap, small, big = d(10), d(5), d(16)
-        wt_ = {k: self.dot_w.get(k, 1.0 if k == self.card else 0.0) for k in cs}
-        total = sum(small + (big - small) * wt_[k] for k in cs) + gap * (len(cs) - 1)
+        small, pitch, worm = d(5), d(15), d(14)
+        i = cs.index(self.card) if self.card in cs else 0
+        last = len(cs) - 1
+        h = min(self.dot_w.setdefault("h", i), last)  # 第一次畫時記住目前這頁，之後換頁才有起點
+        t = min(self.dot_w.setdefault("t", i), last)
         lab = names.get(self.card, "") if self.card != "main" else ""
         lfont = ui_font(lab, d(10), 600) if lab else None
         lw = lfont.getlength(lab) + d(6) if lab else 0
-        x = (w - total - lw) / 2  # 小圓點和頁名當成一組置中
-        for k in cs:
-            f = wt_[k]
-            ww = small + (big - small) * f
-            col = tuple(int(255 + (c - 255) * f) for c in ac) + (int(80 + 160 * f),)
-            dr.rounded_rectangle((x, y - small / 2, x + ww, y + small / 2), radius=small / 2, fill=col)
-            hit["card:" + k] = (x - gap / 2, y - d(9), x + ww + gap / 2, y + d(9))
-            x += ww + gap
+        total = pitch * last + worm
+        x0 = (w - total - lw) / 2 + worm / 2  # 第一顆的中心；小圓點和頁名當成一組置中
+        for n, k in enumerate(cs):
+            cx = x0 + pitch * n
+            dr.ellipse((cx - small / 2, y - small / 2, cx + small / 2, y + small / 2), fill=(255, 255, 255, 80))
+            hit["card:" + k] = (cx - pitch / 2, y - d(9), cx + pitch / 2, y + d(9))
+        # 選中的那條 (尺蠖)：從後端 t 伸到前端 h
+        a, b = x0 + pitch * min(h, t) - worm / 2, x0 + pitch * max(h, t) + worm / 2
+        dr.rounded_rectangle((a, y - small / 2, b, y + small / 2), radius=small / 2, fill=tuple(ac[:3]) + (240,))
         if lab:
-            dr.text((x - gap + d(6), y), lab, font=lfont, fill=(255, 255, 255, 120), anchor="lm")
+            dr.text((x0 + pitch * last + worm / 2 + d(6), y), lab, font=lfont, fill=(255, 255, 255, 120), anchor="lm")
 
     def neighbor(self, step):
         cs = self.cards()
@@ -1812,19 +1815,22 @@ class Notch:
         return self.step_dots(dt) or bool(self.slide) or self.dragging
 
     def step_dots(self, dt):
-        """翻頁小圓點：新的那顆長得快、舊的那顆縮得慢，中間會短暫拉長，像果凍流到下一格 (約 0.3 秒)。"""
-        moving = False
-        for k in set(self.cards()) | set(self.dot_w):
-            want = 1.0 if k == self.card else 0.0
-            cur = self.dot_w.get(k, want)
-            if not animations_on():
-                cur = want
-            elif abs(want - cur) > 0.01:
-                cur += (want - cur) * min(1.0, dt * (20 if want > cur else 10))
-                moving = True
-            else:
-                cur = want
-            self.dot_w[k] = cur
+        """翻頁小圓點像尺蠖：前端先伸到新的那格，前端快到了後端才收過去 (約 0.35 秒)。跳越遠伸越長。"""
+        cs = self.cards()
+        want = float(cs.index(self.card)) if self.card in cs else 0.0
+        h, t = self.dot_w.get("h", want), self.dot_w.get("t", want)
+        if not animations_on() or len(cs) < 2:
+            h = t = want
+        else:
+            h += (want - h) * min(1.0, dt * 16)
+            if abs(want - h) < 0.25 * abs(want - t) or abs(want - h) < 0.05:
+                t += (want - t) * min(1.0, dt * 18)
+        if abs(want - h) < 0.01:
+            h = want
+        if abs(want - t) < 0.01:
+            t = want
+        self.dot_w = {"h": h, "t": t}
+        moving = h != want or t != want
         if moving:
             self.static_sig = None
         return moving
