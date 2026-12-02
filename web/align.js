@@ -44,7 +44,15 @@
 .hal-toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .hal-toast .m{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hal-toast.err{border-color:rgba(255,120,120,.4)}
-@media (prefers-reduced-motion:reduce){.hal-panel,.hal-toast{transition:none}}`;
+.hal-ck{flex:none;width:20px;height:20px;margin-left:-2px;color:#7ee2a8;display:none}
+.hal-toast.ok .hal-ck{display:block}
+.hal-ck circle,.hal-ck path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hal-ck circle{stroke-dasharray:57;stroke-dashoffset:57;opacity:.35}
+.hal-ck path{stroke-dasharray:14;stroke-dashoffset:14}
+.hal-toast.ok.show .hal-ck circle{animation:hal-draw .32s cubic-bezier(.6,0,.4,1) forwards}
+.hal-toast.ok.show .hal-ck path{animation:hal-draw .24s cubic-bezier(.5,0,.3,1) .16s forwards}
+@keyframes hal-draw{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.hal-panel,.hal-toast{transition:none}.hal-ck circle,.hal-ck path{animation:none!important;stroke-dashoffset:0}}`;
   const st = document.createElement('style');
   st.textContent = css;
   document.head.appendChild(st);
@@ -69,7 +77,7 @@
   const toast = document.createElement('div');
   toast.className = 'hal-toast';
   toast.setAttribute('role', 'status');
-  toast.innerHTML = '<span class="m"></span><button class="hal-b hal-undo" title="這首回到原本的時間">↺ 還原這首</button>';
+  toast.innerHTML = '<svg class="hal-ck" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg><span class="m"></span><button class="hal-b hal-undo" title="這首回到原本的時間">↺ 還原這首</button>';
   const mount = () => { if (!panel.isConnected){ document.body.appendChild(panel); document.body.appendChild(toast); } };
   if (document.body) mount(); else addEventListener('DOMContentLoaded', mount);
 
@@ -149,8 +157,11 @@
   function showToast(text, err){
     if (!opt.toast) return;
     mount();
-    toast.querySelector('.m').textContent = text;
+    const ok = !err && text.startsWith('✓ ');  // 成功：打勾一筆畫出來，取代文字前面的 ✓
+    toast.querySelector('.m').textContent = ok ? text.slice(2) : text;
     toast.classList.toggle('err', !!err);
+    toast.classList.toggle('ok', ok);
+    if (ok && toast.classList.contains('show')){ toast.classList.remove('show'); void toast.offsetWidth; }  // 連續成功也重畫一次
     toast.querySelector('.hal-undo').hidden = !!err;
     toast.classList.add('show');
     clearTimeout(toastTimer);
@@ -183,6 +194,8 @@
         toast.querySelector('.hal-undo').hidden = true;
       }
     },
+    // 其他地方的成功提示 (例如換歌詞版本)：同一個樣子、沒有「還原」按鈕
+    note(text){ showToast('✓ ' + text); toast.querySelector('.hal-undo').hidden = true; },
     open, close, toggle(){ isOpen() ? close() : open(); }, isOpen, tap, nudge,
     describe,
   };

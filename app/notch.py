@@ -27,6 +27,21 @@ WM_LBUTTONUP, WM_RBUTTONUP, WM_MOUSEACTIVATE = 0x202, 0x205, 0x21
 WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x20A, 0x20E
 MA_NOACTIVATE = 3
 user32.GetCursorPos.argtypes = [ctypes.POINTER(wt.POINT)]
+_anim = [True, 0.0]
+
+
+def animations_on():
+    """Windows 設定 → 協助工具 → 視覺效果 →「動畫效果」關掉時就不做裝飾動畫 (每 5 秒查一次)。"""
+    now = time.monotonic()
+    if now - _anim[1] > 5:
+        v = wt.BOOL(1)
+        try:
+            ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(v), 0)  # SPI_GETCLIENTAREAANIMATION
+            _anim[0] = bool(v.value)
+        except Exception:
+            pass
+        _anim[1] = now
+    return _anim[0]
 user32.GetForegroundWindow.restype = wt.HWND
 user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
 user32.GetSystemMetrics.argtypes = [ctypes.c_int]
@@ -333,6 +348,7 @@ class Notch:
         self.drag_x = 0.0              # 拖了多遠 (畫布像素)
         self.slide = 0.0               # 頁面目前往左右偏多少 (畫布像素；拖曳中 = drag_x，放開後彈回 0)
         self.slide_card = None         # 偏移時旁邊露出來的那一頁
+        self.dot_w = {}                # 翻頁小圓點：每一頁「被選中」的程度 0~1 (換頁時像果凍一樣流過去)
         self.eat_click = False         # 剛拖完：放開的那一下不要當成點擊
         self.hover_local = None        # 滑鼠在展開畫布上的位置 (畫布像素)，給兩側箭頭用
 
@@ -1100,15 +1116,17 @@ class Notch:
         import notch_cards
         names = dict(notch_cards.CARDS)
         gap, small, big = d(10), d(5), d(16)
-        total = sum(big if k == self.card else small for k in cs) + gap * (len(cs) - 1)
+        wt_ = {k: self.dot_w.get(k, 1.0 if k == self.card else 0.0) for k in cs}
+        total = sum(small + (big - small) * wt_[k] for k in cs) + gap * (len(cs) - 1)
         lab = names.get(self.card, "") if self.card != "main" else ""
         lfont = ui_font(lab, d(10), 600) if lab else None
         lw = lfont.getlength(lab) + d(6) if lab else 0
         x = (w - total - lw) / 2  # 小圓點和頁名當成一組置中
         for k in cs:
-            ww = big if k == self.card else small
-            dr.rounded_rectangle((x, y - small / 2, x + ww, y + small / 2), radius=small / 2,
-                                 fill=(ac + (240,)) if k == self.card else (255, 255, 255, 80))
+            f = wt_[k]
+            ww = small + (big - small) * f
+            col = tuple(int(255 + (c - 255) * f) for c in ac) + (int(80 + 160 * f),)
+            dr.rounded_rectangle((x, y - small / 2, x + ww, y + small / 2), radius=small / 2, fill=col)
             hit["card:" + k] = (x - gap / 2, y - d(9), x + ww + gap / 2, y + d(9))
             x += ww + gap
         if lab:
@@ -1791,7 +1809,25 @@ class Notch:
             if abs(self.slide) < 1:
                 self.slide, self.slide_card = 0.0, None
             self.static_sig = None
-        return bool(self.slide) or self.dragging
+        return self.step_dots(dt) or bool(self.slide) or self.dragging
+
+    def step_dots(self, dt):
+        """翻頁小圓點：新的那顆長得快、舊的那顆縮得慢，中間會短暫拉長，像果凍流到下一格 (約 0.3 秒)。"""
+        moving = False
+        for k in set(self.cards()) | set(self.dot_w):
+            want = 1.0 if k == self.card else 0.0
+            cur = self.dot_w.get(k, want)
+            if not animations_on():
+                cur = want
+            elif abs(want - cur) > 0.01:
+                cur += (want - cur) * min(1.0, dt * (20 if want > cur else 10))
+                moving = True
+            else:
+                cur = want
+            self.dot_w[k] = cur
+        if moving:
+            self.static_sig = None
+        return moving
 
     def _arrow_sig(self):
         if not self.expanded or not self.hover_local:
