@@ -1536,7 +1536,12 @@ body[data-look="liquid"] :is(#set-tabs button,#menu button,#lyr-menu > button):h
 body[data-look="liquid"] :is(#set-tabs button.on,#menu button.sel){background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.06))!important;box-shadow:var(--lq-rim-s)}
 body[data-look="liquid"] #set-tabs button.on::before{display:none}
 body[data-look="liquid"] #mood:not(:empty){border-radius:999px}
-html.float body[data-look="liquid"] .tb-btns{border-radius:16px;background:var(--lq-fill),rgba(var(--shade),.35);backdrop-filter:blur(20px) saturate(1.8);box-shadow:var(--lq-rim-s)}
+/* 右上角視窗按鈕：一般和浮動模式都做成一顆玻璃膠囊 */
+body[data-look="liquid"] .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:16px;overflow:hidden;
+  background:var(--lq-fill),rgba(var(--shade),.3);backdrop-filter:blur(20px) saturate(1.8);-webkit-backdrop-filter:blur(20px) saturate(1.8);
+  box-shadow:var(--lq-rim-s),0 8px 22px -12px rgba(0,0,0,.5)}
+body[data-look="liquid"] .tb-btns button{width:40px}
+body[data-look="liquid"] .tb-btns button:hover{background:rgba(255,255,255,.12)}
 </style>
 </head>
 <body>
