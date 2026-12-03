@@ -1432,6 +1432,27 @@ body[data-look="aurora"] #aur-c{display:block}
   .switch span::before,.mbtn{transition:none}
   #vol-pct{transition:none}
 }
+/* ═════ 主頁工具列：三組圓形圖示 (歌詞 | 演出 | 工具)，滑過去長出名字，一片玻璃跟著滑鼠走 ═════ */
+#controls{position:relative;gap:2px;padding:4px;border-radius:999px;width:fit-content!important;max-width:100%;margin-inline:auto;
+  justify-content:center!important;background:rgba(var(--ink),.05);border:1px solid rgba(var(--ink),.08)}
+body.glass #controls{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border-color:rgba(255,255,255,.1);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 30px -18px rgba(0,0,0,.7)}
+#controls .ibtn{position:relative;z-index:1;flex:none;flex-direction:row;gap:0;min-width:0;padding:9px;border-radius:999px;font-size:12.5px;overflow:visible}
+#controls .ibtn:hover,#controls .ibtn.on{background:none;box-shadow:none}
+#controls .ibtn.on{color:var(--hi)}
+#controls .ibtn::after{display:none}
+#controls .lbw{display:grid;grid-template-columns:0fr;transition:grid-template-columns .34s cubic-bezier(.3,1.25,.5,1)}
+#controls .lbw > span{overflow:hidden;min-width:0}
+#controls .lb{display:block;white-space:nowrap;padding-left:0;opacity:0;transition:opacity .2s,padding .34s cubic-bezier(.3,1.25,.5,1)}
+#controls .ibtn:is(:hover,:focus-visible) .lbw{grid-template-columns:1fr}
+#controls .ibtn:is(:hover,:focus-visible) .lb{opacity:1;padding-left:6px}
+#controls .sep{flex:none;align-self:center;width:1px;height:18px;margin:0 4px;background:rgba(var(--ink),.14)}
+#controls .tthumb{position:absolute;left:0;top:0;z-index:0;width:0;height:0;border-radius:999px;pointer-events:none;opacity:0;
+  background:rgba(var(--ink),.1);transition:opacity .2s}
+body.glass #controls .tthumb{background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.06)),color-mix(in srgb,var(--accent) 20%,transparent);
+  border:1px solid rgba(255,255,255,.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 8px 20px -8px rgba(0,0,0,.5)}
+#btn-queue .badge{top:-3px;right:-3px;text-align:center;box-shadow:0 0 0 2px rgba(var(--shade),.6)}
+@media (prefers-reduced-motion:reduce){#controls .lbw,#controls .lb{transition:none}}
 </style>
 </head>
 <body>
@@ -1471,13 +1492,16 @@ body[data-look="aurora"] #aur-c{display:block}
       <button class="side" id="btn-next" title="下一首 (Ctrl + →)">&#xF8AD;</button>
       <div id="volume"><button id="vol-btn" title="音樂音量：按一下壓低 / 恢復 (M；遊戲中 Ctrl + Alt + M)">&#xE995;</button><input type="range" id="vol-range" min="0" max="100" step="1" value="50" title="音樂音量 (↑ / ↓)：只調播放器自己，不動遊戲和系統"><span id="vol-pct"></span></div>
     </div>
-    <div id="controls">
-      <button class="ibtn" id="btn-lyrmenu" title="歌詞不對或不準：重新找 (R)、手動搜尋 (Ctrl + F)、對齊時間 (A)"><span class="fi">&#xE8D6;</span>歌詞</button>
-      <button class="ibtn" id="btn-stage" title="全螢幕歌詞演出，唱歌台、OBS 用 (S)"><span class="fi">&#xE7F4;</span>舞台</button>
-      <button class="ibtn" id="btn-devices" title="耳機、滑鼠、鍵盤、手把的電量 (D)"><span class="fi">&#xE83F;</span>電量</button>
-      <button class="ibtn" id="btn-queue" title="直播點歌單：觀眾點的歌、待唱清單、今天唱了幾首"><span class="fi">&#xE90B;</span>點歌<span class="badge"></span></button>
-      <button class="ibtn" id="btn-focus" title="只看歌詞：藏起封面和按鈕 (H)"><span class="fi">&#xE890;</span>只看歌詞</button>
-      <button class="ibtn" id="btn-settings" title="設定 (Ctrl + ,)　·　所有快捷鍵按 ?"><span class="fi">&#xE713;</span>設定</button>
+    <div id="controls" role="toolbar" aria-label="工具">
+      <span class="tthumb" aria-hidden="true"></span>
+      <button class="ibtn" id="btn-lyrmenu" title="歌詞不對或不準：重新找 (R)、手動搜尋 (Ctrl + F)、對齊時間 (A)"><span class="fi">&#xE8D6;</span><span class="lbw"><span><span class="lb">歌詞</span></span></span></button>
+      <button class="ibtn" id="btn-focus" title="只看歌詞：藏起封面和按鈕 (H)"><span class="fi">&#xE890;</span><span class="lbw"><span><span class="lb">只看歌詞</span></span></span></button>
+      <span class="sep" aria-hidden="true"></span>
+      <button class="ibtn" id="btn-stage" title="全螢幕歌詞演出，唱歌台、OBS 用 (S)"><span class="fi">&#xE7F4;</span><span class="lbw"><span><span class="lb">舞台</span></span></span></button>
+      <button class="ibtn" id="btn-queue" title="直播點歌單：觀眾點的歌、待唱清單、今天唱了幾首"><span class="fi">&#xE90B;</span><span class="lbw"><span><span class="lb">點歌</span></span></span><span class="badge"></span></button>
+      <span class="sep" aria-hidden="true"></span>
+      <button class="ibtn" id="btn-devices" title="耳機、滑鼠、鍵盤、手把的電量 (D)"><span class="fi">&#xE83F;</span><span class="lbw"><span><span class="lb">電量</span></span></span></button>
+      <button class="ibtn" id="btn-settings" title="設定 (Ctrl + ,)　·　所有快捷鍵按 ?"><span class="fi">&#xE713;</span><span class="lbw"><span><span class="lb">設定</span></span></span></button>
     </div>
     <span id="lyr-src"></span>
     <span id="tip" hidden></span>
@@ -3258,6 +3282,39 @@ const aurora = (() => {
   addEventListener('resize', () => { if (on()){ size(); draw(performance.now() / 1000); } });
   kick();
   return {surge(k){ if (on() && motionOK()) surges.push({x: .15 + Math.random() * .7, k, t0: performance.now() / 1000}); }, draw};
+})();
+// 主頁工具列：一片玻璃跟著滑鼠 (或鍵盤焦點) 移到那顆按鈕後面。按鈕滑過去會變寬，所以每一格都重新量、用彈簧追
+(() => {
+  const bar = $('#controls'), th = bar.querySelector('.tthumb');
+  let tgt = null, x = 0, w = 0, vx = 0, vw = 0, last = 0, raf = 0, shown = false;
+  const step = t => {
+    const dt = Math.min(.034, (t - last) / 1000 || .016); last = t;
+    if (!tgt){ raf = 0; return; }
+    const tx = tgt.offsetLeft, tw = tgt.offsetWidth;
+    if (!shown || !motionOK()){ x = tx; w = tw; vx = vw = 0; shown = true; }
+    else {
+      const k = 260, c = 24;   // 有一點點衝過頭再停
+      vx += (k * (tx - x) - c * vx) * dt; x += vx * dt;
+      vw += (k * (tw - w) - c * vw) * dt; w += vw * dt;
+    }
+    Object.assign(th.style, {width: w + 'px', height: tgt.offsetHeight + 'px', transform: `translate(${x}px, ${tgt.offsetTop}px)`, opacity: 1});
+    const still = Math.abs(tx - x) < .3 && Math.abs(tw - w) < .3 && Math.abs(vx) + Math.abs(vw) < 2;
+    // 文字長完 (約 0.34 秒) 而且玻璃停好了就不用再追
+    raf = still && performance.now() - tgt._at > 450 ? 0 : requestAnimationFrame(step);
+  };
+  const go = b => {
+    if (b === tgt) return;
+    tgt = b;
+    if (!b){ th.style.opacity = 0; shown = false; return; }
+    b._at = performance.now();
+    if (!raf){ last = performance.now(); raf = requestAnimationFrame(step); }
+  };
+  bar.addEventListener('pointerover', e => { const b = e.target.closest('.ibtn'); if (b) go(b); });
+  bar.addEventListener('pointerleave', () => go(null));
+  bar.addEventListener('focusin', e => { const b = e.target.closest('.ibtn'); if (b?.matches(':focus-visible')) go(b); });
+  bar.addEventListener('focusout', e => { if (!bar.contains(e.relatedTarget) && !bar.matches(':hover')) go(null); });
+  // 按下去：玻璃壓扁一下再彈回
+  bar.addEventListener('pointerdown', e => { if (e.target.closest('.ibtn') && motionOK()) th.animate([{scale: '1 1'}, {scale: '1.08 .86', offset: .3}, {scale: '.97 1.05', offset: .65}, {scale: '1 1'}], {duration: 380, easing: 'ease-out'}); });
 })();
 const placeAllThumbs = () => document.querySelectorAll('.seg, #set-tabs, #lyr-styles').forEach(b => b._place && b._place());
 // 游標光暈：記住滑鼠在按鈕上的位置
