@@ -1521,21 +1521,30 @@ body[data-look="liquid"]:not(.settings-only) #settings,body[data-look="liquid"] 
 body[data-look="liquid"] :is(#menu,#lyr-menu){border-radius:20px}
 body[data-look="liquid"] #set-tabs{border-right-color:rgba(255,255,255,.06)}
 /* 裡面的格子、按鈕：小一號的玻璃 */
-body[data-look="liquid"] :is(#settings .card,#themes button,.seg button,.set-search,#mood:not(:empty),#lyr-menu .offset button){
+body[data-look="liquid"] :is(#settings .card,#themes button,.set-search,#mood:not(:empty),#lyr-menu .offset button){
   background:var(--lq-fill)!important;border-color:transparent!important;box-shadow:var(--lq-rim-s)!important}
 body[data-look="liquid"] #settings .card{border-radius:20px}
-body[data-look="liquid"] :is(#themes button,.seg button){border-radius:16px;transition:background .2s,box-shadow .2s,transform .2s cubic-bezier(.3,1.5,.5,1)}
-body[data-look="liquid"] :is(#themes button,.seg button):hover{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06))!important}
-body[data-look="liquid"] :is(#themes button,.seg button):active{transform:scale(.96)}
-body[data-look="liquid"] :is(#themes button.on,.seg button.on){color:var(--hi)!important;
+body[data-look="liquid"] #themes button{border-radius:16px;transition:background .2s,box-shadow .2s,transform .2s cubic-bezier(.3,1.5,.5,1)}
+body[data-look="liquid"] #themes button:hover{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06))!important}
+body[data-look="liquid"] :is(#themes button,.seg > button):active{transform:scale(.96)}
+body[data-look="liquid"] #themes button.on{color:var(--hi)!important;
   background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.08)),color-mix(in srgb,var(--accent) 18%,transparent)!important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.14),inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent),0 6px 18px -8px color-mix(in srgb,var(--accent) 70%,transparent)!important}
 body[data-look="liquid"] .set-search{border-radius:14px}
 body[data-look="liquid"] :is(#set-tabs button,#menu button,#lyr-menu > button){border-radius:14px}
 body[data-look="liquid"] :is(#set-tabs button,#menu button,#lyr-menu > button):hover{background:rgba(255,255,255,.08)}
-body[data-look="liquid"] :is(#set-tabs button.on,#menu button.sel){background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.06))!important;box-shadow:var(--lq-rim-s)}
+body[data-look="liquid"] #menu button.sel{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.06))!important;box-shadow:var(--lq-rim-s)}
 body[data-look="liquid"] #set-tabs button.on::before{display:none}
 body[data-look="liquid"] #mood:not(:empty){border-radius:999px}
+/* 分頁類 (.seg、設定左側分頁、歌詞樣式) 選中那格後面本來就有一片會滑動的玻璃 (.gthumb)，
+   液態玻璃只換它的樣子，按鈕本身保持透明，不然會疊成「外面方、裡面圓」兩層 */
+body[data-look="liquid"] .seg{border-radius:20px;border-color:transparent;background:rgba(255,255,255,.05);box-shadow:var(--lq-rim-s)}
+body[data-look="liquid"] .seg > button{border-radius:17px}
+body[data-look="liquid"] .gthumb{border-radius:17px;border-color:rgba(255,255,255,.28);backdrop-filter:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.06)),color-mix(in srgb,var(--accent) 20%,transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -1px 0 rgba(255,255,255,.14),0 6px 18px -8px color-mix(in srgb,var(--accent) 70%,transparent)}
+body[data-look="liquid"] #set-tabs .gthumb{border-radius:14px}
+body[data-look="liquid"] #lyr-styles .gthumb{border-radius:16px}
 /* 右上角視窗按鈕：一般和浮動模式都做成一顆玻璃膠囊 */
 body[data-look="liquid"] .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:16px;overflow:hidden;
   background:var(--lq-fill),rgba(var(--shade),.3);backdrop-filter:blur(20px) saturate(1.8);-webkit-backdrop-filter:blur(20px) saturate(1.8);
