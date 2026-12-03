@@ -480,7 +480,8 @@ body.mini #tip,body[data-layout="immersive"] #tip,body.focus #tip{display:none}
 .offset-row .lbl{flex:1;color:var(--hi)}
 .offset-row button{width:32px;height:32px;border-radius:8px;border:1px solid var(--glass-b);background:rgba(var(--ink),.05);color:var(--hi);cursor:pointer;font-size:15px}
 .offset-row button:hover{background:rgba(var(--ink),.12)}
-#source .chev{margin-left:4px;font-size:9px;opacity:.6}
+#source .chev{margin-left:4px;font-size:9px;opacity:.6;display:inline-block;transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
+body:has(#menu.open) #source .chev{transform:rotate(180deg)}
 #lyr-menu .offset{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid rgba(var(--ink),.07);margin-top:4px;font:500 13px var(--font)}
 #lyr-menu .offset span.lbl{flex:1;color:rgba(var(--ink),.75)}
 #lyr-menu .offset button{width:30px;height:30px;border-radius:8px;border:1px solid var(--glass-b);background:rgba(var(--ink),.05);color:var(--hi);cursor:pointer;font-size:15px}
@@ -2529,6 +2530,7 @@ document.fonts?.addEventListener?.('loadingdone', () => activeIdx = -2);
 const menu = $('#menu');
 $('#source').onclick = e => {
   e.stopPropagation();
+  if (menu.classList.contains('open')){ menu.classList.remove('open'); return; }  // 再點一次就收起來
   const r = e.currentTarget.getBoundingClientRect();
   menu.style.left = r.left + 'px'; menu.style.top = (r.bottom + 8) + 'px';
   menu.innerHTML = '';
