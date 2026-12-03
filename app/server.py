@@ -98,7 +98,7 @@ DEFAULT_CONFIG = {
         "pause_fullscreen": True,  # 全螢幕遊戲時暫停 (避免把遊戲聲音當歌詞)
     },
     "background": {
-        "mode": "album",      # album / color / gradient / image
+        "mode": "album",      # album / color / gradient / image / mica / float (浮空玻璃：視窗本身透明)
         "color1": "#2a1f5c",
         "color2": "#a0346e",
         "image": "",          # DATA/backgrounds 裡的檔名
@@ -3839,6 +3839,9 @@ def apply_window_style(win=None):
         print("[style]", repr(e))
         return
     mica = MICA_OK and config["background"].get("mode") == "mica"
+    # 浮空玻璃：只有主視窗。把視窗框延伸蓋滿整個視窗、不要系統材質、網頁背景透明 → 沒畫東西的地方直接看到桌面
+    flt = win is window and config["background"].get("mode") == "float"
+    clear = mica or flt
 
     class MARGINS(ctypes.Structure):
         _fields_ = [("l", ctypes.c_int), ("r", ctypes.c_int), ("t", ctypes.c_int), ("b", ctypes.c_int)]
@@ -3849,17 +3852,18 @@ def apply_window_style(win=None):
             dwm = ctypes.windll.dwmapi
 
             def attr(a, v):
-                val = ctypes.c_int(v)
+                val = ctypes.c_int(v - (1 << 32) if v >= 1 << 31 else v)
                 return dwm.DwmSetWindowAttribute(hwnd, a, ctypes.byref(val), 4)
             attr(20, 0 if config.get("theme") in ('dawn', 'paper', 'sakura', 'matcha') else 1)   # 深色 / 淺色風格的視窗邊框
-            attr(33, 2)   # 圓角
+            attr(33, 1 if flt else 2)   # 圓角 (浮空時視窗外框看不到，不要圓角)
+            attr(34, 0xFFFFFFFE if flt else 0xFFFFFFFF)   # 浮空時不畫視窗邊框線
             # Mica 要整個視窗都是「玻璃」才透得出來。不能用 -1 (整片)：那樣 Windows 會在右上角畫出它自己的
             # 最小化 / 放大 / 關閉按鈕，跟網頁的按鈕疊成虛影。改成只從下緣往上延伸一大段，一樣蓋滿整個視窗，但不會畫按鈕
-            m = MARGINS(0, 0, 0, 30000) if mica else MARGINS(0, 0, 0, 0)
+            m = MARGINS(0, 0, 0, 30000) if clear else MARGINS(0, 0, 0, 0)
             dwm.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
             attr(38, 2 if mica else 1)  # 系統背景：Mica / 無
-            form.BackColor = Color.Black if mica else ColorTranslator.FromHtml("#0b0b12")
-            form.webview.DefaultBackgroundColor = Color.Transparent if mica else ColorTranslator.FromHtml("#0b0b12")
+            form.BackColor = Color.Black if clear else ColorTranslator.FromHtml("#0b0b12")
+            form.webview.DefaultBackgroundColor = Color.Transparent if clear else ColorTranslator.FromHtml("#0b0b12")
             if win is window and runtime.get("chrome") is None:
                 install_chrome(form)
         except Exception as e:

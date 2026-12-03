@@ -1452,10 +1452,40 @@ body.glass #controls .tthumb{background:linear-gradient(180deg,rgba(255,255,255,
   border:1px solid rgba(255,255,255,.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 8px 20px -8px rgba(0,0,0,.5)}
 #btn-queue .badge{top:-3px;right:-3px;text-align:center;box-shadow:0 0 0 2px rgba(var(--shade),.6)}
 @media (prefers-reduced-motion:reduce){#controls .lbw,#controls .lb{transition:none}}
+/* ═════ 浮空玻璃 (html.float)：視窗本身透明，桌面上只浮著一塊玻璃、歌詞和流動的光帶 ═════ */
+html.float,html.float body{background:transparent}
+html.float #bg{background:transparent}
+html.float #bg > :not(#rib-c),html.float #bg::after,html.float #grain{display:none}
+#rib-c{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+html.float #rib-c{display:block}
+html.float #left{position:relative;align-self:center;max-height:100%;padding:clamp(18px,3vh,30px);border-radius:30px;
+  background:linear-gradient(180deg,rgba(var(--shade),.7),rgba(var(--shade),.6));
+  backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.05),0 30px 70px -24px rgba(0,0,0,.65)}
+/* 邊框：反射光帶的顏色慢慢繞；滑鼠靠近的那一段亮起來 */
+html.float #left::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.2px;pointer-events:none;z-index:3;
+  background:radial-gradient(170px circle at var(--gx,-500px) var(--gy,-500px),rgba(255,255,255,calc(var(--gk,0) * .95)),transparent 70%),
+    conic-gradient(from var(--fa,0deg),rgba(255,255,255,.1),var(--c1,#ff8a3d),rgba(255,255,255,.12) 25%,var(--c2,#3ee0d0) 45%,rgba(255,255,255,.1) 60%,var(--c3,#ff4f9a) 80%,rgba(255,255,255,.1));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+  opacity:.8;animation:fl-edge 16s linear infinite}
+@property --fa{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes fl-edge{to{--fa:360deg}}
+/* 玻璃表面一塊柔和的反光跟著滑鼠走 */
+html.float #left::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2;opacity:var(--gk,0);transition:opacity .35s;
+  background:radial-gradient(280px circle at var(--gx,-500px) var(--gy,-500px),rgba(255,255,255,.1),rgba(255,255,255,.03) 45%,transparent 70%)}
+html.float #left > *{position:relative}
+/* 玻璃有內距，播放列要擠一點才不會超出玻璃 (左邊那塊佔位跟音量一樣窄一點，播放鍵才會在正中間) */
+html.float #transport{gap:10px}
+html.float #transport::before,html.float #volume{width:76px}
+/* 桌面什麼顏色都有：歌詞、標題列加一圈陰影才讀得清楚 */
+html.float .line{filter:drop-shadow(0 2px 6px rgba(var(--shade),.85)) drop-shadow(0 0 18px rgba(var(--shade),.5))}
+html.float #tb-drag{text-shadow:0 1px 4px rgba(var(--shade),.9)}
+html.float .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:10px;overflow:hidden;background:rgba(var(--shade),.6);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+@media (prefers-reduced-motion:reduce){html.float #left::before{animation:none}}
 </style>
 </head>
 <body>
-<div id="bg" data-mode="album"><div class="art" id="bg-art"></div><div id="bg-custom"></div><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><canvas id="aur-c" aria-hidden="true"></canvas></div>
+<div id="bg" data-mode="album"><div class="art" id="bg-art"></div><div id="bg-custom"></div><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><canvas id="aur-c" aria-hidden="true"></canvas><canvas id="rib-c" aria-hidden="true"></canvas></div>
 
 <div id="grain"></div><div id="vol-osd"><span class="fi"></span><span class="bar"><i></i></span><b></b><small></small></div><div id="timetint"></div>
 
@@ -1622,7 +1652,7 @@ body.glass #controls .tthumb{background:linear-gradient(180deg,rgba(255,255,255,
   <section class="grp"><h3>主視窗背景</h3>
     <div class="card">
       <div class="seg five" id="bg-modes">
-        <button data-bg="mica" title="Windows 11 的系統材質，透出桌布的顏色">Mica</button><button data-bg="album">專輯封面</button><button data-bg="color">純色</button><button data-bg="gradient">漸層</button><button data-bg="image">圖片</button>
+        <button data-bg="mica" title="Windows 11 的系統材質，透出桌布的顏色">Mica</button><button data-bg="float" title="視窗本身變透明：桌面上只浮著一塊玻璃和歌詞，後面有流動的光帶">浮空玻璃</button><button data-bg="album">專輯封面</button><button data-bg="color">純色</button><button data-bg="gradient">漸層</button><button data-bg="image">圖片</button>
       </div>
       <div class="row" id="bg-colors-row">顏色 <span id="bg-colors"><input type="color" data-bgk="color1" title="顏色 1"><input type="color" data-bgk="color2" title="顏色 2"></span></div>
       <div class="row" id="bg-image-row-wrap">圖片
@@ -2621,8 +2651,12 @@ function applyBackground(b){
   const bg = $('#bg'), root = document.documentElement.style;
   let mode = (b.mode === 'image' && !b.image) ? 'album' : b.mode;
   if (mode === 'mica' && !micaOK) mode = 'album';  // Windows 10 或瀏覽器：沒有 Mica
+  // 浮空玻璃只有主視窗做得到 (瀏覽器、設定小視窗沒辦法讓視窗本身透明)
+  if (mode === 'float' && (!document.body.classList.contains('app') || new URLSearchParams(location.search).has('settings'))) mode = 'album';
   bg.dataset.mode = mode;
   document.documentElement.classList.toggle('mica', mode === 'mica');
+  document.documentElement.classList.toggle('float', mode === 'float');
+  ribbons.kick();
   bg.classList.toggle('no-blobs', !b.blobs);
   root.setProperty('--bg1', b.color1); root.setProperty('--bg2', b.color2);
   root.setProperty('--bg-blur', b.blur + 'px'); root.setProperty('--bg-dim', b.dim / 100);
@@ -3290,6 +3324,75 @@ const aurora = (() => {
   // 按下去：玻璃壓扁一下再彈回
   bar.addEventListener('pointerdown', e => { if (e.target.closest('.ibtn') && motionOK()) th.animate([{scale: '1 1'}, {scale: '1.08 .86', offset: .3}, {scale: '.97 1.05', offset: .65}, {scale: '1 1'}], {duration: 380, easing: 'ease-out'}); });
 })();
+// 浮空玻璃：流動的光帶 (canvas)。每條是一束細線沿著慢慢起伏的曲線，中間那根最亮；
+// 重拍時亮一下；滑鼠經過的地方光帶被輕輕推開，移走後慢慢彈回
+const ribbons = (() => {
+  const cv = $('#rib-c'); if (!cv) return {kick(){}, beat(){}};
+  const ctx = cv.getContext('2d'), S = .6;
+  const RIB = [
+    {c: 0, y: .66, amp: .15, f: 1.3, sp: .11, ph: 0, n: 6, spread: 10},
+    {c: 1, y: .36, amp: .18, f: .9, sp: -.08, ph: 2, n: 5, spread: 14},
+    {c: 2, y: .82, amp: .09, f: 1.8, sp: .14, ph: 4, n: 4, spread: 8},
+  ];
+  let W = 0, H = 0, raf = 0, t = 0, last = 0, lastDraw = 0, glow = 0, cols = ['#ff8a3d', '#3ee0d0', '#ff4f9a'], colAt = 0;
+  const m = {x: -1e4, y: -1e4, sx: -1e4, sy: -1e4, k: 0, kT: 0};   // 滑鼠 (平滑過的位置 + 推力)
+  const on = () => document.documentElement.classList.contains('float') && !document.hidden;
+  const readCols = () => {
+    const cs = getComputedStyle(document.documentElement);
+    cols = ['--c1', '--c2', '--c3'].map((k, i) => { ctx.fillStyle = '#888'; ctx.fillStyle = cs.getPropertyValue(k).trim() || cols[i]; return ctx.fillStyle; });
+  };
+  function draw(now){
+    raf = 0;
+    if (!on()){ ctx.clearRect(0, 0, cv.width, cv.height); return; }
+    raf = requestAnimationFrame(draw);
+    if (now - lastDraw < 33) return;   // 30 fps 就夠了
+    const dt = Math.min(.06, (now - (last || now)) / 1000); last = lastDraw = now;
+    if (cv.width !== Math.round(innerWidth * S) || cv.height !== Math.round(innerHeight * S)){ cv.width = Math.round(innerWidth * S); cv.height = Math.round(innerHeight * S); }
+    W = cv.width / S; H = cv.height / S;
+    if (now - colAt > 1000){ readCols(); colAt = now; }
+    t += dt * (playing ? 1 : .3);
+    glow *= Math.pow(.03, dt);
+    // 推力：滑鼠在視窗裡就慢慢推開，離開後慢慢彈回；位置也平滑跟過去
+    m.k += (m.kT - m.k) * Math.min(1, dt * (m.kT > m.k ? 5 : 2.2));
+    m.sx += (m.x - m.sx) * Math.min(1, dt * 7); m.sy += (m.y - m.sy) * Math.min(1, dt * 7);
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    const R2 = 130 * 130;
+    for (const r of RIB){
+      ctx.strokeStyle = ctx.shadowColor = cols[r.c];
+      for (let k = 0; k < r.n; k++){
+        const off = (k - r.n / 2) * r.spread * (1 + .4 * Math.sin(t * .7 + k)), mid = k === (r.n >> 1);
+        ctx.beginPath();
+        for (let x = -20; x <= W + 20; x += 16){
+          const u = x / W;
+          let y = H * (r.y + r.amp * Math.sin(u * Math.PI * r.f + t * r.sp * 6 + r.ph) + .04 * Math.sin(u * 7 + t * .9 + k * .3)) + off * Math.sin(u * Math.PI);
+          if (m.k > .01){ const dx = x - m.sx, dy = y - m.sy, d2 = dx * dx + dy * dy; if (d2 < R2 * 4) y += Math.sign(dy || 1) * 46 * m.k * Math.exp(-d2 / R2); }
+          x === -20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.globalAlpha = Math.min(1, (mid ? .5 : .14) * (playing ? 1 : .55) + glow * (mid ? .4 : .08));
+        ctx.lineWidth = mid ? 2 : 1;
+        ctx.shadowBlur = mid ? (14 + glow * 12) * S : 0;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  }
+  const kick = () => { if (!raf && on()){ last = 0; raf = requestAnimationFrame(draw); } else if (!on()) ctx.clearRect(0, 0, cv.width, cv.height); };
+  document.addEventListener('visibilitychange', kick);
+  // 滑鼠：推開光帶；玻璃面板上的反光和邊框亮光
+  document.addEventListener('pointermove', e => {
+    if (!document.documentElement.classList.contains('float')) return;
+    m.x = e.clientX; m.y = e.clientY; m.kT = motionOK() ? 1 : 0;
+    if (m.sx < -1e3){ m.sx = m.x; m.sy = m.y; }
+    const L = $('#left'), r = L.getBoundingClientRect();
+    const out = Math.max(r.left - e.clientX, e.clientX - r.right, r.top - e.clientY, e.clientY - r.bottom, 0);
+    L.style.setProperty('--gx', (e.clientX - r.left) + 'px'); L.style.setProperty('--gy', (e.clientY - r.top) + 'px');
+    L.style.setProperty('--gk', Math.max(0, 1 - out / 90).toFixed(3));   // 靠近 90px 內就開始亮
+  }, {passive: true});
+  document.documentElement.addEventListener('pointerleave', () => { m.kT = 0; $('#left').style.setProperty('--gk', 0); });
+  return {kick, beat(){ glow = 1; }};
+})();
 const placeAllThumbs = () => document.querySelectorAll('.seg, #set-tabs, #lyr-styles').forEach(b => b._place && b._place());
 // 游標光暈：記住滑鼠在按鈕上的位置
 document.addEventListener('pointermove', e => {
@@ -3441,7 +3544,7 @@ function onViz(m){
   const hit = e > beatAvg * 1.3 + .03 ? 1 : 0;   // 比平均大很多 = 重拍
   beatV = Math.max(beatV * .86, Math.min(1, e * 1.2) * .35 + hit * .6);
   updateMood(e, hit);
-  if (hit) aurora.surge(.55);  // 重拍：極光往上竄一下
+  if (hit){ aurora.surge(.55); ribbons.beat(); }  // 重拍：極光往上竄一下
   document.documentElement.style.setProperty('--beat', beatV.toFixed(3));
 }
 document.body.classList.add('beat');
