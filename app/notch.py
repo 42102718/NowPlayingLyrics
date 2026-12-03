@@ -1148,23 +1148,41 @@ class Notch:
         j = i + step
         return cs[j] if 0 <= j < len(cs) else None
 
-    def draw_side_arrows(self, dr, w, hit):
-        """滑鼠移到膠囊左右邊緣時，浮出半透明的大箭頭 (點一下翻頁)。"""
+    def draw_side_arrows(self, layer, w, hit, ac):
+        """滑鼠移到膠囊左右邊緣時，邊緣浮出一條淡淡的主題色光帶和細線箭頭 (點一下翻頁)。
+        光是半透明的，底下的字還看得到；滑到光帶上光會亮一點、箭頭往外推一下。"""
         d = self.d
-        cy = d(EXP_H / 2 - 4)
+        H, cy, sw = d(EXP_H), d(EXP_H / 2 - 4), d(48)
         hx = self.hover_local[0] if self.hover_local else None
-        for name, ch, cx, step in (("flip_prev", "‹", d(16), -1), ("flip_next", "›", w - d(16), 1)):
+        ac = tuple(ac[:3])
+        for name, step in (("flip_prev", -1), ("flip_next", 1)):
             if self.neighbor(step) is None:
                 continue
             hit[name] = (0 if step < 0 else w - d(30), d(24), d(30) if step < 0 else w, d(EXP_H - 24))
-            near = hx is not None and (hx < d(52) if step < 0 else hx > w - d(52))
-            if not near:
+            if hx is None or not (hx < d(52) if step < 0 else hx > w - d(52)):
                 continue
-            r = d(15)
-            dr.ellipse((cx - r - d(3), cy - r - d(3), cx + r + d(3), cy + r + d(3)), fill=(0, 0, 0, 60))  # 淡淡的影子
-            dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(28, 26, 36, 225), outline=(255, 255, 255, 90), width=max(1, d(1)))
-            dr.text((cx + (-d(1) if step < 0 else d(1)), cy - d(2)), ch, font=ui_font(ch, d(22), 600),
-                    fill=(255, 255, 255, 235), anchor="mm")
+            on = hx < d(30) if step < 0 else hx > w - d(30)
+            # 光帶：從邊緣往內慢慢淡掉
+            top = int((66 if on else 50))
+            row = Image.new("L", (sw, 1))
+            row.putdata([int(top * (1 - (i + .5) / sw) ** 1.6) for i in range(sw)])
+            if step > 0:
+                row = row.transpose(Image.FLIP_LEFT_RIGHT)
+            strip = Image.new("RGBA", (sw, H), ac + (255,))
+            strip.putalpha(row.resize((sw, H)))
+            layer.alpha_composite(strip, (0 if step < 0 else w - sw, 0))
+            # 細線箭頭 (外面一圈主題色的光暈)
+            cx = (d(18) if step < 0 else w - d(18)) + step * (d(2) if on else 0)
+            pts = [(cx - step * d(3.5), cy - d(7)), (cx + step * d(3.5), cy), (cx - step * d(3.5), cy + d(7))]
+            sw_ = max(2, d(2.2))
+            glow = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+            ImageDraw.Draw(glow).line(pts, fill=ac + (230,), width=sw_ * 2, joint="curve")
+            layer.alpha_composite(glow.filter(ImageFilter.GaussianBlur(d(3))))
+            gd = ImageDraw.Draw(layer)
+            col = (255, 255, 255, 255 if on else 218)
+            gd.line(pts, fill=col, width=sw_, joint="curve")
+            for x, y in (pts[0], pts[2]):  # 圓頭
+                gd.ellipse((x - sw_ / 2, y - sw_ / 2, x + sw_ / 2, y + sw_ / 2), fill=col)
 
     def options(self):
         """設定頁的開關狀態 (0.5 秒更新一次)。"""
@@ -1381,7 +1399,7 @@ class Notch:
         else:
             layer.alpha_composite(cur)
             hit.update(chit)
-            self.draw_side_arrows(ImageDraw.Draw(layer), w, hit)
+            self.draw_side_arrows(layer, w, hit, self.accent(t) if t else (185, 166, 255))
         dr = ImageDraw.Draw(layer)
         top = self.top_h()
         self.draw_dots(dr, w, hit, d(EXP_H + DOTS_H / 2 - 3), self.accent(t) if t else (185, 166, 255))
@@ -1891,7 +1909,9 @@ class Notch:
         if not self.expanded or not self.hover_local:
             return 0
         hx, W = self.hover_local[0], self.d(EXP_W)
-        return -1 if hx < self.d(52) else (1 if hx > W - self.d(52) else 0)
+        side = -1 if hx < self.d(52) else (1 if hx > W - self.d(52) else 0)
+        on = hx < self.d(30) or hx > W - self.d(30)  # 滑到光帶上：光變亮、箭頭往外推
+        return side * (2 if on else 1)
 
     def _card_sig(self, now):
         if not self.expanded or self.card == "main":
