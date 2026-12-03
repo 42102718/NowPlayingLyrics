@@ -1508,49 +1508,106 @@ body[data-look="liquid"] :is(#transport .side,#controls,#source){box-shadow:0 10
 body[data-look="liquid"] #controls .tthumb{box-shadow:none!important}
 html.float body[data-look="liquid"] #left{box-shadow:0 30px 70px -24px rgba(0,0,0,.6)!important}
 html.float body[data-look="liquid"] #left::before,html.float body[data-look="liquid"] #left::after{display:none}
-/* 疊在上層的東西 (設定、選單、對話框) 畫不到 WebGL 底下，改用同一套語言的 CSS 玻璃：
-   近乎無色 + 強模糊高飽和、上緣一條亮線、下緣淡反光、圓角放大 */
+/* 疊在上層的東西 (設定、選單、對話框、視窗按鈕) 畫不到 WebGL 底下，改用 CSS 做「透明玻璃」(iPhone 那種，不是毛玻璃)：
+   ::before = 最外圈一條斜邊，比較糊、比較亮，像透鏡把光彎進來 (遮罩只留邊)；
+   ::after  = 本體，只淡淡壓暗 + 一點點模糊，左上 / 右下各一條細亮邊。
+   元素本身不能有 backdrop-filter (不然裡面那兩層只看得到自己，會變霧)，所以全部清掉 */
 body[data-look="liquid"]{
-  --lq-rim:inset 0 1px 0 rgba(255,255,255,.42),inset 0 -1px 0 rgba(255,255,255,.1),inset 1px 0 0 rgba(255,255,255,.14),inset -1px 0 0 rgba(255,255,255,.07),inset 0 0 22px rgba(255,255,255,.05);
-  --lq-rim-s:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(255,255,255,.07),inset 0 0 0 1px rgba(255,255,255,.07);
-  --lq-fill:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03) 45%,rgba(255,255,255,.05))}
-body[data-look="liquid"]:not(.settings-only) #settings,body[data-look="liquid"] :is(#menu,#lyr-menu,.dialog){
-  background:var(--lq-fill),rgba(var(--panel),.42)!important;border:1px solid rgba(255,255,255,.1)!important;border-radius:28px;
-  backdrop-filter:blur(30px) saturate(1.9) brightness(1.06)!important;-webkit-backdrop-filter:blur(30px) saturate(1.9) brightness(1.06)!important;
-  box-shadow:var(--lq-rim),0 30px 80px -10px rgba(0,0,0,.55)!important}
-body[data-look="liquid"] :is(#menu,#lyr-menu){border-radius:20px}
+  --lq-lens:inset 0 1.5px 0 rgba(255,255,255,.9),inset 0 -1px 1px rgba(255,255,255,.4),inset 0 0 0 .6px rgba(255,255,255,.55),
+    inset 5px 0 7px -5px rgba(255,90,150,.7),inset -5px 0 7px -5px rgba(90,190,255,.7),inset 0 0 12px rgba(255,255,255,.16),0 10px 24px -6px rgba(0,0,0,.55);
+  --lq-in:inset 1px 1px 0 rgba(255,255,255,.26),inset -1px -1px 0 rgba(255,255,255,.08),inset 0 0 0 1px rgba(255,255,255,.05);
+  --lq-spring:cubic-bezier(.3,1.5,.45,1)}
+body[data-look="liquid"]:not(.settings-only) #settings,body[data-look="liquid"] :is(#menu,#lyr-menu,.dialog,.tb-btns,.lq-menu){
+  background:transparent!important;border-color:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;isolation:isolate;
+  --lq-bez:16px;--lq-dim:.55;--lq-blur:8px;box-shadow:0 30px 80px -14px rgba(0,0,0,.5)!important;text-shadow:0 1px 8px rgba(var(--shade),.25)}
+body[data-look="liquid"] :is(.dialog,.tb-btns){position:relative}
+body[data-look="liquid"]:not(.settings-only) #settings{border-radius:28px}
+/* 打開設定：不用淡入 (透明度 < 1 時玻璃看不到背後、會一瞬間變清楚)，改成從小彈開 */
+body[data-look="liquid"]:not(.settings-only) #settings.open{animation:lq-pop .45s cubic-bezier(.3,1.4,.45,1)}
+@keyframes lq-pop{from{transform:translateY(10px) scale(.94)}}
+body[data-look="liquid"] :is(#menu,#lyr-menu,.lq-menu){border-radius:20px;--lq-bez:10px;--lq-dim:.74;--lq-blur:16px}
+body[data-look="liquid"] .dialog{border-radius:26px;--lq-dim:.62;--lq-blur:10px}
+body[data-look="liquid"]:not(.settings-only) #settings::before,body[data-look="liquid"] :is(#menu,#lyr-menu,.dialog,.tb-btns,.lq-menu)::before,
+body[data-look="liquid"]:not(.settings-only) #settings::after,body[data-look="liquid"] :is(#menu,#lyr-menu,.dialog,.tb-btns,.lq-menu)::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;pointer-events:none;display:block}
+body[data-look="liquid"]:not(.settings-only) #settings::before,body[data-look="liquid"] :is(#menu,#lyr-menu,.dialog,.tb-btns,.lq-menu)::before{
+  background:none;backdrop-filter:blur(6px) brightness(1.14) saturate(1.3);-webkit-backdrop-filter:blur(6px) brightness(1.14) saturate(1.3);
+  -webkit-mask:linear-gradient(90deg,#000,transparent var(--lq-bez),transparent calc(100% - var(--lq-bez)),#000),linear-gradient(180deg,#000,transparent var(--lq-bez),transparent calc(100% - var(--lq-bez)),#000);
+  mask:linear-gradient(90deg,#000,transparent var(--lq-bez),transparent calc(100% - var(--lq-bez)),#000),linear-gradient(180deg,#000,transparent var(--lq-bez),transparent calc(100% - var(--lq-bez)),#000)}
+body[data-look="liquid"]:not(.settings-only) #settings::after,body[data-look="liquid"] :is(#menu,#lyr-menu,.dialog,.tb-btns,.lq-menu)::after{
+  background:rgba(var(--panel),var(--lq-dim));backdrop-filter:blur(var(--lq-blur)) saturate(1.7) brightness(1.04);-webkit-backdrop-filter:blur(var(--lq-blur)) saturate(1.7) brightness(1.04);
+  box-shadow:inset 1px 1px 0 rgba(255,255,255,.45),inset -1px -1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.07)}
 body[data-look="liquid"] #set-tabs{border-right-color:rgba(255,255,255,.06)}
-/* 裡面的格子、按鈕：小一號的玻璃 */
-body[data-look="liquid"] :is(#settings .card,#themes button,.set-search,#mood:not(:empty),#lyr-menu .offset button){
-  background:var(--lq-fill)!important;border-color:transparent!important;box-shadow:var(--lq-rim-s)!important}
+/* 面板裡面的格子、按鈕：不再自己模糊 (外面那片已經是玻璃)，只是一塊淡淡的透明板 + 細亮邊 */
+body[data-look="liquid"] :is(#settings .card,.set-search,#mood:not(:empty),#lyr-menu .offset button,#themes button,.seg,.lq-sel){
+  background:rgba(255,255,255,.045)!important;border-color:transparent!important;box-shadow:var(--lq-in)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 body[data-look="liquid"] #settings .card{border-radius:20px}
-body[data-look="liquid"] #themes button{border-radius:16px;transition:background .2s,box-shadow .2s,transform .2s cubic-bezier(.3,1.5,.5,1)}
-body[data-look="liquid"] #themes button:hover{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06))!important}
-body[data-look="liquid"] :is(#themes button,.seg > button):active{transform:scale(.96)}
+body[data-look="liquid"] #themes button{border-radius:16px;transition:background .2s,box-shadow .2s,transform .35s var(--lq-spring)}
+body[data-look="liquid"] :is(#themes button,.lq-sel):hover{background:rgba(255,255,255,.1)!important}
+body[data-look="liquid"] :is(#themes button,.seg > button,.lq-sel):active{transform:scale(.96)}
 body[data-look="liquid"] #themes button.on{color:var(--hi)!important;
-  background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.08)),color-mix(in srgb,var(--accent) 18%,transparent)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.14),inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent),0 6px 18px -8px color-mix(in srgb,var(--accent) 70%,transparent)!important}
+  background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.06)),color-mix(in srgb,var(--accent) 16%,transparent)!important;
+  box-shadow:inset 1px 1px 0 rgba(255,255,255,.55),inset -1px -1px 0 rgba(255,255,255,.14),inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent),0 6px 18px -8px color-mix(in srgb,var(--accent) 70%,transparent)!important}
 body[data-look="liquid"] .set-search{border-radius:14px}
 body[data-look="liquid"] :is(#set-tabs button,#menu button,#lyr-menu > button){border-radius:14px}
 body[data-look="liquid"] :is(#set-tabs button,#menu button,#lyr-menu > button):hover{background:rgba(255,255,255,.08)}
-body[data-look="liquid"] #menu button.sel{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.06))!important;box-shadow:var(--lq-rim-s)}
+body[data-look="liquid"] #menu button.sel{background:rgba(255,255,255,.12)!important;box-shadow:var(--lq-in)}
 body[data-look="liquid"] #set-tabs button.on::before{display:none}
 body[data-look="liquid"] #mood:not(:empty){border-radius:999px}
 /* 分頁類 (.seg、設定左側分頁、歌詞樣式) 選中那格後面本來就有一片會滑動的玻璃 (.gthumb)，
-   液態玻璃只換它的樣子，按鈕本身保持透明，不然會疊成「外面方、裡面圓」兩層 */
-body[data-look="liquid"] .seg{border-radius:20px;border-color:transparent;background:rgba(255,255,255,.05);box-shadow:var(--lq-rim-s)}
-body[data-look="liquid"] .seg > button{border-radius:17px}
+   液態玻璃只換它的樣子，按鈕本身保持透明，不然會疊成「外面方、裡面圓」兩層；按住時那片玻璃浮起來變透鏡 */
+body[data-look="liquid"] .seg{border-radius:20px}
+body[data-look="liquid"] .seg > button{border-radius:17px;transition:transform .35s var(--lq-spring)}
 body[data-look="liquid"] .gthumb{border-radius:17px;border-color:rgba(255,255,255,.28);backdrop-filter:none;
   background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.06)),color-mix(in srgb,var(--accent) 20%,transparent);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -1px 0 rgba(255,255,255,.14),0 6px 18px -8px color-mix(in srgb,var(--accent) 70%,transparent)}
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -1px 0 rgba(255,255,255,.14),0 6px 18px -8px color-mix(in srgb,var(--accent) 70%,transparent);
+  transition:transform .55s cubic-bezier(.3,1.35,.45,1),width .55s cubic-bezier(.3,1.35,.45,1),height .45s,opacity .25s,scale .45s var(--lq-spring),background .2s,box-shadow .25s}
+body[data-look="liquid"] :is(.seg,#lyr-styles):active .gthumb{scale:1.08 1.18;background:rgba(255,255,255,.05);box-shadow:var(--lq-lens)}
 body[data-look="liquid"] #set-tabs .gthumb{border-radius:14px}
 body[data-look="liquid"] #lyr-styles .gthumb{border-radius:16px}
-/* 右上角視窗按鈕：一般和浮動模式都做成一顆玻璃膠囊 */
-body[data-look="liquid"] .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:16px;overflow:hidden;
-  background:var(--lq-fill),rgba(var(--shade),.3);backdrop-filter:blur(20px) saturate(1.8);-webkit-backdrop-filter:blur(20px) saturate(1.8);
-  box-shadow:var(--lq-rim-s),0 8px 22px -12px rgba(0,0,0,.5)}
+/* 右上角視窗按鈕：一顆透明玻璃膠囊 */
+body[data-look="liquid"] .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:16px;--lq-bez:7px;--lq-dim:.22;--lq-blur:3px;box-shadow:0 8px 22px -12px rgba(0,0,0,.5)!important}
 body[data-look="liquid"] .tb-btns button{width:40px}
+body[data-look="liquid"] .tb-btns button:first-child{border-radius:16px 0 0 16px}
+body[data-look="liquid"] .tb-btns button:last-child{border-radius:0 16px 16px 0}
 body[data-look="liquid"] .tb-btns button:hover{background:rgba(255,255,255,.12)}
+/* 原生下拉清單 (Windows 的黑底方框) 換成玻璃按鈕 + 玻璃選單 (.lq-sel / .lq-menu，由 lqSelect 產生) */
+.lq-hidden{display:none!important}
+.lq-sel{display:none}
+body[data-look="liquid"] .lq-sel{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;max-width:62%;min-width:120px;height:34px;padding:0 10px 0 14px;
+  border:0;border-radius:17px;color:var(--fg);font:600 13px var(--font);cursor:pointer;transition:background .2s,transform .35s var(--lq-spring)}
+.lq-sel .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lq-sel .fi{font:11px "Segoe Fluent Icons","Segoe MDL2 Assets";opacity:.7;transition:transform .35s var(--lq-spring)}
+.lq-sel[aria-expanded="true"] .fi{transform:rotate(180deg)}
+.lq-sel:disabled{opacity:.45;cursor:default}
+.lq-menu{position:fixed;z-index:60;min-width:160px;max-width:min(420px,calc(100vw - 16px));padding:6px;display:flex;flex-direction:column;
+  opacity:0;transform:scale(.6,.3) translateY(-10px);filter:blur(6px);pointer-events:none;transform-origin:85% 0;
+  transition:transform .5s cubic-bezier(.3,1.5,.45,1),opacity .18s,filter .25s}
+.lq-menu.up{transform-origin:85% 100%;transform:scale(.6,.3) translateY(10px)}
+.lq-menu.open{opacity:1;transform:none;filter:none;pointer-events:auto}
+.lq-menu .lq-list{overflow:auto;max-height:min(360px,60vh);display:flex;flex-direction:column;gap:1px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
+.lq-menu .lq-list::-webkit-scrollbar{width:6px}
+.lq-menu .lq-list::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:3px}
+.lq-menu .lq-list::-webkit-scrollbar-track{background:transparent}
+.lq-menu button{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:36px;padding:0 12px;border:0;border-radius:13px;background:none;
+  color:var(--fg);font:600 13px var(--font);text-align:left;cursor:pointer;white-space:nowrap}
+.lq-menu button:hover,.lq-menu button:focus-visible{background:rgba(255,255,255,.1);outline:none}
+.lq-menu button::after{content:"\E73E";font:12px "Segoe Fluent Icons","Segoe MDL2 Assets";color:var(--accent);opacity:0}
+.lq-menu button[aria-selected="true"]::after{opacity:1}
+.lq-menu button:disabled{opacity:.4;cursor:default}
+/* 播放鍵：上一首 / 播放 / 下一首 共用一條玻璃膠囊 (WebGL 畫)；兩側只剩圖示，按下去冒出一顆透鏡 */
+body[data-look="liquid"] #transport .side{position:relative;background:transparent!important;box-shadow:none!important;color:var(--hi)}
+body[data-look="liquid"] #transport .side::before{content:"";position:absolute;inset:-3px;border-radius:50%;background:rgba(255,255,255,.04);box-shadow:var(--lq-lens);
+  opacity:0;transform:scale(.6);transition:transform .45s var(--lq-spring),opacity .2s;pointer-events:none}
+body[data-look="liquid"] #transport .side:hover::before{opacity:.4;transform:scale(.88)}
+body[data-look="liquid"] #transport .side:active::before{opacity:1;transform:scale(1.14);transition-duration:.22s}
+body[data-look="liquid"] #transport .side:active{transform:scale(.9)}
+/* 開關、音量：按住時把手浮起來變成透明透鏡 (用 scale 屬性，跟原本的位移疊在一起) */
+body[data-look="liquid"] .switch span::after{transition:transform .45s var(--lq-spring),scale .4s var(--lq-spring),background .2s,box-shadow .2s}
+body[data-look="liquid"] .switch:active span::after{scale:1.55 1.45;background:rgba(255,255,255,.06);box-shadow:var(--lq-lens)}
+body[data-look="liquid"] #vol-range::-webkit-slider-thumb{width:18px;height:12px;margin-top:-4.5px;border-radius:6px;background:#fff;
+  transition:transform .4s var(--lq-spring),background .2s,box-shadow .2s}
+body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale(1.8,1.7);background:rgba(255,255,255,.06);box-shadow:var(--lq-lens)}
 </style>
 </head>
 <body>
@@ -3640,10 +3697,19 @@ const liquid = (() => {
   const targets = () => {
     const list = [];
     if (document.documentElement.classList.contains('float')) list.push($('#left'));
-    list.push(...document.querySelectorAll('#source, #transport .side, #controls, #controls .tthumb'));
+    list.push(...document.querySelectorAll('#source, #controls, #controls .tthumb'));
+    // 上一首 / 播放 / 下一首：三顆共用一條膠囊 (不是元素，是算出來的框)
+    const pv = $('#btn-prev'), pl = $('#btn-play'), nx = $('#btn-next');
+    if (pv && nx && pl && shown(pv) && shown(nx)){
+      const a = pv.getBoundingClientRect(), b = nx.getBoundingClientRect(), c = pl.getBoundingClientRect();
+      if (a.width > 1 && b.width > 1){
+        const top = Math.min(a.top, c.top) - 6, bot = Math.max(a.bottom, c.bottom) + 6;
+        list.push({cap: true, r: {left: a.left - 6, top, width: b.right - a.left + 12, height: bot - top}, hov: !!document.querySelector('#transport .side:hover')});
+      }
+    }
     return list;
   };
-  const FROST = el => el.id === 'left' ? 5 : el.id === 'controls' ? 1.5 : el.id === 'source' ? 1 : 0;
+  const FROST = el => el.id === 'left' ? 2.5 : el.id === 'controls' ? 1 : el.id === 'source' ? 1 : 0;
   let mouse = null, raf = 0;
   addEventListener('pointermove', e => { mouse = [e.clientX, e.clientY]; }, {passive: true});
   document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
@@ -3663,6 +3729,11 @@ const liquid = (() => {
     let k = 0;
     for (const el of targets()){
       if (k >= N) break;
+      if (el.cap){
+        const r = el.r;
+        rects.set([(r.left + r.width / 2) * z, (r.top + r.height / 2) * z, r.width / 2 * z, r.height / 2 * z], k * 4);
+        info.set([r.height / 2 * z, 0, 1, el.hov ? 1 : 0], k * 4); k++; continue;
+      }
       const cs = shown(el); if (!cs) continue;
       const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
       const rad = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
@@ -3683,6 +3754,75 @@ const liquid = (() => {
   document.addEventListener('visibilitychange', kick);
   setTimeout(kick);
   return {kick};
+})();
+// ───── 液態玻璃：原生下拉清單 (Windows 黑底方框) 換成玻璃按鈕 + 從按鈕長出來的玻璃選單 ─────
+// 原本的 <select> 留著 (藏起來)，選了之後改它的值、發 change，其他程式照舊
+const lqSelect = (() => {
+  let menu = null, list = null, cur = null, openedAt = 0;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
+  const isOn = () => document.body.dataset.look === 'liquid';
+  const sync = sel => { const b = sel._lq; if (!b) return; b.querySelector('.t').textContent = sel.selectedOptions[0]?.textContent || ''; b.disabled = sel.disabled; b.title = sel.title || ''; };
+  function close(){
+    if (!menu || !menu.classList.contains('open')) return;
+    menu.classList.remove('open'); if (cur && cur._lq) cur._lq.setAttribute('aria-expanded', 'false'); cur = null;
+  }
+  function build(){
+    menu = document.createElement('div'); menu.className = 'lq-menu';
+    list = document.createElement('div'); list.className = 'lq-list'; list.setAttribute('role', 'listbox'); menu.append(list);
+    document.body.append(menu);
+    list.addEventListener('click', e => {
+      const o = e.target.closest('button'); if (!o || !cur) return;
+      const sel = cur; sel.value = o.dataset.v;
+      sel.dispatchEvent(new Event('input', {bubbles: true})); sel.dispatchEvent(new Event('change', {bubbles: true}));
+      sync(sel); close(); sel._lq && sel._lq.focus();
+    });
+    list.addEventListener('keydown', e => {
+      const bs = [...list.querySelectorAll('button:not(:disabled)')], i = bs.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length]?.focus(); }
+    });
+    document.addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !e.target.closest('.lq-sel')) close(); }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.classList.contains('open')){ e.stopPropagation(); const b = cur && cur._lq; close(); b && b.focus(); } }, true);
+    addEventListener('resize', close); addEventListener('blur', close);
+    document.addEventListener('scroll', e => { if (!menu.contains(e.target) && performance.now() - openedAt > 400) close(); }, true);
+  }
+  function open(sel){
+    if (!menu) build();
+    if (cur === sel){ close(); return; }
+    close(); cur = sel;
+    list.innerHTML = [...sel.options].map(o => `<button type="button" role="option" data-v="${esc(o.value)}" aria-selected="${o.selected}"${o.disabled ? ' disabled' : ''}>${esc(o.textContent)}</button>`).join('');
+    const b = sel._lq, r = b.getBoundingClientRect();
+    menu.style.minWidth = r.width + 'px'; menu.style.left = '0px'; menu.style.top = '0px'; list.style.maxHeight = '';
+    // 下面放不下就往上開；兩邊都不夠就選空間大的那邊，清單自己捲，不蓋住按鈕
+    const below = innerHeight - r.bottom - 16, above = r.top - 16;
+    let h = menu.offsetHeight; const up = h > below && above > below;
+    const room = (up ? above : below) - 12;
+    if (h > room){ list.style.maxHeight = Math.max(120, room - 12) + 'px'; h = menu.offsetHeight; }
+    const w = menu.offsetWidth;
+    menu.classList.toggle('up', up);
+    menu.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
+    menu.style.top = (up ? r.top - 8 - h : r.bottom + 8) + 'px';
+    menu.getBoundingClientRect();
+    menu.classList.add('open'); b.setAttribute('aria-expanded', 'true'); openedAt = performance.now();
+    (list.querySelector('[aria-selected="true"]') || list.querySelector('button'))?.focus({preventScroll: true});
+  }
+  function enhance(){
+    const on = isOn();
+    document.querySelectorAll('select').forEach(sel => {
+      if (on && !sel._lq){
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'lq-sel';
+        b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-expanded', 'false');
+        b.innerHTML = '<span class="t"></span><span class="fi" aria-hidden="true">&#xE70D;</span>';
+        b.addEventListener('click', e => { e.preventDefault(); open(sel); });
+        sel.after(b); sel._lq = b; sel.classList.add('lq-hidden');
+        if (!sel._lqBound){ sel._lqBound = true; sel.addEventListener('change', () => sync(sel)); }
+      } else if (!on && sel._lq){ sel._lq.remove(); sel._lq = null; sel.classList.remove('lq-hidden'); }
+      sync(sel);
+    });
+    if (!on) close();
+  }
+  // 有些清單是程式改值、或之後才長出來 (螢幕清單)，每秒對一次
+  setInterval(() => { if (isOn() && !document.hidden) enhance(); }, 1000);
+  return {enhance};
 })();
 const placeAllThumbs = () => document.querySelectorAll('.seg, #set-tabs, #lyr-styles').forEach(b => b._place && b._place());
 // 游標光暈：記住滑鼠在按鈕上的位置
@@ -3708,6 +3848,7 @@ function applyLook(v){
   try { localStorage.setItem('look', v); } catch {}
   placeAllThumbs();
   try { liquid.kick(); } catch {}  // 開頭還沒建好時會先被呼叫一次，建好後自己會啟動
+  try { lqSelect.enhance(); } catch {}
 }
 // 封面跟著左欄剩下的空間放大 (視窗高的時候不會小小一張、旁邊空空的)
 const FIT_LAYOUTS = ['classic', 'mirror', 'vinyl', 'stack', 'sidebar'];
