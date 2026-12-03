@@ -151,6 +151,8 @@ DEFAULT_CONFIG = {
     # 開台時這些畫面躲開螢幕擷取 (OBS 的顯示器擷取錄不到，自己看得到)
     "capture_hide": {"overlay": True, "notch": True, "prompter": True},
     "tour_done": True,  # 新手導覽看過了沒 (第一次安裝才是 False；舊使用者不跳)
+    # 手機遙控：同一個 Wi-Fi 的手機掃 QR 打開遙控頁 (預設關；code = 6 位數配對碼，換一組就把連過的手機都踢掉)
+    "remote": {"enabled": False, "code": "", "port": 8766},
     "close_hint": False,  # 第一次按 × 關主視窗時提醒過了沒  # 直播聊天室點歌指令 (Twitch)  # 和朋友共享歌詞的雲端資料夾、顯示的名字  # 桌布模式：舞台放在桌面圖示後面
 }
 
@@ -231,7 +233,15 @@ def load_config():
                         "admin": str(cl.get("admin") or "")[:100]}
         sh = saved.get("share") or {}
         cfg["share"] = {"folder": str(sh.get("folder") or ""), "name": str(sh.get("name") or "")[:20]}
-        wp = saved.get("wallpaper") or {}
+        rm = saved.get("remote") or {}
+        code = str(rm.get("code") or "")
+        try:
+            rport = max(1024, min(65535, int(rm.get("port") or 8766)))
+        except (TypeError, ValueError):
+            rport = 8766
+        cfg["remote"] = {"enabled": bool(rm.get("enabled", False)), "code": code if re.fullmatch(r"\d{6}", code) else "",
+                         "port": rport}
+        wp =saved.get("wallpaper") or {}
         cfg["wallpaper"] = {"enabled": bool(wp.get("enabled", False)), "monitor": str(wp.get("monitor") or "primary")}
         ap = saved.get("auto_pause") or {}
         cfg["auto_pause"] = {k: bool(ap.get(k, True)) for k in ("lock", "unplug", "resume")}
@@ -2620,6 +2630,7 @@ clients: set[web.WebSocketResponse] = set()
 stage_clients: set[web.WebSocketResponse] = set()  # 舞台頁面 (要即時音量)
 singing_clients: set[web.WebSocketResponse] = set()  # 舞台 / OBS 歌詞畫面 (開著才算「今天唱了幾首」)
 state = {"track": None, "lyrics": None, "sessions": []}
+remote_clients: dict = {}  # 手機遙控的連線 → {"name": "iPhone", "at": 連上的時間}
 
 
 async def broadcast(msg):
@@ -2629,6 +2640,15 @@ async def broadcast(msg):
             await ws.send_str(data)
         except Exception:
             clients.discard(ws)
+    if remote_clients:  # 手機只收它用得到的 (精簡過的狀態、歌詞、音量、點歌單)
+        r = remote_msg(msg)
+        if r is not None:
+            rdata = json.dumps(r, ensure_ascii=False)
+            for ws in list(remote_clients):
+                try:
+                    await ws.send_str(rdata)
+                except Exception:
+                    remote_clients.pop(ws, None)
 
 
 async def fetch_lyrics(track):
@@ -3010,6 +3030,7 @@ async def poll_loop():
     LOOP.set_exception_handler(diag.asyncio_handler)
     init_queue()
     volume_engine()
+    await remote_apply()  # 手機遙控 (設定裡開著才會開)
     start_chat()
     try:
         import ai_lyrics
@@ -3095,328 +3116,550 @@ async def ws_handler(request):
         await ws.send_str(json.dumps(update_msg(), ensure_ascii=False))
     async for msg in ws:
         try:
-            d = json.loads(msg.data)
-            if d.get("type") == "stage_opt" and isinstance(d.get("opt"), dict):
-                # 舞台換了效果 / 背景 / 字體…：記下來並告訴 OBS 的舞台畫面，OBS 即時跟著換，不用重新複製網址
-                o = {k: v for k, v in d["opt"].items() if isinstance(k, str) and isinstance(v, (str, int, float, bool))}
-                if o != config.get("stage_live"):
-                    config["stage_live"] = o
-                    save_config()
-                    await broadcast({"type": "stage_opt", "opt": o})
-                continue
-            if d.get("type") == "hello":
-                print("[page]", d, flush=True)
-                if d.get("app"):  # 打開主視窗時：超過 10 分鐘沒檢查就再看一次有沒有新版
-                    asyncio.create_task(check_update(min_gap=600))
-                if d.get("stage") or d.get("viz"):  # 舞台頁面、主視窗 (歌詞跟著節拍呼吸)：要即時音量
-                    stage_clients.add(ws)
-                if d.get("stage"):
-                    singing_clients.add(ws)
-            elif d.get("type") == "pin":
-                media.pinned = d.get("app") or None
-            elif d.get("type") == "offset":
-                config["offset"] = round(float(d["value"]), 2)
-                config_changed()
-            elif d.get("type") == "align":  # 按一下對齊 (pos = 那個畫面上的播放位置；i = 點的是哪一句)
-                op = d.get("op") or "tap"
-                await align_cmd(op if op in ("tap", "nudge", "reset") else "tap",
-                                pos=float(d["pos"]) if d.get("pos") is not None else None,
-                                index=int(d["i"]) if d.get("i") is not None else None,
-                                delta=max(-5.0, min(5.0, float(d.get("d") or 0))), by=str(d.get("by") or "app")[:12])
-            elif d.get("type") == "overlay":
-                patch = {k: v for k, v in (d.get("patch") or {}).items() if k in config["overlay"]}
-                config["overlay"].update(patch)
-                config_changed()
-                if "show_translation" in patch and state["lyrics"]:
-                    await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
-                    if patch["show_translation"]:
-                        asyncio.ensure_future(add_translation())
-            elif d.get("type") == "background":
-                patch = {k: v for k, v in (d.get("patch") or {}).items() if k in config["background"] and k != "image"}
-                config["background"].update(patch)
-                config_changed()
-                if "mode" in patch:
-                    await asyncio.get_running_loop().run_in_executor(None, apply_window_style)
-                    if settings_window is not None:
-                        await asyncio.get_running_loop().run_in_executor(None, apply_window_style, settings_window)
-            elif d.get("type") == "font":
-                config["font"] = str(d.get("value") or "")
-                config_changed()
-            elif d.get("type") == "autostart":
-                set_autostart(bool(d.get("value")))
-            elif d.get("type") == "unlock":
-                runtime["unlocked"] = bool(d.get("value"))
-                runtime["cfg_version"] += 1
-            elif d.get("type") == "seek" and media.current is not None:
-                await media.current.try_change_playback_position_async(int(float(d["t"]) * 10_000_000))
-            elif d.get("type") in ("next", "prev") and media.current is not None:  # 主視窗的上一首 / 下一首
-                if d["type"] == "next":
-                    await media.current.try_skip_next_async()
-                else:
-                    await media.current.try_skip_previous_async()
-            elif d.get("type") == "toggle" and media.current is not None:
-                await media.current.try_toggle_play_pause_async()
-            elif d.get("type") == "notch":
-                to_notch() if d.get("value") else set_notch(False)
-            elif d.get("type") == "devices":  # 裝置頁的操作
-                svc = runtime.get("devices")
-                act = d.get("action")
-                if svc is not None:
-                    if act == "refresh":
-                        svc.refresh()
-                    elif act == "hide":
-                        svc.set_hidden(str(d.get("id")), bool(d.get("value")))
-                    elif act == "low":
-                        svc.set_low(int(d.get("value") or 15))
-                    elif act == "tray":
-                        config.setdefault("devices", {})["tray"] = bool(d.get("value"))
-                        save_config()
-                        if runtime.get("tray_devices"):
-                            runtime["tray_devices"].sync()
-                        await broadcast(devices_msg())
-                    elif act == "enabled":
-                        set_option("battery", bool(d.get("value")))
-                        svc.refresh()
-                        await broadcast(devices_msg())
-            elif d.get("type") == "notch_card" and d.get("key") in config["notch_cards"]:
-                config["notch_cards"][d["key"]] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "weather_alerts":
-                config["weather_alerts"] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "weather_city":  # 天氣頁的城市 (空白 = 清掉)
-                name = str(d.get("name") or "").strip()
-                if not name:
-                    config["weather"] = {}
-                    save_config()
-                    await ws.send_json({"type": "weather_city", "ok": True, "name": ""})
-                else:
-                    import cards
-                    g = await asyncio.to_thread(cards.geocode, name)
-                    if g:
-                        config["weather"] = g
-                        save_config()
-                        if runtime.get("weather"):
-                            runtime["weather"].want()
-                    await ws.send_json({"type": "weather_city", "ok": bool(g), "name": g["name"] if g else "",
-                                        "where": g["where"] if g else "",
-                                        "error": "" if g else f"找不到「{name}」，試試城市的中文或英文全名"})
-            elif d.get("type") == "tour_done":  # 新手導覽看完 / 略過
-                config["tour_done"] = bool(d.get("value", True))
-                save_config()
-            elif d.get("type") == "update":  # 更新：檢查 / 安裝 / 看過新功能了
-                act = d.get("action")
-                if act == "check":
-                    asyncio.create_task(check_update(force=True))
-                elif act == "install":
-                    asyncio.create_task(install_update())
-                elif act == "seen":
-                    config["seen_version"] = VERSION
-                    save_config()
-                    UPDATE["whatsnew"] = None
-                elif act == "auto":
-                    config["auto_update"] = bool(d.get("value"))
-                    save_config()
-            elif d.get("type") == "auto_pause" and d.get("key") in ("lock", "unplug", "resume"):
-                config["auto_pause"][d["key"]] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "theme" and d.get("value") in ('night', 'dawn', 'mono', 'neon', 'paper', 'oasis', 'crimson', 'cassette', 'vapor', 'ocean', 'sakura', 'matcha'):
-                config["theme"] = d["value"]
-                save_config()
-                for w in (window, settings_window):
-                    if w is not None:
-                        threading.Thread(target=apply_window_style, args=(w,), daemon=True).start()
-            elif d.get("type") == "ui_zoom":
-                config["ui_zoom"] = max(70, min(200, int(d.get("value") or 100)))
-                save_config()
-                for w in (window, settings_window):
-                    if w is not None:
-                        apply_zoom(w)
-            elif d.get("type") == "chat":
-                for k in ("channel", "bot", "commands"):
-                    if k in d:
-                        config["chat"][k] = str(d.get(k) or "").strip()[:200]
-                if d.get("token") is not None and d.get("token") != "":
-                    config["chat"]["token"] = str(d["token"]).strip()[:200]
-                if d.get("clear_token"):
-                    config["chat"]["token"] = ""
-                save_config()
-                start_chat()
-            elif d.get("type") == "share":
-                if "name" in d:
-                    config["share"]["name"] = str(d.get("name") or "")[:20]
-                if "folder" in d:
-                    config["share"]["folder"] = str(d.get("folder") or "")
-                save_config()
-                if d.get("folder"):
-                    n = await asyncio.to_thread(share_everything)
-                    total = await asyncio.to_thread(SHARE.count) if SHARE else 0
-                    await ws.send_str(json.dumps({"type": "share_status", "added": n, "total": total}, ensure_ascii=False))
-            elif d.get("type") == "wallpaper":
-                if "monitor" in d:
-                    config["wallpaper"]["monitor"] = str(d.get("monitor") or "primary")
-                if "enabled" in d:
-                    config["wallpaper"]["enabled"] = bool(d.get("enabled"))
-                save_config()
-                threading.Thread(target=sync_wallpaper, daemon=True).start()
-            elif d.get("type") == "notch_opt" and d.get("key") in config["notch_opts"]:
-                set_option(d["key"], bool(d.get("value")))
-            elif d.get("type") == "game":
-                if "enabled" in d:
-                    config["game"]["enabled"] = bool(d["enabled"])
-                if d.get("notch") in ("show", "alerts", "hide"):
-                    config["game"]["notch"] = d["notch"]
-                save_config()
-            elif d.get("type") == "lyr_style" and d.get("value") in ('flow', 'clear', 'center', 'spot', 'karaoke', 'type', 'pop', 'space'):
-                config["lyr_style"] = d["value"]
-                config_changed()
-            elif d.get("type") in ("cover_accent", "ui_sound", "time_tint"):
-                config[d["type"]] = bool(d.get("value"))
-                config_changed()
-            elif d.get("type") == "ui_look" and d.get("value") in LOOKS:
-                config["ui_look"] = d["value"]
-                config_changed()
-            elif d.get("type") == "layout" and d.get("value") in ('classic', 'mirror', 'center', 'immersive', 'vinyl', 'bento', 'editorial', 'stack', 'sidebar', 'sheet'):
-                config["layout"] = d["value"]
-                config_changed()
-            elif d.get("type") == "cloud":
-                config.setdefault("cloud", {})["enabled"] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "net_alert":
-                config["net_alert"] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "jp_reading" and d.get("value") in ("off", "furigana", "hiragana", "romaji"):
-                config["jp_reading"] = d["value"]
-                save_config()
-                if state["lyrics"]:
-                    await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
-            elif d.get("type") == "translate":
-                tc = config["translate"]
-                for k, v in (d.get("patch") or {}).items():
-                    if k == "lang" and v in ("zh-TW", "en", "ja", "ko", "es", "fr", "de", "th", "vi", "id"):
-                        tc[k] = v
-                    elif k == "machine":
-                        tc[k] = bool(v)
-                    elif k == "provider" and v in ("mymemory", "deepl"):
-                        tc[k] = v
-                    elif k in ("deepl_key", "email"):
-                        tc[k] = str(v or "").strip()[:200]
-                save_config()
-                if TRANSLATOR is not None:
-                    TRANSLATOR.quota_until = 0  # 換了服務 / 金鑰：重新試
-                asyncio.ensure_future(add_translation())
-            elif d.get("type") == "ko_reading" and d.get("value") in ("off", "romaji"):
-                config["ko_reading"] = d["value"]
-                save_config()
-                if state["lyrics"]:
-                    await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
-            elif d.get("type") == "notch_style":
-                ns = config.setdefault("notch_style", {"shape": "island", "color": "black"})
-                if d.get("shape") in ("island", "float", "bar"):
-                    ns["shape"] = d["shape"]
-                if d.get("color") in ("black", "album", "theme"):
-                    ns["color"] = d["color"]
-                if d.get("hover") in ("smart", "fast", "click"):
-                    ns["hover"] = d["hover"]
-                save_config()
-            elif d.get("type") == "notch_set":  # 設定裡的膠囊開關 (不會把主視窗收起來)
-                set_notch(bool(d.get("value")))
-            elif d.get("type") == "notch_monitor":
-                config["notch_monitor"] = str(d.get("value") or "primary")
-                save_config()
-            elif d.get("type") == "taskbar_progress":
-                config["taskbar_progress"] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "hotkeys":
-                config["hotkeys"] = bool(d.get("value"))
-                save_config()
-                start_hotkeys()
-            elif d.get("type") == "hotkey_set":  # 快捷鍵表裡錄新的一組 (combo 是 null = 還原預設)
-                res = await asyncio.to_thread(set_hotkey, str(d.get("act") or ""), d.get("combo"))
-                await ws.send_json({"type": "hotkey_result", "act": d.get("act"), **res,
-                                    "hotkeys_table": hotkeys_table(), "hotkeys_failed": hotkeys_failed()})
-            elif d.get("type") == "volume":  # 主視窗 ↑ / ↓、音量滑桿、直播看板、舞台
-                lv = d.get("level")
-                await asyncio.to_thread(music_volume, float(d.get("delta") or 0),
-                                        None if lv is None else min(1.0, max(0.0, float(lv))))
-            elif d.get("type") == "queue" and QUEUE is not None:
-                iid = d.get("id")
-                await asyncio.to_thread(QUEUE.act, str(d.get("action") or ""), int(iid) if iid is not None else None, d.get("value"))
-            elif d.get("type") == "stream_mode" and d.get("value") in STREAM_MODES:
-                await asyncio.to_thread(set_stream_mode, d["value"])
-            elif d.get("type") == "capture_hide" and d.get("key") in ("overlay", "notch", "prompter"):
-                config["capture_hide"][d["key"]] = bool(d.get("value"))
-                config_changed()
-                apply_prompter_capture()
-            elif d.get("type") == "queue_cfg":
-                qc = config["queue"]
-                mc = config["stream"]["modes"].get(config["stream"]["mode"])  # 這種台自己的設定
-                for k, v in (d.get("patch") or {}).items():
-                    if k in ("open", "auto_next"):
-                        if mc is not None:
-                            mc[k] = bool(v)
-                    elif k == "suffix":
-                        if mc is not None:
-                            mc[k] = " ".join(str(v or "").split())[:30]
-                    elif k == "per_user":
-                        qc[k] = max(0, min(20, int(v or 0)))
-                    elif k == "platform" and v in ("auto", "spotify", "ytmusic", "youtube", "none"):
-                        qc[k] = v
-                    elif k == "cmds":
-                        qc[k] = " ".join(str(v or "").split())[:100]
-                save_config()
-                queue_changed()
-            elif d.get("type") == "duck":
-                await asyncio.to_thread(music_duck)
-            elif d.get("type") == "browser_music":
-                config["browser_music"] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "music_only":
-                config["music_only"] = bool(d.get("value"))
-                save_config()
-            elif d.get("type") == "folia":
-                set_option("folia", bool(d.get("value")))
-            elif d.get("type") == "open_prompter":
-                await asyncio.get_running_loop().run_in_executor(None, open_prompter)
-            elif d.get("type") == "open_stage":
-                await asyncio.get_running_loop().run_in_executor(None, open_stage)
-            elif d.get("type") == "settings_window":
-                await asyncio.get_running_loop().run_in_executor(None, open_settings)
-            elif d.get("type") == "search_song":
-                # 「最近播放」卡片：在原本的平台搜尋這首歌 (網址由這裡組，頁面只給歌名、歌手)
-                from urllib.parse import quote
-                q = quote(f'{str(d.get("title") or "")[:120]} {str(d.get("artist") or "")[:80]}'.strip())
-                if q:
-                    if d.get("source") == "Spotify":
-                        try:
-                            os.startfile(f"spotify:search:{q}")
-                        except Exception:
-                            webbrowser.open(f"https://open.spotify.com/search/{q}")
-                    else:
-                        webbrowser.open(f"https://music.youtube.com/search?q={q}")
-            elif d.get("type") == "open_url":
-                u = str(d.get("url") or "")
-                if u.startswith("https://github.com/"):  # 只開 GitHub (下載頁、HaloBattery)
-                    webbrowser.open(u)
-            elif d.get("type") == "refetch" and state["track"]:
-                t = state["track"]
-                lyrics.cache.pop(Lyrics.key(t["title"], t["artist"]), None)
-                if AI is not None:  # 重新搜尋也丟掉舊的 AI 結果，讓它重聽
-                    AI.forget(Lyrics.key(t["title"], t["artist"]))
-                    AI.set_job(None)
-                asyncio.create_task(fetch_lyrics(t))
-            elif d.get("type") == "ai":
-                patch = {k: bool(v) for k, v in (d.get("patch") or {}).items() if k in config["ai"]}
-                config["ai"].update(patch)
-                config_changed()
-                if AI is not None and not config["ai"]["enabled"]:
-                    AI.set_job(None)
+            await handle_msg(json.loads(msg.data), ws)
         except Exception:
             pass
     clients.discard(ws)
     stage_clients.discard(ws)
     singing_clients.discard(ws)
     return ws
+
+
+async def handle_msg(d, ws):
+    """一則 /ws 訊息 (主視窗、設定、舞台、OBS；手機遙控挑其中幾種轉過來)。"""
+    if d.get("type") == "stage_opt" and isinstance(d.get("opt"), dict):
+        # 舞台換了效果 / 背景 / 字體…：記下來並告訴 OBS 的舞台畫面，OBS 即時跟著換，不用重新複製網址
+        o = {k: v for k, v in d["opt"].items() if isinstance(k, str) and isinstance(v, (str, int, float, bool))}
+        if o != config.get("stage_live"):
+            config["stage_live"] = o
+            save_config()
+            await broadcast({"type": "stage_opt", "opt": o})
+        return
+    if d.get("type") == "hello":
+        print("[page]", d, flush=True)
+        if d.get("app"):  # 打開主視窗時：超過 10 分鐘沒檢查就再看一次有沒有新版
+            asyncio.create_task(check_update(min_gap=600))
+        if d.get("stage") or d.get("viz"):  # 舞台頁面、主視窗 (歌詞跟著節拍呼吸)：要即時音量
+            stage_clients.add(ws)
+        if d.get("stage"):
+            singing_clients.add(ws)
+    elif d.get("type") == "pin":
+        media.pinned = d.get("app") or None
+    elif d.get("type") == "offset":
+        config["offset"] = round(float(d["value"]), 2)
+        config_changed()
+    elif d.get("type") == "align":  # 按一下對齊 (pos = 那個畫面上的播放位置；i = 點的是哪一句)
+        op = d.get("op") or "tap"
+        await align_cmd(op if op in ("tap", "nudge", "reset") else "tap",
+                        pos=float(d["pos"]) if d.get("pos") is not None else None,
+                        index=int(d["i"]) if d.get("i") is not None else None,
+                        delta=max(-5.0, min(5.0, float(d.get("d") or 0))), by=str(d.get("by") or "app")[:12])
+    elif d.get("type") == "overlay":
+        patch = {k: v for k, v in (d.get("patch") or {}).items() if k in config["overlay"]}
+        config["overlay"].update(patch)
+        config_changed()
+        if "show_translation" in patch and state["lyrics"]:
+            await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
+            if patch["show_translation"]:
+                asyncio.ensure_future(add_translation())
+    elif d.get("type") == "background":
+        patch = {k: v for k, v in (d.get("patch") or {}).items() if k in config["background"] and k != "image"}
+        config["background"].update(patch)
+        config_changed()
+        if "mode" in patch:
+            await asyncio.get_running_loop().run_in_executor(None, apply_window_style)
+            if settings_window is not None:
+                await asyncio.get_running_loop().run_in_executor(None, apply_window_style, settings_window)
+    elif d.get("type") == "font":
+        config["font"] = str(d.get("value") or "")
+        config_changed()
+    elif d.get("type") == "autostart":
+        set_autostart(bool(d.get("value")))
+    elif d.get("type") == "unlock":
+        runtime["unlocked"] = bool(d.get("value"))
+        runtime["cfg_version"] += 1
+    elif d.get("type") == "seek" and media.current is not None:
+        await media.current.try_change_playback_position_async(int(float(d["t"]) * 10_000_000))
+    elif d.get("type") in ("next", "prev") and media.current is not None:  # 主視窗的上一首 / 下一首
+        if d["type"] == "next":
+            await media.current.try_skip_next_async()
+        else:
+            await media.current.try_skip_previous_async()
+    elif d.get("type") == "toggle" and media.current is not None:
+        await media.current.try_toggle_play_pause_async()
+    elif d.get("type") == "notch":
+        to_notch() if d.get("value") else set_notch(False)
+    elif d.get("type") == "devices":  # 裝置頁的操作
+        svc = runtime.get("devices")
+        act = d.get("action")
+        if svc is not None:
+            if act == "refresh":
+                svc.refresh()
+            elif act == "hide":
+                svc.set_hidden(str(d.get("id")), bool(d.get("value")))
+            elif act == "low":
+                svc.set_low(int(d.get("value") or 15))
+            elif act == "tray":
+                config.setdefault("devices", {})["tray"] = bool(d.get("value"))
+                save_config()
+                if runtime.get("tray_devices"):
+                    runtime["tray_devices"].sync()
+                await broadcast(devices_msg())
+            elif act == "enabled":
+                set_option("battery", bool(d.get("value")))
+                svc.refresh()
+                await broadcast(devices_msg())
+    elif d.get("type") == "notch_card" and d.get("key") in config["notch_cards"]:
+        config["notch_cards"][d["key"]] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "weather_alerts":
+        config["weather_alerts"] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "weather_city":  # 天氣頁的城市 (空白 = 清掉)
+        name = str(d.get("name") or "").strip()
+        if not name:
+            config["weather"] = {}
+            save_config()
+            await ws.send_json({"type": "weather_city", "ok": True, "name": ""})
+        else:
+            import cards
+            g = await asyncio.to_thread(cards.geocode, name)
+            if g:
+                config["weather"] = g
+                save_config()
+                if runtime.get("weather"):
+                    runtime["weather"].want()
+            await ws.send_json({"type": "weather_city", "ok": bool(g), "name": g["name"] if g else "",
+                                "where": g["where"] if g else "",
+                                "error": "" if g else f"找不到「{name}」，試試城市的中文或英文全名"})
+    elif d.get("type") == "tour_done":  # 新手導覽看完 / 略過
+        config["tour_done"] = bool(d.get("value", True))
+        save_config()
+    elif d.get("type") == "update":  # 更新：檢查 / 安裝 / 看過新功能了
+        act = d.get("action")
+        if act == "check":
+            asyncio.create_task(check_update(force=True))
+        elif act == "install":
+            asyncio.create_task(install_update())
+        elif act == "seen":
+            config["seen_version"] = VERSION
+            save_config()
+            UPDATE["whatsnew"] = None
+        elif act == "auto":
+            config["auto_update"] = bool(d.get("value"))
+            save_config()
+    elif d.get("type") == "auto_pause" and d.get("key") in ("lock", "unplug", "resume"):
+        config["auto_pause"][d["key"]] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "theme" and d.get("value") in ('night', 'dawn', 'mono', 'neon', 'paper', 'oasis', 'crimson', 'cassette', 'vapor', 'ocean', 'sakura', 'matcha'):
+        config["theme"] = d["value"]
+        save_config()
+        for w in (window, settings_window):
+            if w is not None:
+                threading.Thread(target=apply_window_style, args=(w,), daemon=True).start()
+    elif d.get("type") == "ui_zoom":
+        config["ui_zoom"] = max(70, min(200, int(d.get("value") or 100)))
+        save_config()
+        for w in (window, settings_window):
+            if w is not None:
+                apply_zoom(w)
+    elif d.get("type") == "chat":
+        for k in ("channel", "bot", "commands"):
+            if k in d:
+                config["chat"][k] = str(d.get(k) or "").strip()[:200]
+        if d.get("token") is not None and d.get("token") != "":
+            config["chat"]["token"] = str(d["token"]).strip()[:200]
+        if d.get("clear_token"):
+            config["chat"]["token"] = ""
+        save_config()
+        start_chat()
+    elif d.get("type") == "share":
+        if "name" in d:
+            config["share"]["name"] = str(d.get("name") or "")[:20]
+        if "folder" in d:
+            config["share"]["folder"] = str(d.get("folder") or "")
+        save_config()
+        if d.get("folder"):
+            n = await asyncio.to_thread(share_everything)
+            total = await asyncio.to_thread(SHARE.count) if SHARE else 0
+            await ws.send_str(json.dumps({"type": "share_status", "added": n, "total": total}, ensure_ascii=False))
+    elif d.get("type") == "wallpaper":
+        if "monitor" in d:
+            config["wallpaper"]["monitor"] = str(d.get("monitor") or "primary")
+        if "enabled" in d:
+            config["wallpaper"]["enabled"] = bool(d.get("enabled"))
+        save_config()
+        threading.Thread(target=sync_wallpaper, daemon=True).start()
+    elif d.get("type") == "notch_opt" and d.get("key") in config["notch_opts"]:
+        set_option(d["key"], bool(d.get("value")))
+    elif d.get("type") == "game":
+        if "enabled" in d:
+            config["game"]["enabled"] = bool(d["enabled"])
+        if d.get("notch") in ("show", "alerts", "hide"):
+            config["game"]["notch"] = d["notch"]
+        save_config()
+    elif d.get("type") == "lyr_style" and d.get("value") in ('flow', 'clear', 'center', 'spot', 'karaoke', 'type', 'pop', 'space'):
+        config["lyr_style"] = d["value"]
+        config_changed()
+    elif d.get("type") in ("cover_accent", "ui_sound", "time_tint"):
+        config[d["type"]] = bool(d.get("value"))
+        config_changed()
+    elif d.get("type") == "ui_look" and d.get("value") in LOOKS:
+        config["ui_look"] = d["value"]
+        config_changed()
+    elif d.get("type") == "layout" and d.get("value") in ('classic', 'mirror', 'center', 'immersive', 'vinyl', 'bento', 'editorial', 'stack', 'sidebar', 'sheet'):
+        config["layout"] = d["value"]
+        config_changed()
+    elif d.get("type") == "cloud":
+        config.setdefault("cloud", {})["enabled"] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "net_alert":
+        config["net_alert"] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "jp_reading" and d.get("value") in ("off", "furigana", "hiragana", "romaji"):
+        config["jp_reading"] = d["value"]
+        save_config()
+        if state["lyrics"]:
+            await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
+    elif d.get("type") == "translate":
+        tc = config["translate"]
+        for k, v in (d.get("patch") or {}).items():
+            if k == "lang" and v in ("zh-TW", "en", "ja", "ko", "es", "fr", "de", "th", "vi", "id"):
+                tc[k] = v
+            elif k == "machine":
+                tc[k] = bool(v)
+            elif k == "provider" and v in ("mymemory", "deepl"):
+                tc[k] = v
+            elif k in ("deepl_key", "email"):
+                tc[k] = str(v or "").strip()[:200]
+        save_config()
+        if TRANSLATOR is not None:
+            TRANSLATOR.quota_until = 0  # 換了服務 / 金鑰：重新試
+        asyncio.ensure_future(add_translation())
+    elif d.get("type") == "ko_reading" and d.get("value") in ("off", "romaji"):
+        config["ko_reading"] = d["value"]
+        save_config()
+        if state["lyrics"]:
+            await broadcast({"type": "lyrics", **lyr_view(state["lyrics"])})
+    elif d.get("type") == "notch_style":
+        ns = config.setdefault("notch_style", {"shape": "island", "color": "black"})
+        if d.get("shape") in ("island", "float", "bar"):
+            ns["shape"] = d["shape"]
+        if d.get("color") in ("black", "album", "theme"):
+            ns["color"] = d["color"]
+        if d.get("hover") in ("smart", "fast", "click"):
+            ns["hover"] = d["hover"]
+        save_config()
+    elif d.get("type") == "notch_set":  # 設定裡的膠囊開關 (不會把主視窗收起來)
+        set_notch(bool(d.get("value")))
+    elif d.get("type") == "notch_monitor":
+        config["notch_monitor"] = str(d.get("value") or "primary")
+        save_config()
+    elif d.get("type") == "taskbar_progress":
+        config["taskbar_progress"] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "hotkeys":
+        config["hotkeys"] = bool(d.get("value"))
+        save_config()
+        start_hotkeys()
+    elif d.get("type") == "hotkey_set":  # 快捷鍵表裡錄新的一組 (combo 是 null = 還原預設)
+        res = await asyncio.to_thread(set_hotkey, str(d.get("act") or ""), d.get("combo"))
+        await ws.send_json({"type": "hotkey_result", "act": d.get("act"), **res,
+                            "hotkeys_table": hotkeys_table(), "hotkeys_failed": hotkeys_failed()})
+    elif d.get("type") == "volume":  # 主視窗 ↑ / ↓、音量滑桿、直播看板、舞台
+        lv = d.get("level")
+        await asyncio.to_thread(music_volume, float(d.get("delta") or 0),
+                                None if lv is None else min(1.0, max(0.0, float(lv))))
+    elif d.get("type") == "queue" and QUEUE is not None:
+        iid = d.get("id")
+        await asyncio.to_thread(QUEUE.act, str(d.get("action") or ""), int(iid) if iid is not None else None, d.get("value"))
+    elif d.get("type") == "stream_mode" and d.get("value") in STREAM_MODES:
+        await asyncio.to_thread(set_stream_mode, d["value"])
+    elif d.get("type") == "capture_hide" and d.get("key") in ("overlay", "notch", "prompter"):
+        config["capture_hide"][d["key"]] = bool(d.get("value"))
+        config_changed()
+        apply_prompter_capture()
+    elif d.get("type") == "queue_cfg":
+        qc = config["queue"]
+        mc = config["stream"]["modes"].get(config["stream"]["mode"])  # 這種台自己的設定
+        for k, v in (d.get("patch") or {}).items():
+            if k in ("open", "auto_next"):
+                if mc is not None:
+                    mc[k] = bool(v)
+            elif k == "suffix":
+                if mc is not None:
+                    mc[k] = " ".join(str(v or "").split())[:30]
+            elif k == "per_user":
+                qc[k] = max(0, min(20, int(v or 0)))
+            elif k == "platform" and v in ("auto", "spotify", "ytmusic", "youtube", "none"):
+                qc[k] = v
+            elif k == "cmds":
+                qc[k] = " ".join(str(v or "").split())[:100]
+        save_config()
+        queue_changed()
+    elif d.get("type") == "duck":
+        await asyncio.to_thread(music_duck)
+    elif d.get("type") == "browser_music":
+        config["browser_music"] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "music_only":
+        config["music_only"] = bool(d.get("value"))
+        save_config()
+    elif d.get("type") == "folia":
+        set_option("folia", bool(d.get("value")))
+    elif d.get("type") == "open_prompter":
+        await asyncio.get_running_loop().run_in_executor(None, open_prompter)
+    elif d.get("type") == "open_stage":
+        await asyncio.get_running_loop().run_in_executor(None, open_stage)
+    elif d.get("type") == "settings_window":
+        await asyncio.get_running_loop().run_in_executor(None, open_settings)
+    elif d.get("type") == "search_song":
+        # 「最近播放」卡片：在原本的平台搜尋這首歌 (網址由這裡組，頁面只給歌名、歌手)
+        from urllib.parse import quote
+        q = quote(f'{str(d.get("title") or "")[:120]} {str(d.get("artist") or "")[:80]}'.strip())
+        if q:
+            if d.get("source") == "Spotify":
+                try:
+                    os.startfile(f"spotify:search:{q}")
+                except Exception:
+                    webbrowser.open(f"https://open.spotify.com/search/{q}")
+            else:
+                webbrowser.open(f"https://music.youtube.com/search?q={q}")
+    elif d.get("type") == "open_url":
+        u = str(d.get("url") or "")
+        if u.startswith("https://github.com/"):  # 只開 GitHub (下載頁、HaloBattery)
+            webbrowser.open(u)
+    elif d.get("type") == "refetch" and state["track"]:
+        t = state["track"]
+        lyrics.cache.pop(Lyrics.key(t["title"], t["artist"]), None)
+        if AI is not None:  # 重新搜尋也丟掉舊的 AI 結果，讓它重聽
+            AI.forget(Lyrics.key(t["title"], t["artist"]))
+            AI.set_job(None)
+        asyncio.create_task(fetch_lyrics(t))
+    elif d.get("type") == "ai":
+        patch = {k: bool(v) for k, v in (d.get("patch") or {}).items() if k in config["ai"]}
+        config["ai"].update(patch)
+        config_changed()
+        if AI is not None and not config["ai"]["enabled"]:
+            AI.set_job(None)
+    elif d.get("type") == "remote":  # 設定 › 手機遙控：開 / 關、換一組配對碼
+        act = d.get("action")
+        if act == "enabled":
+            config["remote"]["enabled"] = bool(d.get("value"))
+            if config["remote"]["enabled"] and not config["remote"]["code"]:
+                config["remote"]["code"] = new_remote_code()
+            save_config()
+            await remote_apply()
+        elif act == "reset":
+            config["remote"]["code"] = new_remote_code()
+            save_config()
+            await remote_kick()
+        await remote_notify()
+
+
+# ───────────────────────── 手機遙控 (同一個 Wi-Fi) ─────────────────────────
+# 手機連的是另一個連接埠 (0.0.0.0:8766)，只有 /m (遙控頁)、/m/ws、/m/art 三個網址，而且都要配對碼；
+# 主視窗用的 127.0.0.1:8765 完全不對外。手機能做的事在 REMOTE_ALLOWED 裡一條一條列出來。
+REMOTE = {"runner": None, "port": 0, "err": "", "fails": []}
+REMOTE_QUEUE_ACTS = ("accept", "reject", "remove", "up", "down", "next", "sing")
+
+
+def new_remote_code():
+    import secrets
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def lan_ip():
+    """這台電腦在家裡網路的 IP (UDP 只是借來問路由，不會真的送出封包)。"""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+
+def remote_url():
+    ip = lan_ip()
+    return f"http://{ip}:{REMOTE['port'] or config['remote']['port']}/m" if ip else ""
+
+
+def remote_info():
+    rc = config["remote"]
+    url = remote_url()
+    svg = ""
+    if rc["enabled"] and REMOTE["runner"] is not None and url:
+        try:
+            import segno  # QR 裡帶配對碼 (# 後面不會送到網路上)，掃了就直接配對好
+            svg = segno.make(f"{url}#c={rc['code']}", error="m").svg_inline(scale=5, border=2, omitsize=True, dark="#16131f", light="#ffffff")
+        except Exception as e:
+            print("[remote] qr", repr(e), flush=True)
+    now = time.time()
+    return {"type": "remote", "enabled": rc["enabled"], "running": REMOTE["runner"] is not None, "err": REMOTE["err"],
+            "url": url, "code": rc["code"] if rc["enabled"] else "", "qr": svg,
+            "phones": [{"name": v["name"], "secs": int(now - v["at"])} for v in remote_clients.values()]}
+
+
+async def remote_notify():
+    """手機連上 / 斷線、開關變了：設定頁跟著更新 (只送本機的畫面，不送手機)。"""
+    data = json.dumps(remote_info(), ensure_ascii=False)
+    for ws in list(clients):
+        try:
+            await ws.send_str(data)
+        except Exception:
+            clients.discard(ws)
+
+
+async def remote_kick():
+    for ws in list(remote_clients):
+        try:
+            await ws.close(code=4001, message=b"code changed")
+        except Exception:
+            pass
+    remote_clients.clear()
+
+
+def remote_auth(request):
+    """配對碼對不對；一分鐘內錯太多次就先全部擋掉 (6 位數，猜不完)。"""
+    import hmac
+    now = time.monotonic()
+    REMOTE["fails"] = [t for t in REMOTE["fails"] if now - t < 60]
+    if len(REMOTE["fails"]) >= 10:
+        return False
+    code = config["remote"]["code"]
+    ok = bool(code) and hmac.compare_digest(str(request.query.get("c", "")).encode(), code.encode())
+    if not ok:
+        REMOTE["fails"].append(now)
+    return ok
+
+
+def remote_view_state():
+    t = state.get("track")
+    q = QUEUE.snapshot() if QUEUE else None
+    return {"type": "state",
+            "track": {k: t.get(k) for k in ("track_id", "title", "artist", "album", "duration", "position", "playing",
+                                            "has_art", "art_v", "accent", "source")} if t else None,
+            "volume": volume_info(), "queue": q,
+            "cfg": {"look": config.get("ui_look"), "overlay": bool(config["overlay"].get("enabled")), "tr": show_tr(),
+                    "notch": bool(config.get("notch")), "cover_accent": bool(config.get("cover_accent")),
+                    "offset": float(config.get("offset", 0) or 0)}}
+
+
+def remote_msg(msg):
+    k = msg.get("type")
+    if k == "state":
+        return remote_view_state()
+    if k in ("lyrics", "volume", "queue"):
+        return msg
+    return None
+
+
+def _phone_name(ua):
+    ua = ua or ""
+    for key, name in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android 手機")):
+        if key in ua:
+            return name
+    return "瀏覽器"
+
+
+async def remote_ws(request):
+    if not config["remote"]["enabled"] or not remote_auth(request):
+        raise web.HTTPForbidden(text="配對碼不對")
+    ws = web.WebSocketResponse(heartbeat=20)
+    await ws.prepare(request)
+    remote_clients[ws] = {"name": _phone_name(request.headers.get("User-Agent")), "at": time.time()}
+    print("[remote] 手機連上", remote_clients[ws]["name"], flush=True)
+    await remote_notify()
+    try:
+        await ws.send_str(json.dumps(remote_view_state(), ensure_ascii=False))
+        if state["lyrics"]:
+            await ws.send_str(json.dumps({"type": "lyrics", **lyr_view(state["lyrics"])}, ensure_ascii=False))
+        async for msg in ws:
+            try:
+                d = json.loads(msg.data)
+                k = d.get("type")
+                if k in ("toggle", "next", "prev"):
+                    await handle_msg({"type": k}, ws)
+                elif k == "seek":
+                    await handle_msg({"type": "seek", "t": max(0.0, float(d["t"]))}, ws)
+                elif k == "volume" and d.get("level") is not None:
+                    await handle_msg({"type": "volume", "level": float(d["level"])}, ws)
+                elif k == "offset":
+                    await handle_msg({"type": "offset", "value": max(-30.0, min(30.0, float(d["value"])))}, ws)
+                elif k == "overlay":
+                    p = {x: bool(v) for x, v in (d.get("patch") or {}).items() if x in ("enabled", "show_translation")}
+                    if p:
+                        await handle_msg({"type": "overlay", "patch": p}, ws)
+                elif k == "queue" and d.get("action") in REMOTE_QUEUE_ACTS:
+                    await handle_msg({"type": "queue", "action": d["action"], "id": d.get("id")}, ws)
+                elif k == "queue_cfg" and "open" in (d.get("patch") or {}):
+                    await handle_msg({"type": "queue_cfg", "patch": {"open": bool(d["patch"]["open"])}}, ws)
+                elif k == "ui_look" and d.get("value") in LOOKS:
+                    await handle_msg({"type": "ui_look", "value": d["value"]}, ws)
+                elif k in ("notch_set", "cover_accent"):
+                    await handle_msg({"type": k, "value": bool(d.get("value"))}, ws)
+                elif k == "open_stage":
+                    await handle_msg({"type": "open_stage"}, ws)
+                elif k == "home":
+                    await asyncio.get_running_loop().run_in_executor(None, open_home)
+            except Exception:
+                pass
+    finally:
+        remote_clients.pop(ws, None)
+        await remote_notify()
+    return ws
+
+
+def open_home():
+    """手機按「回主畫面」：主視窗從舞台換回來。"""
+    if window is None:
+        return
+    try:
+        window.load_url(f"http://127.0.0.1:{PORT}/?app=1&v={VERSION}")
+        show_window()
+    except Exception as e:
+        print("[home]", repr(e), flush=True)
+
+
+async def remote_page(request):
+    return web.FileResponse(WEB / "remote.html", headers={"Cache-Control": "no-store"})
+
+
+async def remote_art(request):
+    if not remote_auth(request):
+        raise web.HTTPForbidden()
+    return await art_handler(request)
+
+
+async def remote_apply():
+    """照設定開 / 關對家裡網路的伺服器。第一次開時 Windows 防火牆會問要不要允許 (選私人網路)。"""
+    want = bool(config["remote"]["enabled"])
+    if want and REMOTE["runner"] is None:
+        port = int(os.environ.get("REMOTE_PORT") or config["remote"]["port"])
+        app = web.Application()
+        app.router.add_get("/m", remote_page)
+        app.router.add_get("/m/ws", remote_ws)
+        app.router.add_get("/m/art", remote_art)
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        try:
+            await web.TCPSite(runner, os.environ.get("REMOTE_HOST") or "0.0.0.0", port).start()  # REMOTE_HOST：測試時只開本機
+        except OSError as e:
+            await runner.cleanup()
+            REMOTE["err"] = f"連接埠 {port} 被別的程式占用了"
+            print("[remote]", repr(e), flush=True)
+            return
+        REMOTE.update(runner=runner, port=port, err="")
+        print(f"[remote] 手機遙控 → {remote_url()}", flush=True)
+    elif not want and REMOTE["runner"] is not None:
+        await remote_kick()
+        runner, REMOTE["runner"] = REMOTE["runner"], None
+        await runner.cleanup()
+        REMOTE["err"] = ""
+        print("[remote] 關閉", flush=True)
 
 
 async def art_handler(request):
@@ -4607,6 +4850,7 @@ def public_config():
     c["cloud"] = {"enabled": config.get("cloud", {}).get("enabled", True)}  # 安裝 ID、管理密碼不送給網頁
     wx = config.get("weather") or {}
     c["weather"] = {"name": wx.get("name", ""), "where": wx.get("where", "")}  # 座標不送給網頁
+    c["remote"] = {"enabled": bool(config["remote"].get("enabled"))}  # 配對碼只在設定頁問 /remote/info 時給
     return c
 
 
@@ -4914,6 +5158,10 @@ def make_app():
     async def queue_page(request):  # OBS 用的點歌單 (透明背景)
         return web.FileResponse(WEB / "queue.html", headers={"Cache-Control": "no-store"})
     app.router.add_get("/queue", queue_page)
+
+    async def remote_info_page(request):  # 設定 › 手機遙控 (QR、配對碼、連著的手機)
+        return web.json_response(remote_info())
+    app.router.add_get("/remote/info", remote_info_page)
 
     async def icon_png(request):
         return web.FileResponse(ASSETS / "icon.png", headers={"Cache-Control": "no-cache"})  # 換圖示後馬上看得到 (之前快取一天)

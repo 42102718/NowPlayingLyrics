@@ -1608,6 +1608,18 @@ body[data-look="liquid"] .switch:active span::after{scale:1.55 1.45;background:r
 body[data-look="liquid"] #vol-range::-webkit-slider-thumb{width:18px;height:12px;margin-top:-4.5px;border-radius:6px;background:#fff;
   transition:transform .4s var(--lq-spring),background .2s,box-shadow .2s}
 body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale(1.8,1.7);background:rgba(255,255,255,.06);box-shadow:var(--lq-lens)}
+/* 設定 › 一般 › 手機遙控 */
+.rm-pair{display:flex;gap:18px;align-items:center;padding:6px 0 12px;flex-wrap:wrap}
+.rm-qr{width:150px;height:150px;border-radius:18px;background:#fff;padding:6px;flex:none;display:grid;place-items:center;box-shadow:0 10px 26px -12px rgba(0,0,0,.6)}
+.rm-qr svg{width:100%;height:100%;display:block}
+.rm-qr:empty::after{content:"準備中…";color:#555;font:600 12px var(--font)}
+.rm-info{flex:1;min-width:160px;display:grid;gap:4px}
+.rm-step{font:400 12px/1.5 var(--font);color:var(--dim)}
+.rm-url{font:600 13px/1.4 ui-monospace,Consolas,monospace;color:var(--fg);user-select:all;-webkit-user-select:all;overflow-wrap:anywhere;margin-bottom:6px}
+.rm-code{display:flex;gap:5px}
+.rm-code b{width:28px;height:36px;display:grid;place-items:center;font:800 19px var(--font);font-variant-numeric:tabular-nums;border-radius:10px;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.rm-phones{font:600 12.5px var(--font);color:var(--dim);display:flex;align-items:center;gap:7px}
+.rm-phones i{width:8px;height:8px;border-radius:50%;background:#7be3a8;box-shadow:0 0 8px #7be3a8}
 </style>
 </head>
 <body>
@@ -2007,6 +2019,21 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
       <label class="row" title="解鎖、或同一副耳機接回來時，接著播 (只會接著播被 Hummi 暫停的)">回來時接著播 <span class="switch"><input type="checkbox" data-ap="resume"><span></span></span></label>
     </div>
   </section>
+  <section class="grp"><h3>手機遙控</h3>
+    <p class="desc">手機和電腦連同一個 Wi-Fi，掃 QR 就能用手機播放、切歌、看歌詞、管點歌單、換外觀。</p>
+    <div class="card">
+      <label class="row" title="開了以後家裡網路裡的手機才連得到 Hummi；關掉就完全不對外">開啟手機遙控 <span class="switch"><input type="checkbox" id="remote-on"><span></span></span></label>
+      <div id="remote-box" hidden>
+        <div class="rm-pair"><div class="rm-qr" id="remote-qr"></div>
+          <div class="rm-info"><div class="rm-step">用手機相機掃 QR，或在手機瀏覽器打這個網址：</div><div class="rm-url" id="remote-url"></div>
+            <div class="rm-step">配對碼 (掃 QR 會自動填好)</div><div class="rm-code" id="remote-code"></div></div></div>
+        <div class="row">連著的手機 <span class="rm-phones" id="remote-phones">還沒有</span></div>
+        <div class="row" title="連過的手機都會被踢掉，要用新的配對碼重新連">換一組配對碼 <button class="chip" id="remote-reset">換一組</button></div>
+      </div>
+      <p class="hint warn" id="remote-err" hidden></p>
+      <p class="hint">只有同一個 Wi-Fi、而且知道配對碼的手機能連，不經過雲端。第一次開時 Windows 可能會問要不要讓 Hummi 使用網路，選「私人網路」允許。</p>
+    </div>
+  </section>
   <section class="grp"><h3>快捷鍵與工作列</h3>
     <div class="card">
       <label class="row" title="Ctrl + Alt + P / , / . / ↑ / ↓ / W / S / A，在遊戲和其他程式裡也能用">全域快捷鍵 (遊戲中也能用) <span class="switch"><input type="checkbox" id="hotkeys-on"><span></span></span></label>
@@ -2177,6 +2204,7 @@ function connect(){
     else if (m.type === 'autoalign'){ aaListening = m.state === 'listening' ? m.track_id : (aaListening === m.track_id ? null : aaListening); aaShow(); }
     else if (m.type === 'hotkey_result') onHotkeyResult(m);
     else if (m.type === 'weather_city') onWeatherCity(m);
+    else if (m.type === 'remote') onRemote(m);
     else if (m.type === 'settings_tab'){ if (settingsOnly) setTab(m.tab); }
     else if (m.type === 'lyrics') onLyrics(m);  // 其他訊息 (例如舞台設定 stage_opt) 不能當成歌詞，不然會把歌詞蓋成空白
   };
@@ -4448,6 +4476,24 @@ function setWeatherCity(){
 $('#weather-set').onclick = setWeatherCity;
 $('#weather-alerts').onchange = e => { apEdit = performance.now(); send({type: 'weather_alerts', value: e.target.checked}); };
 $('#weather-city').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') setWeatherCity(); };
+// ───── 設定 › 手機遙控 ─────
+function onRemote(m){
+  $('#remote-on').checked = !!m.enabled;
+  $('#remote-box').hidden = !(m.enabled && m.running);
+  $('#remote-err').hidden = !m.err; $('#remote-err').textContent = m.err ? m.err + '，請稍後再試一次。' : '';
+  if (!m.enabled) return;
+  if (!m.url && m.running){ $('#remote-err').hidden = false; $('#remote-err').textContent = '這台電腦好像沒有連上 Wi-Fi 或區域網路。'; }
+  $('#remote-qr').innerHTML = m.qr || '';
+  $('#remote-url').textContent = m.url || '';
+  $('#remote-code').innerHTML = (m.code || '').split('').map(c => `<b>${c}</b>`).join('');
+  const ph = m.phones || [];
+  $('#remote-phones').innerHTML = ph.length ? `<i></i>${ph.map(p => p.name).join('、')}` : '還沒有';
+}
+function loadRemote(){ fetch('/remote/info', {cache: 'no-store'}).then(r => r.json()).then(onRemote).catch(() => {}); }
+$('#remote-on').addEventListener('change', e => send({type: 'remote', action: 'enabled', value: e.target.checked}));
+$('#remote-reset').addEventListener('click', () => send({type: 'remote', action: 'reset'}));
+loadRemote();
+
 function onWeatherCity(m){
   weatherBusy = false; $('#weather-set').disabled = false;
   if (m.ok && m.name){ $('#weather-city').value = m.name; $('#weather-msg').textContent = `天氣頁顯示：${m.name}${m.where ? '（' + m.where + '）' : ''}`; }

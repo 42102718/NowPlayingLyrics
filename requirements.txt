@@ -22,3 +22,4 @@ libusb-package
 pyserial
 pykakasi
 psutil
+segno  # 手機遙控的 QR code
