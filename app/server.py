@@ -60,7 +60,7 @@ PLAYING = 4  # GlobalSystemMediaTransportControlsSessionPlaybackStatus.PLAYING
 # ───────────────────────── 設定檔 ─────────────────────────
 CONFIG_PATH = DATA / "config.json"
 # 介面質感 (設計風格)
-LOOKS = ('glass', 'flat', 'fluent', 'material', 'neu', 'clay', 'bento', 'swiss', 'editorial', 'brutal', 'skeuo', 'y2k', 'crt', 'aurora', 'ink')
+LOOKS = ('glass', 'flat', 'fluent', 'material', 'neu', 'clay', 'bento', 'swiss', 'editorial', 'brutal', 'skeuo', 'y2k', 'crt', 'aurora', 'ink', 'liquid')
 
 DEFAULT_CONFIG = {
     "offset": 0.0,

@@ -1497,10 +1497,22 @@ html.float .line.past{color:rgba(var(--ink),.55)}
 html.float #tb-drag{text-shadow:0 1px 4px rgba(var(--shade),.9)}
 html.float .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:10px;overflow:hidden;background:rgba(var(--shade),.6);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
 @media (prefers-reduced-motion:reduce){html.float #left::before{animation:none}}
+/* ═════ 液態玻璃 (data-look="liquid")：iPhone 的玻璃質感 ═════
+   玻璃本身不用 CSS 畫，改由 #lq-c (WebGL) 逐像素算：幾乎無色、中間清楚，只有最外圈一條窄斜邊像透鏡一樣把背景彎進來，
+   亮邊是一條細線、朝滑鼠那側最亮；元素本身只留陰影 */
+#lq-c{display:none;position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+body[data-look="liquid"] #lq-c{display:block}
+body[data-look="liquid"] :is(#transport .side,#controls,#controls .tthumb,#source),
+html.float body[data-look="liquid"] #left{background:transparent!important;border-color:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+body[data-look="liquid"] :is(#transport .side,#controls,#source){box-shadow:0 10px 26px -14px rgba(0,0,0,.5)!important}
+body[data-look="liquid"] #controls .tthumb{box-shadow:none!important}
+html.float body[data-look="liquid"] #left{box-shadow:0 30px 70px -24px rgba(0,0,0,.6)!important}
+html.float body[data-look="liquid"] #left::before,html.float body[data-look="liquid"] #left::after{display:none}
 </style>
 </head>
 <body>
 <div id="bg" data-mode="album"><div class="art" id="bg-art"></div><div id="bg-custom"></div><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><canvas id="aur-c" aria-hidden="true"></canvas><canvas id="rib-c" aria-hidden="true"></canvas></div>
+<canvas id="lq-c" aria-hidden="true"></canvas>
 
 <div id="grain"></div><div id="vol-osd"><span class="fi"></span><span class="bar"><i></i></span><b></b><small></small></div><div id="timetint"></div>
 
@@ -1616,7 +1628,7 @@ html.float .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:10px;overflow:h
     <p class="desc">質感是按鈕、面板的樣子 (配色不變)；版面是封面和歌詞怎麼擺。</p>
     <div class="card">
       <div class="row col">質感
-        <div class="seg looks" id="ui-looks"><button data-look="glass"><b>玻璃</b><small>Liquid Glass</small></button><button data-look="flat"><b>簡潔</b><small>純色、少裝飾</small></button><button data-look="fluent"><b>Fluent</b><small>Win11 壓克力</small></button><button data-look="material"><b>Material</b><small>大圓角色調</small></button><button data-look="neu"><b>新擬物</b><small>同色凸起凹下</small></button><button data-look="clay"><b>黏土</b><small>圓鼓鼓粉彩</small></button><button data-look="bento"><b>便當格</b><small>一格一格磚</small></button><button data-look="swiss"><b>瑞士</b><small>網格・紅・直角</small></button><button data-look="editorial"><b>雜誌</b><small>襯線・細線</small></button><button data-look="brutal"><b>粗獷</b><small>粗框硬陰影</small></button><button data-look="skeuo"><b>擬物</b><small>金屬・皮革</small></button><button data-look="y2k"><b>Y2K</b><small>鉻・彩虹全像</small></button><button data-look="crt"><b>復古 CRT</b><small>綠磷光掃描線</small></button><button data-look="aurora"><b>極光</b><small>流動色帶</small></button><button data-look="ink"><b>水墨</b><small>黑白・宣紙</small></button></div>
+        <div class="seg looks" id="ui-looks"><button data-look="glass"><b>玻璃</b><small>Liquid Glass</small></button><button data-look="flat"><b>簡潔</b><small>純色、少裝飾</small></button><button data-look="fluent"><b>Fluent</b><small>Win11 壓克力</small></button><button data-look="material"><b>Material</b><small>大圓角色調</small></button><button data-look="neu"><b>新擬物</b><small>同色凸起凹下</small></button><button data-look="clay"><b>黏土</b><small>圓鼓鼓粉彩</small></button><button data-look="bento"><b>便當格</b><small>一格一格磚</small></button><button data-look="swiss"><b>瑞士</b><small>網格・紅・直角</small></button><button data-look="editorial"><b>雜誌</b><small>襯線・細線</small></button><button data-look="brutal"><b>粗獷</b><small>粗框硬陰影</small></button><button data-look="skeuo"><b>擬物</b><small>金屬・皮革</small></button><button data-look="y2k"><b>Y2K</b><small>鉻・彩虹全像</small></button><button data-look="crt"><b>復古 CRT</b><small>綠磷光掃描線</small></button><button data-look="aurora"><b>極光</b><small>流動色帶</small></button><button data-look="ink"><b>水墨</b><small>黑白・宣紙</small></button><button data-look="liquid"><b>液態玻璃</b><small>iPhone 質感</small></button></div>
         <button type="button" class="more-looks" id="more-looks" aria-expanded="false">更多質感 (9 種) <span class="fi">&#xE70D;</span></button>
       </div>
       <div class="row col">版面
@@ -3457,6 +3469,178 @@ const ribbons = (() => {
   document.documentElement.addEventListener('pointerleave', () => { m.kT = 0; $('#left').style.setProperty('--gk', 0); });
   return {kick, beat(){ glow = 1; }};
 })();
+// 液態玻璃 (iPhone 質感)：背景先在一張小畫布上重畫一份 (封面、色塊、極光、光帶)，
+// WebGL 再依每塊玻璃的形狀逐像素算：最外圈斜邊的折射、紅綠藍一點點色散、細亮邊 (光從滑鼠那邊來)、大塊的帶一點霧
+const liquid = (() => {
+  const cv = $('#lq-c');
+  if (!cv || /[?&]settings/.test(location.search)) return {kick(){}};
+  const gl = cv.getContext('webgl', {premultipliedAlpha: false, alpha: true, antialias: false});
+  if (!gl) return {kick(){}};
+  const N = 12;
+  const FS = `precision highp float;
+  uniform sampler2D bg; uniform vec2 res, mouse, scl; uniform float dpr; uniform int n; uniform vec3 accent;
+  uniform vec4 rects[${N}]; uniform vec4 info[${N}];   // info: 圓角、霧、透明度、(滑鼠在上面 + 主題色)
+  float sdSq(vec2 p, vec2 b, float r){
+    vec2 q = abs(p) - b + r, m = max(q, 0.);
+    return min(max(q.x, q.y), 0.) + pow(pow(m.x, 3.2) + pow(m.y, 3.2), 1. / 3.2) - r;
+  }
+  vec3 tex(vec2 px){ return texture2D(bg, clamp(px * scl, vec2(0.), vec2(1.))).rgb; }
+  vec3 blur(vec2 px, float rad){
+    if (rad < .5) return tex(px);
+    float d = rad * .7071;
+    return tex(px) * .2 + (tex(px + vec2(rad, 0.)) + tex(px - vec2(rad, 0.)) + tex(px + vec2(0., rad)) + tex(px - vec2(0., rad))) * .12
+         + (tex(px + vec2(d, d)) + tex(px - vec2(d, d)) + tex(px + vec2(d, -d)) + tex(px - vec2(d, -d))) * .08;
+  }
+  void main(){
+    vec2 px = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
+    vec3 col = vec3(0.); float A = 0.;
+    for (int i = 0; i < ${N}; i++){
+      if (i >= n) break;
+      vec4 R = rects[i], I = info[i]; float r = I.x; vec2 p = px - R.xy;
+      float d = sdSq(p, R.zw, r);
+      if (d > 2. * dpr) continue;
+      float bez = clamp(min(R.z, R.w) * .42, 6. * dpr, 20. * dpr);
+      vec2 g = normalize(vec2(sdSq(p + vec2(1., 0.), R.zw, r) - sdSq(p - vec2(1., 0.), R.zw, r),
+                              sdSq(p + vec2(0., 1.), R.zw, r) - sdSq(p - vec2(0., 1.), R.zw, r)) + 1e-5);
+      float t = clamp(1. + d / bez, 0., 1.);
+      vec2 off = -g * pow(t, 3.) * bez * 1.15;
+      float fr = I.y * dpr;
+      vec3 c = vec3(blur(px + off * 1.06, fr).r, blur(px + off, fr).g, blur(px + off * .94, fr).b);
+      float hov = floor(I.w), tint = fract(I.w);
+      c = mix(c, vec3(1.), .035 + I.y * .006 + hov * .05) * 1.04;
+      c = mix(c, accent, tint);
+      vec2 L = mouse.x < -1e3 ? normalize(vec2(-.6, -.8)) : normalize(mouse - R.xy + 1e-3);
+      float f = dot(g, L);
+      float lit = .2 + .8 * pow(max(f, 0.), 1.6) + .45 * pow(max(-f, 0.), 3.);
+      float lw = 1.1 * dpr;
+      float rim = smoothstep(lw, 0., abs(d + lw * .55)) * lit;
+      float glow = exp(min(d, 0.) / (5. * dpr)) * .15 * lit * step(d, 0.);
+      c += vec3(rim * .85 + glow);
+      float a = clamp(.5 - d / dpr, 0., 1.) * I.z;
+      col = mix(col, c, a); A = max(A, a);
+    }
+    gl_FragColor = vec4(col, A);
+  }`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  let pr;
+  try {
+    pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
+  } catch (e){ console.warn('[liquid]', e); return {kick(){}}; }
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const aLoc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(aLoc); gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const u = {}; ['bg', 'res', 'mouse', 'scl', 'dpr', 'n', 'accent', 'rects', 'info'].forEach(k => u[k] = gl.getUniformLocation(pr, k));
+
+  // ── 背景的複本 (解析度一半就夠：玻璃後面本來就是很糊的背景) ──
+  const SC = .5, scene = document.createElement('canvas'), sx = scene.getContext('2d');
+  const base = document.createElement('canvas'), bx = base.getContext('2d');
+  const imgs = {}; let noImg = false, baseAt = 0;
+  const img = url => { let i = imgs[url]; if (!i){ i = imgs[url] = new Image(); i.src = url; } return i.complete && i.naturalWidth ? i : null; };
+  const blurScaled = f => !f || f === 'none' ? 'none' : f.replace(/blur\(([\d.]+)px\)/g, (m, v) => `blur(${v * SC}px)`);
+  const blend = m => ({screen: 'screen', multiply: 'multiply', 'plus-lighter': 'lighter', overlay: 'overlay', 'soft-light': 'soft-light'})[m] || 'source-over';
+  const shown = el => { if (!el) return null; const cs = getComputedStyle(el); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < .01 ? null : cs; };
+  function drawBox(ctx, el, cs){
+    const r = el.getBoundingClientRect(), x = r.left * SC, y = r.top * SC, w = r.width * SC, h = r.height * SC;
+    ctx.save(); ctx.globalAlpha = +cs.opacity; ctx.filter = blurScaled(cs.filter); ctx.globalCompositeOperation = blend(cs.mixBlendMode);
+    const url = (/url\("?(.*?)"?\)/.exec(cs.backgroundImage) || [])[1];
+    if (url && !noImg){
+      const im = img(url);
+      if (im){ const k = Math.max(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * k, ih = im.naturalHeight * k;
+        ctx.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); }
+    } else if (/linear-gradient/.test(cs.backgroundImage)){
+      const b1 = cs.getPropertyValue('--bg1').trim(), b2 = cs.getPropertyValue('--bg2').trim();
+      const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, b1 || '#000'); g.addColorStop(1, b2 || b1 || '#000');
+      ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    } else if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)'){
+      ctx.fillStyle = cs.backgroundColor;
+      if (el.classList.contains('blob')){ ctx.beginPath(); ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill(); }
+      else ctx.fillRect(x, y, w, h);
+    }
+    ctx.restore();
+  }
+  function drawBase(W, H){
+    // 慢慢變的部分：底色、封面、自訂背景、三個色塊、壓暗的那層
+    if (base.width !== W || base.height !== H){ base.width = W; base.height = H; }
+    const bgEl = $('#bg'), bcs = getComputedStyle(bgEl), shade = getComputedStyle(document.body).getPropertyValue('--shade').trim() || '0,0,0';
+    bx.clearRect(0, 0, W, H);
+    if (document.documentElement.classList.contains('float')){ bx.fillStyle = `rgba(${shade},.86)`; bx.fillRect(0, 0, W, H); }
+    else { bx.fillStyle = bcs.backgroundColor; bx.fillRect(0, 0, W, H); }
+    for (const el of [$('#bg-art'), $('#bg-custom'), ...document.querySelectorAll('#bg .blob')]){ const cs = shown(el); if (cs) drawBox(bx, el, cs); }
+    const ov = getComputedStyle(bgEl, '::after');
+    if (ov.content !== 'none' && ov.display !== 'none'){
+      bx.fillStyle = ov.backgroundColor; bx.fillRect(0, 0, W, H);
+      const g = bx.createRadialGradient(W * .3, H * .5, 0, W * .3, H * .5, Math.hypot(W, H) * .55);
+      g.addColorStop(0, `rgba(${shade},0)`); g.addColorStop(.75, `rgba(${shade},.3)`); g.addColorStop(1, `rgba(${shade},.3)`);
+      bx.fillStyle = g; bx.fillRect(0, 0, W, H);
+    }
+  }
+  function drawScene(now){
+    const W = Math.max(2, Math.round(innerWidth * SC)), H = Math.max(2, Math.round(innerHeight * SC));
+    if (scene.width !== W || scene.height !== H){ scene.width = W; scene.height = H; baseAt = 0; }
+    if (now - baseAt > 250){ drawBase(W, H); baseAt = now; }
+    sx.globalCompositeOperation = 'source-over'; sx.globalAlpha = 1; sx.filter = 'none';
+    sx.drawImage(base, 0, 0);
+    for (const c of [$('#aur-c'), $('#rib-c')]){
+      const cs = shown(c); if (!cs || !c.width) continue;
+      sx.save(); sx.globalAlpha = +cs.opacity; sx.filter = blurScaled(cs.filter); sx.globalCompositeOperation = blend(cs.mixBlendMode);
+      sx.drawImage(c, 0, 0, W, H); sx.restore();
+    }
+  }
+
+  // ── 要畫成玻璃的元件 ──
+  const targets = () => {
+    const list = [];
+    if (document.documentElement.classList.contains('float')) list.push($('#left'));
+    list.push(...document.querySelectorAll('#source, #transport .side, #controls, #controls .tthumb'));
+    return list;
+  };
+  const FROST = el => el.id === 'left' ? 5 : el.id === 'controls' ? 1.5 : el.id === 'source' ? 1 : 0;
+  let mouse = null, raf = 0;
+  addEventListener('pointermove', e => { mouse = [e.clientX, e.clientY]; }, {passive: true});
+  document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
+  const accentRGB = () => { const c = getComputedStyle(document.body).getPropertyValue('--accent').trim(); sx.fillStyle = '#888'; sx.fillStyle = c;
+    const h = sx.fillStyle; return h[0] === '#' ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255) : [.7, .55, 1]; };
+  const on = () => document.body.dataset.look === 'liquid' && !document.hidden;
+  function frame(now){
+    raf = 0;
+    if (!on()){ gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    raf = requestAnimationFrame(frame);
+    const z = Math.min(2, devicePixelRatio || 1), W = Math.round(innerWidth * z), H = Math.round(innerHeight * z);
+    if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+    drawScene(now);
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scene); }
+    catch (e){ noImg = true; baseAt = 0; return; }   // 封面圖不能讀 (跨網域)：之後不畫封面那層
+    const rects = new Float32Array(N * 4), info = new Float32Array(N * 4);
+    let k = 0;
+    for (const el of targets()){
+      if (k >= N) break;
+      const cs = shown(el); if (!cs) continue;
+      const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+      const rad = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
+      const thumb = el.classList.contains('tthumb');
+      rects.set([(r.left + r.width / 2) * z, (r.top + r.height / 2) * z, r.width / 2 * z, r.height / 2 * z], k * 4);
+      info.set([rad * z, FROST(el), Math.min(1, +cs.opacity), (el.matches(':hover') && !thumb ? 1 : 0) + (thumb ? .14 : 0)], k * 4);
+      k++;
+    }
+    gl.viewport(0, 0, W, H);
+    gl.uniform1i(u.bg, 0); gl.uniform2f(u.res, W, H); gl.uniform2f(u.scl, 1 / W, 1 / H); gl.uniform1f(u.dpr, z); gl.uniform1i(u.n, k);
+    gl.uniform2f(u.mouse, mouse ? mouse[0] * z : -1e4, mouse ? mouse[1] * z : -1e4);
+    gl.uniform3fv(u.accent, accentRGB());
+    gl.uniform4fv(u.rects, rects); gl.uniform4fv(u.info, info);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  document.addEventListener('visibilitychange', kick);
+  setTimeout(kick);
+  return {kick};
+})();
 const placeAllThumbs = () => document.querySelectorAll('.seg, #set-tabs, #lyr-styles').forEach(b => b._place && b._place());
 // 游標光暈：記住滑鼠在按鈕上的位置
 document.addEventListener('pointermove', e => {
@@ -3466,8 +3650,8 @@ document.addEventListener('pointermove', e => {
   el.style.setProperty('--mx', (e.clientX - r.left) + 'px'); el.style.setProperty('--my', (e.clientY - r.top) + 'px');
 }, {passive: true});
 let lookEdit = 0, layoutEdit = 0, accentEdit = 0;
-const LOOKS = ['glass', 'flat', 'fluent', 'material', 'neu', 'clay', 'bento', 'swiss', 'editorial', 'brutal', 'skeuo', 'y2k', 'crt', 'aurora', 'ink'];
-const GLASSY = ['glass', 'fluent', 'aurora', 'y2k'];  // 這幾個風格沿用玻璃的滑動選取效果
+const LOOKS = ['glass', 'flat', 'fluent', 'material', 'neu', 'clay', 'bento', 'swiss', 'editorial', 'brutal', 'skeuo', 'y2k', 'crt', 'aurora', 'ink', 'liquid'];
+const GLASSY = ['glass', 'fluent', 'aurora', 'y2k', 'liquid'];  // 這幾個風格沿用玻璃的滑動選取效果
 let curLook = 'glass';
 function setLookClass(v){
   document.body.dataset.look = v;
@@ -3480,6 +3664,7 @@ function applyLook(v){
   document.querySelectorAll('#ui-looks [data-look]').forEach(b => b.classList.toggle('on', b.dataset.look === v));
   try { localStorage.setItem('look', v); } catch {}
   placeAllThumbs();
+  try { liquid.kick(); } catch {}  // 開頭還沒建好時會先被呼叫一次，建好後自己會啟動
 }
 // 封面跟著左欄剩下的空間放大 (視窗高的時候不會小小一張、旁邊空空的)
 const FIT_LAYOUTS = ['classic', 'mirror', 'vinyl', 'stack', 'sidebar'];
