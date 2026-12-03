@@ -1474,6 +1474,12 @@ html.float #left::before{content:"";position:absolute;inset:0;border-radius:inhe
 html.float #left::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2;opacity:var(--gk,0);transition:opacity .35s;
   background:radial-gradient(280px circle at var(--gx,-500px) var(--gy,-500px),rgba(255,255,255,.1),rgba(255,255,255,.03) 45%,transparent 70%)}
 html.float #left > *{position:relative}
+/* 玻璃有內距，封面縮小一點，內容才塞得下；塞不下時從上面開始排，不會頂出玻璃 */
+html.float #left{justify-content:safe center;overflow:hidden}
+html.float #cover-wrap{align-self:center}
+/* 後面是桌面：設定、選單、對話框都要幾乎不透明，不然後面的歌詞和桌面小工具會透進來 */
+html.float :is(#settings,#menu,#lyr-menu){background:rgba(var(--panel),.97)}
+html.float .modal{background:rgba(0,0,0,.35)}
 /* 玻璃有內距，播放列要擠一點才不會超出玻璃 (左邊那塊佔位跟音量一樣窄一點，播放鍵才會在正中間) */
 html.float #transport{gap:10px}
 html.float #transport::before,html.float #volume{width:76px}
@@ -2656,7 +2662,7 @@ function applyBackground(b){
   bg.dataset.mode = mode;
   document.documentElement.classList.toggle('mica', mode === 'mica');
   document.documentElement.classList.toggle('float', mode === 'float');
-  ribbons.kick();
+  ribbons.kick(); requestAnimationFrame(fitCover);
   bg.classList.toggle('no-blobs', !b.blobs);
   root.setProperty('--bg1', b.color1); root.setProperty('--bg2', b.color2);
   root.setProperty('--bg-blur', b.blur + 'px'); root.setProperty('--bg-dim', b.dim / 100);
@@ -3357,7 +3363,7 @@ const ribbons = (() => {
     m.sx += (m.x - m.sx) * Math.min(1, dt * 7); m.sy += (m.y - m.sy) * Math.min(1, dt * 7);
     ctx.setTransform(S, 0, 0, S, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = 'source-over';  // 透明視窗上用 lighter 反而變淡
     const R2 = 130 * 130;
     for (const r of RIB){
       ctx.strokeStyle = ctx.shadowColor = cols[r.c];
@@ -3370,9 +3376,12 @@ const ribbons = (() => {
           if (m.k > .01){ const dx = x - m.sx, dy = y - m.sy, d2 = dx * dx + dy * dy; if (d2 < R2 * 4) y += Math.sign(dy || 1) * 46 * m.k * Math.exp(-d2 / R2); }
           x === -20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
         }
-        ctx.globalAlpha = Math.min(1, (mid ? .5 : .14) * (playing ? 1 : .55) + glow * (mid ? .4 : .08));
-        ctx.lineWidth = mid ? 2 : 1;
-        ctx.shadowBlur = mid ? (14 + glow * 12) * S : 0;
+        // 後面是桌面 (可能很亮)：中間那根先畫一道寬的柔光，再畫亮的細線，才看得出來
+        const a = Math.min(1, (mid ? .9 : .32) * (playing ? 1 : .6) + glow * (mid ? .1 : .15));
+        if (mid){ ctx.globalAlpha = a * .22; ctx.lineWidth = 9 + glow * 6; ctx.shadowBlur = 0; ctx.stroke(); }
+        ctx.globalAlpha = a;
+        ctx.lineWidth = mid ? 2.4 : 1.2;
+        ctx.shadowBlur = mid ? (16 + glow * 12) * S : 0;
         ctx.stroke();
       }
     }
@@ -3430,8 +3439,15 @@ function fitCover(){
     if (c === w || c.offsetParent === null) continue;
     used += c.offsetHeight; n++;
   }
-  const avail = left.clientHeight - used - gap * n - 12;
-  const size = Math.round(Math.max(120, Math.min(avail, left.clientWidth, 520)));
+  // 浮空玻璃：左欄是一塊包住內容的玻璃 (高度跟著內容)，可用的高度要看外面那格，再扣掉玻璃的內距
+  let H = left.clientHeight, Wd = left.clientWidth;
+  if (document.documentElement.classList.contains('float')){
+    const cs = getComputedStyle(left), ps = getComputedStyle(left.parentElement);
+    H = left.parentElement.clientHeight - parseFloat(ps.paddingTop) - parseFloat(ps.paddingBottom) - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    Wd -= parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  }
+  const avail = H - used - gap * n - 12;
+  const size = Math.round(Math.max(120, Math.min(avail, Wd, 520)));
   w.classList.add('fit');
   if (Math.abs((parseFloat(w.style.width) || 0) - size) > 2) w.style.width = size + 'px';
   document.body.classList.toggle('cover-center', left.clientWidth - size > 60);
