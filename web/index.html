@@ -2161,6 +2161,7 @@ function onState(m){
     anchorPos = t.position; anchorAt = performance.now();
   }
   playing = t.playing; duration = t.duration;
+  syncPlayBtn();
   if (changed) onTrackChange(t);
   if (t.has_art && $('#cover').dataset.loaded !== String(t.art_v || 1)) loadArt(t);  // 封面換了 (網頁播放器真正的封面晚到)
   else if (!t.has_art && $('#cover').dataset.loaded) { $('#cover').dataset.loaded = ''; setArt(null); }
@@ -2513,7 +2514,7 @@ setTimeout(loadFonts, 1500);  // 背景先載入，讓字體名稱顯示中文
 $('#unlock').onclick = () => { unlocked = !unlocked; send({type:'unlock', value: unlocked}); syncSettings(true); };
 $('#off-minus').onclick = () => setOffset(offset - .25);
 $('#off-plus').onclick = () => setOffset(offset + .25);
-$('#btn-play').onclick = () => send({type:'toggle'});
+$('#btn-play').onclick = () => togglePlay();
 $('#btn-refetch').onclick = () => { send({type:'refetch'}); lyr = {loading:true}; renderLyrics(); };
 document.body.insertAdjacentHTML('beforeend', '<button class="chip" id="focus-exit" title="顯示歌曲資訊和按鈕 (H)">⤡ 顯示歌曲資訊</button>');
 $('#focus-exit').onclick = () => $('#btn-focus').click();
@@ -2538,8 +2539,8 @@ addEventListener('keydown', e => {
   }
   if (settingsOnly) return;
   if (e.ctrlKey){
-    if (k === 'ArrowRight'){ e.preventDefault(); send({type:'next'}); }
-    else if (k === 'ArrowLeft'){ e.preventDefault(); send({type:'prev'}); }
+    if (k === 'ArrowRight'){ e.preventDefault(); skipTrack('next'); }
+    else if (k === 'ArrowLeft'){ e.preventDefault(); skipTrack('prev'); }
     else if (k === ','){ e.preventDefault(); $('#btn-settings').click(); }
     else if (low === 'f'){ e.preventDefault(); $('#btn-lyrsearch').click(); }
     else if (low === 'k'){ e.preventDefault(); openFind(); }
@@ -2553,7 +2554,7 @@ addEventListener('keydown', e => {
   }
   else if (k === 'ArrowUp'){ e.preventDefault(); send({type:'volume', delta: .05}); }
   else if (k === 'ArrowDown'){ e.preventDefault(); send({type:'volume', delta: -.05}); }
-  else if (k === ' '){ e.preventDefault(); send({type:'toggle'}); }
+  else if (k === ' '){ e.preventDefault(); togglePlay(); }
   else if (k === '?') openKeys();
   else if (k === '/'){ e.preventDefault(); $('#btn-lyrsearch').click(); }
   else if (low === 'a') Align.toggle();
@@ -2964,8 +2965,8 @@ $('#btn-stage').onclick = openStage;
 $('#open-stage').onclick = openStage;
 
 // ───── 整理過的控制列 ─────
-$('#btn-prev').onclick = () => send({type: 'prev'});
-$('#btn-next').onclick = () => send({type: 'next'});
+$('#btn-prev').onclick = () => skipTrack('prev');
+$('#btn-next').onclick = () => skipTrack('next');
 const lyrMenu = $('#lyr-menu');
 $('#btn-lyrmenu').onclick = e => {
   e.stopPropagation();
@@ -3025,7 +3026,28 @@ $('#btn-versions').onclick = async () => {
 };
 $('#btn-find').onclick = () => openFind();
 // 播放鍵：播放中顯示暫停
-setInterval(() => { const b = $('#btn-play'); if (b.classList.contains('on') !== playing){ b.classList.toggle('on', playing); b.setAttribute('aria-label', playing ? '暫停' : '播放'); replay(b, 'ring', 600); if (b._ready) squashPlay(b); } b._ready = true; }, 300);  // 兩個圖示互相變形 (CSS 的 d 屬性)
+// 按下去馬上換圖示、播果凍動畫，不等播放器回報 (播放器真的暫停 + Hummi 讀到狀態要半秒以上，感覺慢半拍)。
+// 1.5 秒內以按下去的為準；播放器回報一致就交還給它，超過 1.5 秒還不一致 (播放器沒反應) 就照播放器的實際狀態變回來
+let ppWant = null, ppUntil = 0;
+function syncPlayBtn(){
+  const b = $('#btn-play'), t = performance.now();
+  if (ppUntil && (playing === ppWant || t > ppUntil)) ppUntil = 0;
+  const want = ppUntil ? ppWant : playing;
+  if (b.classList.contains('on') !== want){ b.classList.toggle('on', want); b.setAttribute('aria-label', want ? '暫停' : '播放'); replay(b, 'ring', 600); if (b._ready) squashPlay(b); }
+  b._ready = true;
+}
+function togglePlay(){
+  ppWant = !(ppUntil ? ppWant : playing); ppUntil = performance.now() + 1500;
+  send({type: 'toggle'}); syncPlayBtn();
+}
+// 上一首 / 下一首：按下去箭頭馬上往那個方向彈一下，不用等換歌才知道有按到
+function skipTrack(dir){
+  send({type: dir});
+  const b = $(dir === 'next' ? '#btn-next' : '#btn-prev'), d = dir === 'next' ? 1 : -1;
+  if (b && motionOK()) b.animate([{translate: '0 0'}, {translate: `${d * 5}px 0`, offset: .3}, {translate: `${d * -1.5}px 0`, offset: .65}, {translate: '0 0'}],
+    {duration: 360, easing: 'cubic-bezier(.3,.7,.4,1)'});
+}
+setInterval(syncPlayBtn, 300);  // 兩個圖示互相變形 (CSS 的 d 屬性)
 // 設定分頁 (記住上次看的)
 let curTab = null;
 function setTab(name){
