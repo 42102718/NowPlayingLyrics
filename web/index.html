@@ -1454,14 +1454,16 @@ body.glass #controls .tthumb{background:linear-gradient(180deg,rgba(255,255,255,
 @media (prefers-reduced-motion:reduce){#controls .lbw,#controls .lb{transition:none}}
 /* ═════ 浮空玻璃 (html.float)：視窗本身透明，桌面上只浮著一塊玻璃、歌詞和流動的光帶 ═════ */
 html.float,html.float body{background:transparent}
-html.float #bg{background:transparent}
-html.float #bg > :not(#rib-c),html.float #bg::after,html.float #grain{display:none}
+html.float #bg{border-radius:14px;overflow:hidden;
+  background:radial-gradient(130% 95% at 50% 30%,rgba(var(--shade),.8),rgba(var(--shade),.87) 60%,rgba(var(--shade),.94));
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.14)}
+html.float #bg > :not(#rib-c),html.float #bg::after,html.float #grain,html.float #timetint{display:none}  /* 時間染色會把整個視窗的長方形描出來 */
 #rib-c{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 html.float #rib-c{display:block}
 html.float #left{position:relative;align-self:center;max-height:100%;padding:clamp(18px,3vh,30px);border-radius:30px;
-  background:linear-gradient(180deg,rgba(var(--shade),.7),rgba(var(--shade),.6));
-  backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.05),0 30px 70px -24px rgba(0,0,0,.65)}
+  background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.025) 40%,rgba(255,255,255,.04));
+  backdrop-filter:blur(5px) saturate(1.3);-webkit-backdrop-filter:blur(5px) saturate(1.3);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 0 0 1px rgba(255,255,255,.14),inset 0 0 28px rgba(255,255,255,.05),0 30px 70px -24px rgba(0,0,0,.6)}
 /* 邊框：反射光帶的顏色慢慢繞；滑鼠靠近的那一段亮起來 */
 html.float #left::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.2px;pointer-events:none;z-index:3;
   background:radial-gradient(170px circle at var(--gx,-500px) var(--gy,-500px),rgba(255,255,255,calc(var(--gk,0) * .95)),transparent 70%),
@@ -1485,6 +1487,13 @@ html.float #transport{gap:10px}
 html.float #transport::before,html.float #volume{width:76px}
 /* 桌面什麼顏色都有：歌詞、標題列加一圈陰影才讀得清楚 */
 html.float .line{filter:drop-shadow(0 2px 6px rgba(var(--shade),.85)) drop-shadow(0 0 18px rgba(var(--shade),.5))}
+/* 桌布很亮時 (白霧、雪地) 字會被吃掉：歌詞後面墊一片很淡、邊緣散開的深色柔光 (不是框)，每句再加一圈陰影 */
+html.float #right::before{content:"";position:absolute;inset:6% -6% 6% -8%;pointer-events:none;z-index:0;
+  background:radial-gradient(ellipse 58% 52% at 42% 50%,rgba(var(--shade),.32),rgba(var(--shade),.16) 50%,transparent 80%)}
+html.float #lyrics{z-index:1}
+html.float .line:not(.active) .txt,html.float .line .tr{text-shadow:0 1px 2px rgba(var(--shade),.75),0 0 16px rgba(var(--shade),.6)}
+html.float .line:not(.active):not(.past){color:rgba(var(--ink),.62)}
+html.float .line.past{color:rgba(var(--ink),.55)}
 html.float #tb-drag{text-shadow:0 1px 4px rgba(var(--shade),.9)}
 html.float .tb-btns{margin:6px 8px 0 0;height:30px;border-radius:10px;overflow:hidden;background:rgba(var(--shade),.6);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
 @media (prefers-reduced-motion:reduce){html.float #left::before{animation:none}}
@@ -3336,16 +3345,17 @@ const ribbons = (() => {
   const cv = $('#rib-c'); if (!cv) return {kick(){}, beat(){}};
   const ctx = cv.getContext('2d'), S = .6;
   const RIB = [
-    {c: 0, y: .66, amp: .15, f: 1.3, sp: .11, ph: 0, n: 6, spread: 10},
-    {c: 1, y: .36, amp: .18, f: .9, sp: -.08, ph: 2, n: 5, spread: 14},
-    {c: 2, y: .82, amp: .09, f: 1.8, sp: .14, ph: 4, n: 4, spread: 8},
+    {c: 0, y: .62, amp: .2, f: 1.1, sp: .09, ph: 0, n: 3, spread: 14},
+    {c: 1, y: .34, amp: .16, f: .8, sp: -.07, ph: 2, n: 2, spread: 18},
+    {c: 2, y: .86, amp: .08, f: 1.5, sp: .12, ph: 4, n: 2, spread: 10},
   ];
-  let W = 0, H = 0, raf = 0, t = 0, last = 0, lastDraw = 0, glow = 0, cols = ['#ff8a3d', '#3ee0d0', '#ff4f9a'], colAt = 0;
+  let W = 0, H = 0, raf = 0, t = 0, last = 0, lastDraw = 0, glow = 0, cols = ['#ff8a3d', '#3ee0d0', '#ff4f9a'], core = cols, colAt = 0;
   const m = {x: -1e4, y: -1e4, sx: -1e4, sy: -1e4, k: 0, kT: 0};   // 滑鼠 (平滑過的位置 + 推力)
   const on = () => document.documentElement.classList.contains('float') && !document.hidden;
   const readCols = () => {
     const cs = getComputedStyle(document.documentElement);
     cols = ['--c1', '--c2', '--c3'].map((k, i) => { ctx.fillStyle = '#888'; ctx.fillStyle = cs.getPropertyValue(k).trim() || cols[i]; return ctx.fillStyle; });
+    core = cols.map(h => { const n = parseInt(h.slice(1), 16), w = v => Math.round(v + (255 - v) * .6); return `rgb(${w(n >> 16)},${w(n >> 8 & 255)},${w(n & 255)})`; });
   };
   function draw(now){
     raf = 0;
@@ -3364,29 +3374,52 @@ const ribbons = (() => {
     ctx.setTransform(S, 0, 0, S, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'source-over';  // 透明視窗上用 lighter 反而變淡
-    const R2 = 130 * 130;
+    const R2 = 130 * 130, pts = [];
+    drawOrbs();
     for (const r of RIB){
       ctx.strokeStyle = ctx.shadowColor = cols[r.c];
       for (let k = 0; k < r.n; k++){
         const off = (k - r.n / 2) * r.spread * (1 + .4 * Math.sin(t * .7 + k)), mid = k === (r.n >> 1);
         ctx.beginPath();
-        for (let x = -20; x <= W + 20; x += 16){
+        for (let x = -20; x <= W + 20; x += 12){
           const u = x / W;
           let y = H * (r.y + r.amp * Math.sin(u * Math.PI * r.f + t * r.sp * 6 + r.ph) + .04 * Math.sin(u * 7 + t * .9 + k * .3)) + off * Math.sin(u * Math.PI);
-          if (m.k > .01){ const dx = x - m.sx, dy = y - m.sy, d2 = dx * dx + dy * dy; if (d2 < R2 * 4) y += Math.sign(dy || 1) * 46 * m.k * Math.exp(-d2 / R2); }
-          x === -20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          // 推開：用 tanh 讓滑鼠正上方 / 正下方的推力平滑過渡 (以前用正負號，線經過滑鼠那一排時會折成尖角)
+          if (m.k > .01){ const dx = x - m.sx, dy = y - m.sy, d2 = dx * dx + dy * dy; if (d2 < R2 * 4) y += Math.tanh(dy / 38) * 40 * m.k * Math.exp(-d2 / R2); }
+          pts.push(x, y);
         }
+        // 用中點畫二次曲線，線條是圓滑的，不是一段一段的折線
+        ctx.moveTo(pts[0], pts[1]);
+        for (let i = 2; i < pts.length - 2; i += 2) ctx.quadraticCurveTo(pts[i], pts[i + 1], (pts[i] + pts[i + 2]) / 2, (pts[i + 1] + pts[i + 3]) / 2);
+        ctx.lineTo(pts[pts.length - 2], pts[pts.length - 1]);
+        pts.length = 0;
         // 後面是桌面 (可能很亮)：中間那根先畫一道寬的柔光，再畫亮的細線，才看得出來
-        const a = Math.min(1, (mid ? .9 : .32) * (playing ? 1 : .6) + glow * (mid ? .1 : .15));
-        if (mid){ ctx.globalAlpha = a * .22; ctx.lineWidth = 9 + glow * 6; ctx.shadowBlur = 0; ctx.stroke(); }
-        ctx.globalAlpha = a;
-        ctx.lineWidth = mid ? 2.4 : 1.2;
-        ctx.shadowBlur = mid ? (16 + glow * 12) * S : 0;
-        ctx.stroke();
+        const a = Math.min(1, (mid ? .95 : .16) * (playing ? 1 : .65) + glow * (mid ? .05 : .08));
+        if (mid){
+          // 霓虹：外圈寬寬的彩色光暈 → 中圈發光 → 中間偏白的細芯
+          ctx.strokeStyle = ctx.shadowColor = cols[r.c];
+          ctx.globalAlpha = a * .13; ctx.lineWidth = 14 + glow * 8; ctx.shadowBlur = 0; ctx.stroke();
+          ctx.globalAlpha = a * .8; ctx.lineWidth = 3; ctx.shadowBlur = (18 + glow * 14) * S; ctx.stroke();
+          ctx.strokeStyle = core[r.c]; ctx.globalAlpha = a; ctx.lineWidth = 1.2; ctx.shadowBlur = 0; ctx.stroke();
+        } else {
+          ctx.strokeStyle = cols[r.c]; ctx.globalAlpha = a; ctx.lineWidth = .8; ctx.shadowBlur = 0; ctx.stroke();
+        }
       }
     }
     ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   }
+  // 失焦的柔光點 (像鏡頭外的燈)：慢慢飄、慢慢呼吸
+  const ORBS = [{c: 0, x: .68, y: .12, r: 70}, {c: 1, x: .2, y: .84, r: 60}, {c: 2, x: .88, y: .8, r: 50}, {c: 0, x: .08, y: .2, r: 40}];
+  function drawOrbs(){
+    for (const [i, o] of ORBS.entries()){
+      const x = W * (o.x + .03 * Math.sin(t * .13 + i)), y = H * (o.y + .03 * Math.cos(t * .11 + i * 2)), rr = o.r * (1 + .12 * Math.sin(t * .4 + i));
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+      g.addColorStop(0, 'rgba(255,240,225,.32)'); g.addColorStop(.35, hexA(cols[o.c], .16)); g.addColorStop(1, hexA(cols[o.c], 0));
+      ctx.fillStyle = g; ctx.globalAlpha = playing ? 1 : .7; ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  const hexA = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},${a})`; };
   const kick = () => { if (!raf && on()){ last = 0; raf = requestAnimationFrame(draw); } else if (!on()) ctx.clearRect(0, 0, cv.width, cv.height); };
   document.addEventListener('visibilitychange', kick);
   // 滑鼠：推開光帶；玻璃面板上的反光和邊框亮光
