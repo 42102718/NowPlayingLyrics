@@ -3628,6 +3628,42 @@ async def remote_page(request):
     return web.FileResponse(WEB / "remote.html", headers={"Cache-Control": "no-store"})
 
 
+REMOTE_ICONS: dict = {}
+
+
+async def remote_icon(request):
+    """加到手機主畫面用的圖示：把 Hummi 圖示的圓角方塊裁出來填滿整格 (手機自己會切圓角 / 圓形，
+    不然會變成框中框)；四個角的透明處補方塊邊緣的顏色 (iPhone 不吃透明底)。"""
+    name = request.match_info["name"]
+    size = {"180": 180, "192": 192, "512": 512, "mask": 512}.get(name)
+    if not size:
+        raise web.HTTPNotFound()
+    if name not in REMOTE_ICONS:
+        from PIL import Image
+        ic = Image.open(ASSETS / "icon.png").convert("RGBA")
+        ic = ic.crop(ic.getchannel("A").point(lambda a: 255 if a > 200 else 0).getbbox() or (0, 0, *ic.size))
+        w, h = ic.size
+        edge = ic.getpixel((max(2, w // 40), h // 2))[:3] + (255,)  # 方塊左邊緣中間的顏色
+        bg = Image.new("RGBA", ic.size, edge)
+        bg.alpha_composite(ic)
+        bg = bg.resize((size, size), Image.LANCZOS)
+        buf = io.BytesIO()
+        bg.convert("RGB").save(buf, "PNG")
+        REMOTE_ICONS[name] = buf.getvalue()
+    return web.Response(body=REMOTE_ICONS[name], content_type="image/png",
+                        headers={"Cache-Control": "max-age=86400"})
+
+
+async def remote_manifest(request):
+    # 不寫 start_url：加到主畫面時就記住當下網址 (後面的 #c=配對碼 一起記住，iPhone 主畫面版才不用重新配對)
+    icons = [{"src": f"/m/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in ("192", "512")]
+    icons.append({"src": "/m/icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"})
+    return web.json_response({
+        "name": "Hummi 遙控", "short_name": "Hummi", "display": "standalone", "orientation": "portrait",
+        "background_color": "#0b0d14", "theme_color": "#0b0d14", "icons": icons,
+    }, content_type="application/manifest+json")
+
+
 async def remote_art(request):
     if not remote_auth(request):
         raise web.HTTPForbidden()
@@ -3643,6 +3679,8 @@ async def remote_apply():
         app.router.add_get("/m", remote_page)
         app.router.add_get("/m/ws", remote_ws)
         app.router.add_get("/m/art", remote_art)
+        app.router.add_get("/m/manifest.json", remote_manifest)  # 這兩個只是圖示和名稱，不用配對碼
+        app.router.add_get("/m/icon-{name}.png", remote_icon)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
         try:

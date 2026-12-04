@@ -6,6 +6,11 @@
 <meta name="theme-color" content="#0b0d14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hummi">
+<link rel="manifest" href="/m/manifest.json">
+<link rel="apple-touch-icon" href="/m/icon-180.png">
+<link rel="icon" type="image/png" href="/m/icon-192.png">
 <title>Hummi 遙控</title>
 <style>
 /* Hummi 手機遙控：跟主視窗「液態玻璃」同一套樣子 (透鏡亮邊 + 淡淡壓暗的透明玻璃)，背景是封面顏色的流動光暈 */
@@ -289,10 +294,15 @@ const PAUSE = '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>', PLAY = '<path d="M8 5v14
 const store = {get(k){ try { return localStorage.getItem(k); } catch { return null; } }, set(k, v){ try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }};
 
 // ───── 配對：QR 的網址後面帶 #c=配對碼 (不會送上網路)，記在手機裡 ─────
+// 網址上一直留著 #c=配對碼：iPhone「加入主畫面」後的 App 跟 Safari 是分開存資料的，靠網址把配對碼帶過去。
+// 用過、被拒絕的碼記成 hummi.bad，主畫面捷徑裡的舊碼就不會蓋掉重新輸入的新碼。
 let code = '';
+const setHash = c => history.replaceState(null, '', location.pathname + (c ? '#c=' + c : ''));
+const forget = () => { store.set('hummi.bad', code); store.set('hummi.code', null); setHash(''); };
 const m = location.hash.match(/c=(\d{6})/);
-if (m){ store.set('hummi.code', m[1]); history.replaceState(null, '', location.pathname); }
+if (m && m[1] !== store.get('hummi.bad')) store.set('hummi.code', m[1]);
 code = store.get('hummi.code') || '';
+setHash(code);
 
 async function check(c){
   try { const r = await fetch(`/m/art?id=-&c=${c}`, {cache: 'no-store'}); return r.status === 403 ? 'bad' : 'ok'; }
@@ -309,7 +319,7 @@ $('#pair-form').onsubmit = async e => {
   const r = await check(c);
   if (r === 'bad'){ $('#pair-err').textContent = '配對碼不對 (或錯太多次，等一分鐘再試)'; return; }
   if (r === 'net'){ $('#pair-err').textContent = '連不到電腦：手機和電腦要在同一個 Wi-Fi'; return; }
-  code = c; store.set('hummi.code', c); start();
+  code = c; store.set('hummi.code', c); store.set('hummi.bad', null); setHash(c); start();
 };
 
 // ───── 連線 ─────
@@ -322,9 +332,9 @@ function connect(){
   ws.onmessage = e => { const d = JSON.parse(e.data); if (d.type === 'state') onState(d); else if (d.type === 'lyrics') onLyrics(d); else if (d.type === 'volume') onVol(d); else if (d.type === 'queue') onQueue(d); };
   ws.onclose = async e => {
     ws = null; setConn(false, '重新連線中…');
-    if (e.code === 4001){ store.set('hummi.code', null); showPair('電腦上換了一組配對碼，請重新輸入'); return; }
+    if (e.code === 4001){ forget(); showPair('電腦上換了一組配對碼，請重新輸入'); return; }
     fails++;
-    if (fails >= 2){ const r = await check(code); if (r === 'bad'){ store.set('hummi.code', null); showPair('配對碼不對了，請重新輸入'); return; } if (r === 'net') setConn(false, '連不到電腦 (同一個 Wi-Fi 嗎？)'); }
+    if (fails >= 2){ const r = await check(code); if (r === 'bad'){ forget(); showPair('配對碼不對了，請重新輸入'); return; } if (r === 'net') setConn(false, '連不到電腦 (同一個 Wi-Fi 嗎？)'); }
     setTimeout(connect, Math.min(5000, 800 * fails));
   };
 }
