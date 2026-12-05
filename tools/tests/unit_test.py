@@ -91,6 +91,28 @@ check("聽歌統計：主要歌手", sm["artists"][0] == ("X", 40.0) and len(sm[
 st.save()
 check("聽歌統計：存檔再讀回來", C.ListenStats(st.path).summary()["plays"] == 1)
 
+# ── 膠囊常駐的時間和天氣 ──
+import notch as N
+
+
+class _Wx:
+    data = {"name": "苗栗縣", "code": 3, "day": True, "temp": 17.6}
+    cwa = None
+    def want(self): pass
+
+
+_cfg = {"notch_opts": {}, "weather": {"name": "苗栗縣", "lat": 24.5, "lon": 120.8}, "overlay": {"auto_hide": False}}
+_n = N.Notch({"track": None, "lyrics": None}, _cfg, {"weather": _Wx()})
+_n.setup_scale(1.0)
+_tr = {"track_id": "a", "playing": True}
+check("時鐘：唱歌詞時是歌詞，暫停、間奏、沒在播時是時鐘",
+      not _n.clock_mode(_tr, "一句") and _n.clock_mode(dict(_tr, playing=False), "一句")
+      and _n.clock_mode(_tr, "") and _n.clock_mode(None, ""))
+check("時鐘：天氣用的是現在溫度", _n.weather_now()[1:] == ("18°", "苗栗縣"))
+_w_on = _n.collapsed_size(_tr, "一句歌詞")[0]
+_cfg["notch_opts"]["clock"] = False
+check("時鐘：關掉就跟原本一樣", not _n.clock_mode(dict(_tr, playing=False), "一句") and _n.collapsed_size(_tr, "一句歌詞")[0] < _w_on)
+
 # ── 錯誤記錄、診斷檔 (放到暫存資料夾，不碰真的設定) ──
 tmp = tempfile.mkdtemp(prefix="hummi-unit")
 os.environ["USERPROFILE"] = tmp

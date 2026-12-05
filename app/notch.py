@@ -85,10 +85,10 @@ GLYPH = {"play": "", "pause": "", "prev": "", "next": "", "window": 
          "timer": "\uE916", "wifi": "\uE701", "wifi_off": "\uEB5E", "bell": "\uEA8F"}
 
 # 膠囊裡的設定頁：(key, 標籤)
-SETTINGS = [("cat", "哼哼貓 (關 = 音量條)"), ("peek", "換歌時彈出"), ("spectrum", "真實頻譜光暈"), ("battery", "裝置電量"), ("gestures", "滾輪 / 滑動手勢"),
+SETTINGS = [("cat", "哼哼貓 (關 = 音量條)"), ("clock", "時間和天氣"), ("peek", "換歌時彈出"), ("spectrum", "真實頻譜光暈"), ("battery", "裝置電量"), ("gestures", "滾輪 / 滑動手勢"),
             ("overlay", "浮動歌詞"), ("ai", "AI 歌詞"), ("folia", "送到 Folia 舞台"), ("autostart", "開機自動啟動")]
 
-DEFAULT_OPTS = {"battery": True, "peek": True, "spectrum": True, "gestures": True, "cat": True}
+DEFAULT_OPTS = {"battery": True, "peek": True, "spectrum": True, "gestures": True, "cat": True, "clock": True}
 TIMER_PRESETS = (1, 3, 5, 10, 15, 25, 30, 45, 60)  # 分鐘
 URGENT = ("timer", "net_off", "net_on", "low", "alert")      # 遊戲中也要彈出來的提醒
 ORANGE = (255, 159, 10)
@@ -314,6 +314,8 @@ class Notch:
         self.bar_next = 0.0
         self.glow = 0.0
         self.static_sig = None
+        self._wx_at, self._wx_now = 0.0, None  # 膠囊常駐的天氣 (一秒查一次)
+        self.clk_mode = False          # 沒在唱歌詞時：時間和天氣變成主角
         self.hit = {}
         self.pill_left = self.exp_offset = 0
         # Live Activity
@@ -760,6 +762,66 @@ class Notch:
             r, g, b = (int(c + (255 - c) * k) for c in (r, g, b))
         return (r, g, b)
 
+    # ───── 常駐的時間和天氣 ─────
+    def weather_now(self):
+        """(圖示, 溫度, 城市)；還沒設定城市或還沒抓到時是 None。"""
+        if time.time() - self._wx_at > 1:
+            self._wx_at = time.time()
+            try:
+                import notch_cards
+                self._wx_now = notch_cards.now_weather(self)
+            except Exception:
+                self._wx_now = None
+        return self._wx_now
+
+    def clock_mode(self, t, text):
+        """沒有歌詞在跑 (沒在播、暫停、前奏間奏、找不到歌詞、主視窗擋著)：時間和天氣當主角。"""
+        return bool(self.opt("clock") and (not t or not text or not t["playing"]))
+
+    def wx_len(self, size, city=False):
+        """天氣那一段的寬度 (畫布像素)：圖示 + 溫度 (+ 城市)。"""
+        wx = self.weather_now()
+        if not wx:
+            return 0
+        d = self.d
+        n = d(size + 1) + d(3) + ui_font(wx[1], d(size), 600).getlength(wx[1])
+        if city and wx[2]:
+            n += d(7) + ui_font(wx[2], d(size - 2), 500).getlength(wx[2])
+        return n
+
+    def draw_wx(self, dr, x, cy, size, alpha, city=False):
+        """從 x 往右畫天氣。"""
+        wx = self.weather_now()
+        if not wx:
+            return
+        import notch_cards
+        d = self.d
+        icon, temp, name = wx
+        isz = d(size + 1)
+        notch_cards.draw_emoji(dr, (x + isz / 2, cy), icon, isz)
+        x += isz + d(3)
+        f = ui_font(temp, d(size), 600)
+        dr.text((x, cy), temp, font=f, fill=(255, 255, 255, alpha), anchor="lm")
+        if city and name:
+            x += f.getlength(temp) + d(7)
+            dr.text((x, cy), name, font=ui_font(name, d(size - 2), 500), fill=(255, 255, 255, int(alpha * 0.6)), anchor="lm")
+
+    def big_clock_len(self, city):
+        """大時鐘 (時間 + 天氣) 的寬度 (畫布像素)。"""
+        d = self.d
+        hm = time.strftime("%H:%M")
+        n = ui_font(hm, d(15), 700).getlength(hm)
+        wl = self.wx_len(14, city)
+        return n + (d(12) + wl if wl else 0)
+
+    def draw_big_clock(self, dr, cx, cy, alpha, city):
+        d = self.d
+        hm = time.strftime("%H:%M")
+        f = ui_font(hm, d(15), 700)
+        x = cx - self.big_clock_len(city) / 2
+        dr.text((x, cy), hm, font=f, fill=(255, 255, 255, int(245 * alpha)), anchor="lm")
+        self.draw_wx(dr, x + f.getlength(hm) + d(12), cy, 14, int(200 * alpha), city)
+
     # 收起來的大小 (螢幕像素)
     def collapsed_size(self, t, text):
         act = self.activity
@@ -786,11 +848,23 @@ class Notch:
             if k in ("note", "alert"):
                 f, txt = fit(act.get("text") or "", self.d(13), self.d(460), 600)
                 return int(self.px(clamp(14 + 26 + 12 + f.getlength(txt) / SS + 18, 250, 540))), self.px(PILL_H + 6)
+        side = 24 if self.opt("cat") else 19  # 右邊的貓 / 音量條
+        if self.clock_mode(t, text):
+            if not t:  # 沒在播：(睡覺的貓 +) 大時鐘 + 天氣 + 城市
+                pad = 2 * 20 + (34 if self.opt("cat") else 0)
+                return int(clamp(self.px(pad) + self.big_clock_len(True) / SS, self.px(150), self.px(MAX_W))), self.px(PILL_H)
+            base = 14 + 24 + 14 + 14 + side + 16  # 封面 … 大時鐘 … 貓 / 音量條
+            return int(clamp(self.px(base) + self.big_clock_len(False) / SS, self.px(MIN_W), self.px(MAX_W))), self.px(PILL_H)
         if not t:
             return self.px(150), self.px(PILL_H)
         if not text:
             return self.px(MIN_W), self.px(PILL_H)
-        base = 14 + 24 + 12 + 12 + (24 if self.opt("cat") else 19) + 16  # dp：左邊距 + 封面 (或倒數) + 間距 … 間距 + 貓 / 音量條 + 右邊距
+        base = 14 + 24 + 12 + 12 + side + 16  # dp：左邊距 + 封面 (或倒數) + 間距 … 間距 + 貓 / 音量條 + 右邊距
+        if self.opt("clock"):  # 歌詞左邊小小的時間、右邊小小的天氣
+            hm = time.strftime("%H:%M")
+            extra = ui_font(hm, self.d(12), 600).getlength(hm) + self.d(10)
+            wl = self.wx_len(12)
+            base += (extra + (wl + self.d(10) if wl else 0)) / self.d(1)
         font, body = fit(text, self.d(14), self.d(MAX_W - base), 600, min_size=self.d(12))
         return int(clamp(self.px(base) + font.getlength(body) / SS, self.px(MIN_W), self.px(MAX_W))), self.px(PILL_H)
 
@@ -918,6 +992,25 @@ class Notch:
                 moved.alpha_composite(al, (0, dy))
                 al = moved
             self.blend(layer, al, ak)
+        elif self.clock_mode(t, "" if self.line_key == ("covered",) else text):
+            k = ease_out((now - self.switch_at) / 0.32)  # 換成時鐘時淡入
+            if not t:
+                if self.opt("cat"):  # 貓在左邊睡覺，時鐘在右邊
+                    self.draw_cat(layer, d(20), h / 2, d(22), False, now)
+                    self.draw_big_clock(dr, d(20 + 34) + (w - d(20 + 34) - d(20)) / 2, h / 2, k, True)
+                else:
+                    self.draw_big_clock(dr, w / 2, h / 2, k, True)
+            else:
+                cs = d(24)
+                layer.alpha_composite(self.cover(t, cs, d(7)), (d(14), (h - cs) // 2))
+                if self.opt("cat"):
+                    eqw = d(24)
+                    self.draw_cat(layer, w - d(16) - eqw, h / 2, eqw, t["playing"], now)
+                else:
+                    eqw = d(19)
+                    self.eq(dr, w - d(16) - eqw, (h - d(14)) // 2, d(14), self.accent(t) + (255,))
+                x0, x1 = d(14) + cs + d(14), w - d(16) - eqw - d(14)
+                self.draw_big_clock(dr, (x0 + x1) / 2, h / 2, k, False)
         elif not t:
             f = ui_font("Hummi", d(13), 600)
             if self.opt("cat"):  # 沒在播：貓在旁邊睡覺
@@ -936,6 +1029,16 @@ class Notch:
                 eqw = d(19)
                 self.eq(dr, w - d(16) - eqw, (h - d(14)) // 2, d(14), ac)
             x0, x1 = d(14) + cs + d(12), w - d(16) - eqw - d(12)
+            if self.opt("clock"):  # 左邊小小的時間、右邊小小的天氣，比歌詞淡
+                hm = time.strftime("%H:%M")
+                hf = ui_font(hm, d(12), 600)
+                dr.text((x0, h / 2), hm, font=hf, fill=(255, 255, 255, 150), anchor="lm")
+                x0 += hf.getlength(hm) + d(10)
+                wl = self.wx_len(12)
+                if wl:
+                    x1 -= wl
+                    self.draw_wx(dr, x1, h / 2, 12, 150)
+                    x1 -= d(10)
             k = ease_out((now - self.switch_at) / 0.32)
             for txt, a, dy in ((self.prev_text, 1 - k, -d(9) * k), (text, k, d(9) * (1 - k))):
                 if not txt or a <= 0.01:
@@ -2138,6 +2241,10 @@ class Notch:
                 key, text = ("covered",), ""
         if key != self.line_key:
             self.prev_text, self.line_text, self.line_key, self.switch_at = self.line_text, text, key, now
+        clk = self.clock_mode(t, text)
+        if clk != self.clk_mode:  # 歌詞 ↔ 時鐘：淡入切換
+            self.clk_mode, self.switch_at = clk, now
+            self.prev_text = ""
         shape = self.shape()
         if self.expanded:
             tw, th = self.px(EXP_W), self.px(self.exp_height())
@@ -2182,7 +2289,8 @@ class Notch:
                shape, self.fillc, self.border, self.config.get("theme"),
                id(act), len(self.devices), self.page, tuple(sorted(self.opt_cache.items())),
                int(self.timer_left(now)) if self.timer_end else -1, round(self.bub_k, 3), self.bub_kind,
-               self.card, self._card_sig(now), self._arrow_sig())
+               self.card, self._card_sig(now), self._arrow_sig(),
+               (time.strftime("%H:%M"), self.weather_now()) if self.opt("clock") else None)
         sleepy_cat = self.opt("cat") and not playing and not self.expanded and not act  # 睡覺的 z 要動
         moving = moving or bubbling or (self.bub_kind == "charge" and self.bub_k > 0.5)  # 充電圈會呼吸
         if moving or playing or sleepy_cat or sig != self.static_sig:

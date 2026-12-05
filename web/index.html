@@ -1890,6 +1890,7 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
       <div class="row col" title="膠囊右邊要放什麼">右邊顯示
         <div class="seg two" id="notch-right"><button data-cat="1">😺 哼哼貓</button><button data-cat="0">▮▮▮ 音量條</button></div>
       </div>
+      <label class="row" title="歌詞左邊小小的時間、右邊小小的天氣；暫停、前奏間奏、沒在播時換成大時鐘和天氣 (天氣要先在下面填城市)">時間和天氣 <span class="switch"><input type="checkbox" id="notch-clock"><span></span></span></label>
       <p class="hint">動態島貼在上緣；浮動膠囊離上緣一點點、有影子；極簡細條平常只是一條播放進度。</p>
     </div>
   </section>
@@ -2251,6 +2252,7 @@ function onState(m){
       document.querySelectorAll('#notch-color [data-color]').forEach(b => b.classList.toggle('on', b.dataset.color === (ns.color || 'black')));
       document.querySelectorAll('#notch-hover [data-hover]').forEach(b => b.classList.toggle('on', b.dataset.hover === (ns.hover || 'smart')));
       const catOn = (cfg.notch_opts || {}).cat !== false;
+      $('#notch-clock').checked = (cfg.notch_opts || {}).clock !== false;
       document.querySelectorAll('#notch-right [data-cat]').forEach(b => b.classList.toggle('on', (b.dataset.cat === '1') === catOn));
       const gm = cfg.game || {}; $('#game-on').checked = gm.enabled !== false;
       document.querySelectorAll('[data-game]').forEach(r => r.classList.toggle('disabled', gm.enabled === false));
@@ -4433,6 +4435,7 @@ document.querySelectorAll('#jp-reading [data-jp]').forEach(b => b.onclick = () =
   send({type: 'jp_reading', value: b.dataset.jp});
   document.querySelectorAll('#jp-reading [data-jp]').forEach(x => x.classList.toggle('on', x === b)); });
 $('#cloud-on').onchange = e => { apEdit = performance.now(); send({type: 'cloud', value: e.target.checked}); };
+$('#notch-clock').onchange = e => { apEdit = performance.now(); send({type: 'notch_opt', key: 'clock', value: e.target.checked}); };
 $('#net-alert').onchange = e => { apEdit = performance.now(); send({type: 'net_alert', value: e.target.checked}); };
 for (const [id, k] of [['notch-shape', 'shape'], ['notch-color', 'color'], ['notch-hover', 'hover']])
   document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => { apEdit = performance.now();

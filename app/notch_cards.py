@@ -248,6 +248,35 @@ def draw_today(n, layer, dr, w, h, hit, now, t):
 
 
 # ───────────────────────── 天氣 ─────────────────────────
+def current(wx, cfg):
+    """現在的天氣：有氣象署的實測就用實測的溫度和天氣描述，圖示跟著描述。"""
+    data = wx.data
+    name, icon = C.wmo(data["code"], data["day"])
+    cwa = wx.cwa if wx.cwa and wx.cwa.get("name") == cfg.get("name") else None
+    obs = (cwa or {}).get("obs") or {}
+    today = ((cwa or {}).get("today") or [None])[0]
+    if obs.get("weather"):
+        name = obs["weather"]
+    elif today and today.get("wx"):
+        name = today["wx"]
+    return {"cwa": cwa, "obs": obs, "today": today, "name": name,
+            "icon": C.wx_icon(name, data["day"]) or icon,
+            "temp": obs.get("temp") if obs.get("temp") is not None else data["temp"]}
+
+
+def now_weather(n):
+    """膠囊常駐的天氣：(圖示, "18°", 城市)。還沒設定城市、還沒抓到時是 None；資料太舊會在背景更新。"""
+    cfg = n.config.get("weather") or {}
+    wx = n.runtime.get("weather")
+    if not cfg.get("lat") or wx is None:
+        return None
+    wx.want()
+    if not wx.data or wx.data.get("name") != cfg.get("name"):
+        return None
+    cur = current(wx, cfg)
+    return cur["icon"], f"{round(cur['temp'])}°", cfg.get("name") or ""
+
+
 def draw_weather(n, layer, dr, w, h, hit, now, t):
     from notch import fit, ui_font
     d = n.d
@@ -273,17 +302,9 @@ def draw_weather(n, layer, dr, w, h, hit, now, t):
         msg = (wx.error if wx and wx.error else "") or "讀取天氣中…"
         dr.text((w / 2, d(90)), msg, font=ui_font(msg, d(13), 500), fill=(255, 255, 255, 150), anchor="mm")
         return
-    name, icon = C.wmo(data["code"], data["day"])
-    cwa = wx.cwa if wx and wx.cwa and wx.cwa.get("name") == cfg.get("name") else None
-    obs = (cwa or {}).get("obs") or {}
-    today = ((cwa or {}).get("today") or [None])[0]
+    cur = current(wx, cfg)
+    cwa, obs, today, name, icon, cur_t = cur["cwa"], cur["obs"], cur["today"], cur["name"], cur["icon"], cur["temp"]
     alerts = (cwa or {}).get("alerts") or []
-    cur_t = obs.get("temp") if obs.get("temp") is not None else data["temp"]
-    if obs.get("weather"):
-        name = obs["weather"]
-    elif today and today.get("wx"):
-        name = today["wx"]
-    icon = C.wx_icon(name, data["day"]) or icon  # 圖示跟著文字 (氣象署的天氣描述)
     draw_emoji(dr, (pad + d(30), d(56)), icon, d(48))
     temp = f"{round(cur_t)}°"
     tf = ui_font(temp, d(40), 700)
