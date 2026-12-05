@@ -189,7 +189,9 @@ html.mica #grain{display:none}
 #settings.open{display:block;animation:pop .2s ease-out}
 body.app #settings{max-height:calc(100vh - 38px - 2*clamp(16px,3vh,40px))}
 #settings h2{font:700 17px var(--font);margin-bottom:4px;display:flex;justify-content:space-between;align-items:center}
-#settings h2 button{background:none;border:0;color:var(--dim);font-size:20px;cursor:pointer}
+#settings h2 button{background:none;border:0;color:var(--dim);font-size:20px;line-height:1;cursor:pointer;
+  width:32px;height:32px;margin:-6px -8px -6px 0;border-radius:50%;display:grid;place-items:center;transition:background .15s,color .15s}
+#settings h2 button:hover{background:rgba(var(--ink),.1);color:var(--hi)}
 #settings .hint{font:400 12px/1.5 var(--font);color:var(--dim);margin-bottom:14px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid rgba(var(--ink),.07);font:500 14px var(--font)}
 .row.col{flex-direction:column;align-items:stretch}
@@ -1522,6 +1524,9 @@ body[data-look="liquid"]:not(.settings-only) #settings,body[data-look="liquid"] 
   --lq-bez:16px;--lq-dim:.55;--lq-blur:8px;box-shadow:0 30px 80px -14px rgba(0,0,0,.5)!important;text-shadow:0 1px 8px rgba(var(--shade),.25)}
 body[data-look="liquid"] :is(.dialog,.tb-btns){position:relative}
 body[data-look="liquid"]:not(.settings-only) #settings{border-radius:28px}
+/* 設定字很多：玻璃比選單再暗一點、糊一點，亮色封面 (紅、白) 時背後的歌詞才不會透上來干擾，小字也比較清楚 */
+body[data-look="liquid"]:not(.settings-only) #settings{--lq-dim:.7;--lq-blur:14px}
+body[data-look="liquid"] #settings :is(.desc,.hint){color:rgba(var(--ink),.74)}
 /* 打開設定：不用淡入 (透明度 < 1 時玻璃看不到背後、會一瞬間變清楚)，改成從小彈開 */
 body[data-look="liquid"]:not(.settings-only) #settings.open{animation:lq-pop .45s cubic-bezier(.3,1.4,.45,1)}
 @keyframes lq-pop{from{transform:translateY(10px) scale(.94)}}
@@ -1558,8 +1563,8 @@ body[data-look="liquid"] #mood:not(:empty){border-radius:999px}
    液態玻璃只換它的樣子，按鈕本身保持透明，不然會疊成「外面方、裡面圓」兩層；按住時那片玻璃浮起來變透鏡 */
 body[data-look="liquid"] .seg{border-radius:20px}
 body[data-look="liquid"] .seg > button{border-radius:17px;transition:transform .35s var(--lq-spring)}
-body[data-look="liquid"] .gthumb{border-radius:17px;border-color:rgba(255,255,255,.28);backdrop-filter:none;
-  background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.06)),color-mix(in srgb,var(--accent) 20%,transparent);
+body[data-look="liquid"] .gthumb{border-radius:17px;border-color:rgba(255,255,255,.4);backdrop-filter:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,.12)),color-mix(in srgb,var(--accent) 20%,transparent);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -1px 0 rgba(255,255,255,.14),0 6px 18px -8px color-mix(in srgb,var(--accent) 70%,transparent);
   transition:transform .55s cubic-bezier(.3,1.35,.45,1),width .55s cubic-bezier(.3,1.35,.45,1),height .45s,opacity .25s,scale .45s var(--lq-spring),background .2s,box-shadow .25s}
 body[data-look="liquid"] :is(.seg,#lyr-styles):active .gthumb{scale:1.08 1.18;background:rgba(255,255,255,.05);box-shadow:var(--lq-lens)}
