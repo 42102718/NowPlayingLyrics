@@ -1211,6 +1211,22 @@ def _sounds_like(query, cand):
     return len(q) >= 3 and any(_sound_skeleton_ja(r) == q for r in _romanize_title(cand))
 
 
+def _alias_evidence(title, cand_title, lines):
+    """中日韓文歌名靠「同歌手、同長度」配到另一個歌名時，要有證據真的是同一首：
+    兩個歌名有一半以上的字一樣，或播放器上的歌名 (的一段) 就出現在歌詞裡 (影片常用歌詞的一句當標題)。
+    都沒有就是別首歌剛好一樣長 (〈找到了吗 属于你的那颗星〉配到同歌手的〈你知道我最害怕一个人天黑〉)。"""
+    q = set(_ASIAN.findall(to_trad(clean_title(title))))
+    c = set(_ASIAN.findall(to_trad(cand_title or "")))
+    if q and len(q & c) * 2 >= len(q):
+        return True
+    text = _norm(" ".join(l.get("text") or "" for l in lines))
+    for seg in re.split(r"[\s\W_]+", clean_title(title)):
+        s = _norm(seg)
+        if len(s) >= 3 and s in text:
+            return True
+    return False
+
+
 def _pick_alias(title, duration, hits, album=None):
     """同歌手、長度差不多的歌不只一首時，試著分出是哪一首：
     0. 只有一首在播放器顯示的那張專輯裡 (CROSS THE LINE. → 선 넘네.)
@@ -1355,6 +1371,9 @@ class Lyrics:
             for c in next(iter(hits.values()))[:3]:
                 r = await self.fetch(c)
                 if r and r["synced"] and r["lines"]:
+                    if q_asian and not _alias_evidence(title, c.get("title"), r["lines"]):
+                        print(f"[artist-length] {title} ≠ {c.get('title')}：歌名對不上、歌詞裡也沒有，不猜", flush=True)
+                        return None
                     print(f"[artist-length] {title} → {c.get('title')} / {c.get('artist')} (同歌手、同長度)", flush=True)
                     return {**r, "guessed": True, "guessed_title": c.get("title")}
         return None

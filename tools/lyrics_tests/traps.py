@@ -139,6 +139,7 @@ CASES = [
     ("none", "River Flows In You", "Yiruma", "", "", "", "none"),
     ("none", "Lofi Study Beat 47", "Chillhop Testers", "", "", "", "none"),
     ("none", "完全不存在的測試歌名九七", "不存在的歌手", "", "", "", "none"),
+    ("none", "找到了吗 属于你的那颗星", "PPR", "", "", "", "none"),  # 各站都沒有；同歌手另一首剛好一樣長
     ("none", "Interstellar Main Theme", "Hans Zimmer", "", "", "", "none"),
 ]
 
@@ -173,6 +174,9 @@ async def canonical(title, artist):
     return None, 0
 
 
+NONE_DUR = {("找到了吗 属于你的那颗星", "PPR"): 195}
+
+
 async def main():
     only = set(sys.argv[1:])
     bad, t0, n = [], time.time(), 0
@@ -190,6 +194,8 @@ async def main():
             ref = None
             r = await server.lyrics.find(ct, ca, "", dur); server.lyrics.cache.clear()
             ref = " ".join(l.get("text") or "" for l in r["lines"])
+        if want == "none" and (title, artist) in NONE_DUR:
+            dur = NONE_DUR[(title, artist)]  # 同歌手剛好有別首一樣長：不能拿來頂替
         if want == "found" and "TV Size" in title:
             dur = 90  # TV 版只有一分半
         track = {"title": title, "artist": artist, "album": album, "duration": dur, "source": S,
