@@ -1453,9 +1453,7 @@ class Notch:
         off = (pill.width - w) // 2
         self.exp_offset = off
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        bg = self.backdrop(t, w, h) if t else None
-        if bg is not None:
-            layer.alpha_composite(bg)
+        bg = self.backdrop(t, w, h) if t else None  # 專輯色的底：最後才跟內容一起貼 (彈簧晃動時要拉滿膠囊)
         dr = ImageDraw.Draw(layer)
         pad = d(20)
         hit = {}
@@ -1467,7 +1465,7 @@ class Notch:
             else:
                 self.draw_devices(layer, dr, w, h, hit, now)
             self.hit = hit
-            self.blend(pill, layer, alpha, (off, 0))
+            self.place_expanded(pill, layer, bg, alpha)
             return
         import notch_cards
         if self.card not in self.cards():
@@ -1527,7 +1525,31 @@ class Notch:
                 x += cw + gap
             hit["devices"] = (0, d(top - 6), w, h)
         self.hit = hit
-        self.blend(pill, layer, alpha, (off, 0))
+        self.place_expanded(pill, layer, bg, alpha)
+
+    def place_expanded(self, pill, layer, bg, alpha):
+        """展開的內容貼到膠囊上。展開 / 收起時膠囊用彈簧晃，比內容大或小：
+        專輯色的底拉滿整個膠囊、內容等比例縮放放在正中間，三樣東西一起晃 (不然黑色的殼會自己抖、內容被切掉)。"""
+        pw, ph = pill.size
+        w, h = layer.size
+        if abs(pw - w) <= 2 and abs(ph - h) <= 2:
+            if bg is not None:
+                full = bg.copy()
+                full.alpha_composite(layer)
+                layer = full
+            self.blend(pill, layer, alpha, ((pw - w) // 2, 0))
+            return
+        out = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        if bg is not None:
+            out.alpha_composite(bg.resize((pw, ph), Image.BILINEAR))
+        k = min(pw / w, ph / h)
+        cw, chh = max(1, round(w * k)), max(1, round(h * k))
+        ox, oy = (pw - cw) // 2, (ph - chh) // 2
+        out.alpha_composite(layer.resize((cw, chh), Image.BILINEAR), (ox, oy))
+        self.blend(pill, out, alpha)
+        # 按鈕的位置跟著縮放 (晃動中按下去也按得到畫面上那顆)
+        self.hit = {key: (r[0] * k + ox, r[1] * k + oy, r[2] * k + ox, r[3] * k + oy) for key, r in self.hit.items()}
+        self.exp_offset = 0
 
     def bloom_reveal(self, layer, cur, k, ac, bg=None):
         """新的那頁從中間的圓長大蓋過舊的；圓的邊緣有一圈主題色的光，舊的那頁稍微變暗。"""
