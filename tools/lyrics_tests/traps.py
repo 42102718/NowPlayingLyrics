@@ -140,6 +140,7 @@ CASES = [
     ("none", "Lofi Study Beat 47", "Chillhop Testers", "", "", "", "none"),
     ("none", "完全不存在的測試歌名九七", "不存在的歌手", "", "", "", "none"),
     ("none", "找到了吗 属于你的那颗星", "PPR", "", "", "", "none"),  # 各站都沒有；同歌手另一首剛好一樣長
+    ("none", "musubi", "Ayumu Imazu", "", "", "", "noguess"),  # 只有沒時間軸的；同歌手 LIVE IT UP! 剛好一樣長
     ("none", "Interstellar Main Theme", "Hans Zimmer", "", "", "", "none"),
 ]
 
@@ -174,7 +175,7 @@ async def canonical(title, artist):
     return None, 0
 
 
-NONE_DUR = {("找到了吗 属于你的那颗星", "PPR"): 195}
+NONE_DUR = {("找到了吗 属于你的那颗星", "PPR"): 195, ("musubi", "Ayumu Imazu"): 227}
 
 
 async def main():
@@ -194,7 +195,7 @@ async def main():
             ref = None
             r = await server.lyrics.find(ct, ca, "", dur); server.lyrics.cache.clear()
             ref = " ".join(l.get("text") or "" for l in r["lines"])
-        if want == "none" and (title, artist) in NONE_DUR:
+        if want in ("none", "noguess") and (title, artist) in NONE_DUR:
             dur = NONE_DUR[(title, artist)]  # 同歌手剛好有別首一樣長：不能拿來頂替
         if want == "found" and "TV Size" in title:
             dur = 90  # TV 版只有一分半
@@ -210,6 +211,9 @@ async def main():
         if want == "any":
             ok = synced and len(lines) >= 5
             note = "找到" if ok else "沒找到"
+        elif want == "noguess":
+            ok = not res.get("guessed_title")
+            note = "沒有拿別首頂替" if ok else f"錯：拿「{res.get('guessed_title')}」頂替"
         elif want == "none":
             ok = not lines
             note = "沒有硬塞歌詞" if ok else f"錯：塞了 {res.get('source')} 的歌詞 ({res.get('guessed_title') or ''})"

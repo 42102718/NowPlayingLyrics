@@ -1212,12 +1212,20 @@ def _sounds_like(query, cand):
 
 
 def _alias_evidence(title, cand_title, lines):
-    """中日韓文歌名靠「同歌手、同長度」配到另一個歌名時，要有證據真的是同一首：
+    """歌名靠「同歌手、同長度」配到另一個歌名時，要有證據真的是同一首：
     兩個歌名有一半以上的字一樣，或播放器上的歌名 (的一段) 就出現在歌詞裡 (影片常用歌詞的一句當標題)。
     都沒有就是別首歌剛好一樣長 (〈找到了吗 属于你的那颗星〉配到同歌手的〈你知道我最害怕一个人天黑〉)。"""
     q = set(_ASIAN.findall(to_trad(clean_title(title))))
     c = set(_ASIAN.findall(to_trad(cand_title or "")))
     if q and len(q & c) * 2 >= len(q):
+        return True
+    # 英文 / 羅馬拼音歌名：有一個像樣的字一樣 (musubi ≠ LIVE IT UP!)、或唸起來就是同一首 (Hana ni Bourei = 花に亡霊)
+    qw = {_norm(x) for x in re.findall(r"[A-Za-z0-9']+", clean_title(title)) if len(x) >= 3}
+    cw = {_norm(x) for x in re.findall(r"[A-Za-z0-9']+", PAREN.sub("", cand_title or "") or cand_title or "") if len(x) >= 3}
+    qw -= {"the", "and", "you", "feat", "ver", "version", "remix", "live", "official", "music", "video"}
+    if qw & cw:
+        return True
+    if _rom_title_eq(title, cand_title) or _sounds_like(clean_title(title), cand_title):
         return True
     text = _norm(" ".join(l.get("text") or "" for l in lines))
     for seg in re.split(r"[\s\W_]+", clean_title(title)):
@@ -1371,7 +1379,7 @@ class Lyrics:
             for c in next(iter(hits.values()))[:3]:
                 r = await self.fetch(c)
                 if r and r["synced"] and r["lines"]:
-                    if q_asian and not _alias_evidence(title, c.get("title"), r["lines"]):
+                    if not _alias_evidence(title, c.get("title"), r["lines"]):
                         print(f"[artist-length] {title} ≠ {c.get('title')}：歌名對不上、歌詞裡也沒有，不猜", flush=True)
                         return None
                     print(f"[artist-length] {title} → {c.get('title')} / {c.get('artist')} (同歌手、同長度)", flush=True)
