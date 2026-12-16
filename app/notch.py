@@ -1532,23 +1532,19 @@ class Notch:
         專輯色的底拉滿整個膠囊、內容等比例縮放放在正中間，三樣東西一起晃 (不然黑色的殼會自己抖、內容被切掉)。"""
         pw, ph = pill.size
         w, h = layer.size
+        if bg is not None:
+            full = bg.copy()
+            full.alpha_composite(layer)
+            layer = full
         if abs(pw - w) <= 2 and abs(ph - h) <= 2:
-            if bg is not None:
-                full = bg.copy()
-                full.alpha_composite(layer)
-                layer = full
             self.blend(pill, layer, alpha, ((pw - w) // 2, 0))
             return
-        out = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-        if bg is not None:
-            out.alpha_composite(bg.resize((pw, ph), Image.BILINEAR))
-        k = min(pw / w, ph / h)
-        cw, chh = max(1, round(w * k)), max(1, round(h * k))
-        ox, oy = (pw - cw) // 2, (ph - chh) // 2
-        out.alpha_composite(layer.resize((cw, chh), Image.BILINEAR), (ox, oy))
-        self.blend(pill, out, alpha)
+        # 晃動中每一格都要縮放：整張一次拉成膠囊的大小 (像果凍一樣跟著壓扁拉長)。
+        # 畫布本來就是放大畫的、之後還會縮小到螢幕上，用最快的 NEAREST 看不出差別，一格只多 2-3 ms
+        self.blend(pill, layer.resize((pw, ph), Image.NEAREST), alpha)
+        kx, ky = pw / w, ph / h
         # 按鈕的位置跟著縮放 (晃動中按下去也按得到畫面上那顆)
-        self.hit = {key: (r[0] * k + ox, r[1] * k + oy, r[2] * k + ox, r[3] * k + oy) for key, r in self.hit.items()}
+        self.hit = {key: (r[0] * kx, r[1] * ky, r[2] * kx, r[3] * ky) for key, r in self.hit.items()}
         self.exp_offset = 0
 
     def bloom_reveal(self, layer, cur, k, ac, bg=None):
