@@ -161,8 +161,16 @@ def icon_font(size):
     return _fc[key]
 
 
+def scale_hits(hit, kx, ky):
+    """可以點的範圍跟著畫面縮放 (後面多帶的資料，例如進度條的歌曲長度，原樣保留)。"""
+    return {k: (r[0] * kx, r[1] * ky, r[2] * kx, r[3] * ky) + tuple(r[4:]) for k, r in hit.items()}
+
+
 def paste_clipped(dst, src, x, y):
     """alpha_composite，但 src 超出 dst 邊界也沒關係 (自動裁掉)。"""
+    if x >= 0 and y >= 0 and x + src.width <= dst.width and y + src.height <= dst.height:
+        dst.alpha_composite(src, (x, y))  # 完全在裡面：不用先複製裁一份
+        return
     sx, sy = max(0, -x), max(0, -y)
     x, y = max(0, x), max(0, y)
     w, h = min(src.width - sx, dst.width - x), min(src.height - sy, dst.height - y)
@@ -505,9 +513,7 @@ class Notch:
             self.dib = gdi32.CreateDIBSection(self.mem_dc, ctypes.byref(bmi), 0, ctypes.byref(self.bits), None, 0)
             gdi32.SelectObject(self.mem_dc, self.dib)
             self.dib_size = (w, h)
-        r, g, b, a = img.split()
-        data = Image.merge("RGBA", (ImageChops.multiply(b, a), ImageChops.multiply(g, a),
-                                    ImageChops.multiply(r, a), a)).tobytes()
+        data = img.convert("RGBa").tobytes("raw", "BGRa")  # 預乘 alpha + BGR 順序 (視窗要的格式)，一步做完
         ctypes.memmove(self.bits, data, len(data))
         x = self.x + (self.W - w) // 2
         user32.UpdateLayeredWindow(self.hwnd, self.screen_dc, ctypes.byref(wt.POINT(x, self.y)),
@@ -1168,9 +1174,14 @@ class Notch:
     def karaoke(self, layer, text, cx, cy, max_w, prog, color):
         font, line = fit(text, self.d(17), max_w, 600, min_size=self.d(13))
         tw = font.getlength(line)
-        base = Image.new("RGBA", layer.size, (0, 0, 0, 0))
-        ImageDraw.Draw(base).text((cx, cy), line, font=font, fill=(255, 255, 255, 255), anchor="mm")
-        a = base.getchannel("A")
+        # 只處理歌詞那一條 (不是整個展開畫面)：每一格省好幾毫秒
+        half = int(font.size * 1.2) + 2
+        y0 = max(0, int(cy) - half)
+        full, layer = layer, Image.new("RGBA", (layer.width, min(layer.height, int(cy) + half) - y0), (0, 0, 0, 0))
+        cy -= y0
+        base = Image.new("L", layer.size, 0)
+        ImageDraw.Draw(base).text((cx, cy), line, font=font, fill=255, anchor="mm")
+        a = base
         dim = Image.new("RGBA", layer.size, (255, 255, 255, 0))
         dim.putalpha(a.point(lambda v: v * 95 // 255))
         layer.alpha_composite(dim)
@@ -1189,6 +1200,7 @@ class Notch:
             hi = Image.new("RGBA", layer.size, color + (0,))
             hi.putalpha(ImageChops.multiply(a, mask))
             layer.alpha_composite(hi)
+        full.alpha_composite(layer, (0, y0))
 
     def cards(self):
         import notch_cards
@@ -1480,12 +1492,18 @@ class Notch:
             else:
                 self._draw_main(cl, cdr, w, chit, t, pos, text, note, prog, now)
             return cl, chit
-        cur, chit = content(self.card)
         sl = int(round(self.slide))
         bl = getattr(self, "bloom", None)
         if bl and (sl or bl[0] not in self.cards() or bl[0] == self.card):
             bl = self.bloom = None
-        if bl:
+        if not bl and not sl and self.card == "main":
+            cur = None  # 最常見的情況 (播放頁、沒在換頁)：直接畫在 layer 上，少開一張圖、少疊一次
+            self._draw_main(layer, dr, w, hit, t, pos, text, note, prog, now)
+        else:
+            cur, chit = content(self.card)
+        if cur is None:
+            self.draw_side_arrows(layer, w, hit, self.accent(t) if t else (185, 166, 255))
+        elif bl:
             k = clamp((time.perf_counter() - bl[1]) / BLOOM_T, 0, 1)
             old, _ = content(bl[0])
             layer.alpha_composite(old)
@@ -1532,19 +1550,25 @@ class Notch:
         專輯色的底拉滿整個膠囊、內容等比例縮放放在正中間，三樣東西一起晃 (不然黑色的殼會自己抖、內容被切掉)。"""
         pw, ph = pill.size
         w, h = layer.size
+        same = abs(pw - w) <= 2 and abs(ph - h) <= 2
+        if same and alpha >= 0.999:  # 平常展開著：底是不透明的，直接蓋上去再疊內容 (少複製、少混合一整張)
+            off = (pw - w) // 2
+            if bg is not None:
+                pill.paste(bg.crop((max(0, -off), 0, max(0, -off) + min(w, pw - max(0, off)), min(h, ph))), (max(0, off), 0))
+            paste_clipped(pill, layer, off, 0)
+            return
         if bg is not None:
             full = bg.copy()
             full.alpha_composite(layer)
             layer = full
-        if abs(pw - w) <= 2 and abs(ph - h) <= 2:
+        if same:
             self.blend(pill, layer, alpha, ((pw - w) // 2, 0))
             return
         # 晃動中每一格都要縮放：整張一次拉成膠囊的大小 (像果凍一樣跟著壓扁拉長)。
         # 畫布本來就是放大畫的、之後還會縮小到螢幕上，用最快的 NEAREST 看不出差別，一格只多 2-3 ms
         self.blend(pill, layer.resize((pw, ph), Image.NEAREST), alpha)
-        kx, ky = pw / w, ph / h
         # 按鈕的位置跟著縮放 (晃動中按下去也按得到畫面上那顆)
-        self.hit = {key: (r[0] * kx, r[1] * ky, r[2] * kx, r[3] * ky) for key, r in self.hit.items()}
+        self.hit = scale_hits(self.hit, pw / w, ph / h)
         self.exp_offset = 0
 
     def bloom_reveal(self, layer, cur, k, ac, bg=None):
@@ -1649,6 +1673,13 @@ class Notch:
         """回傳只包含膠囊 (加兩側小弧) 的圖；寬度一定是偶數+兩側，置中才不會左右晃。"""
         w, h = max(4, int(round(self.cw))), max(4, int(round(self.ch)))
         w += (self.W - w) % 2
+        # 展開後彈簧在晃：照停下來的大小畫 (快取都用得到)，最後整顆拉成現在的大小，內容和殼一起晃
+        fw, fh = w, h
+        if self.expanded and self.exk >= 0.999:
+            ew, eh = self.px(EXP_W), self.px(self.exp_height())
+            ew += (self.W - ew) % 2
+            if (w, h) != (ew, eh) and abs(w - ew) < ew * 0.3 and abs(h - eh) < eh * 0.3:
+                w, h = ew, eh
         shape = self.shape()
         fill, border = self.fillc, self.border
         if shape == "island":
@@ -1662,7 +1693,7 @@ class Notch:
         # 有第二顆泡泡時，左右各多留一顆泡泡的空間 (膠囊才會維持在正中間)
         bs, gap = self.px(PILL_H), self.px(8)
         ext = (bs + gap) if self.bub_kind else 0
-        img = Image.new("RGBA", (w + 2 * e + 2 * ext + 2 * sp, top + h + sp), (0, 0, 0, 0))
+        img = Image.new("RGBA", (fw + 2 * e + 2 * ext + 2 * sp, top + fh + sp), (0, 0, 0, 0))
         W2, H2 = w * SS, h * SS
         r = int(min(H2 / 2, self.d(18) + (self.d(30) - self.d(18)) * self.exk))
         pill = Image.new("RGBA", (W2, H2), fill + (255,))
@@ -1688,7 +1719,13 @@ class Notch:
             self.liquid_sweep(pill, self.exk if self.expanded else 1 - self.exk)
         mask = self.pill_mask(W2, H2, r, round_top=shape == "float")
         pill.putalpha(mask)
-        pill = pill.resize((w, h), Image.LANCZOS)
+        # 畫布剛好是 2 倍：直接 2×2 平均縮小 (比 LANCZOS 快 3-4 倍，是每一格最花時間的一步)
+        pill = pill.reduce(SS) if pill.size == (w * SS, h * SS) else pill.resize((w, h), Image.LANCZOS)
+        if (fw, fh) != (w, h):  # 彈簧晃動中：整顆拉成現在的大小，按鈕位置也跟著
+            pill = pill.resize((fw, fh), Image.BILINEAR)
+            self.hit = scale_hits(self.hit, fw / w, fh / h)
+            mask = mask.resize((fw * SS, fh * SS), Image.NEAREST)
+            w, h = fw, fh
         x0 = ext + e + sp
         if sp:  # 浮動膠囊下面淡淡的影子
             skey = (img.size, w, h, r, x0)
@@ -1744,16 +1781,16 @@ class Notch:
         key = (W2, H2, r, round_top)
         layer = self._sheen_cache.get(key)
         if layer is None:
-            layer = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
-            grad = Image.linear_gradient("L").resize((1, 256)).point(lambda v: int((255 - v) * 0.075))  # 上方 7%
-            g = grad.resize((W2, H2))
-            white = Image.new("RGBA", (W2, H2), (255, 255, 255, 0))
-            white.putalpha(g)
-            layer.alpha_composite(white)
-            edge = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+            # 全部都是白色，只有透明度不同：直接畫透明度那一層 (晃動時每一格尺寸都不同，要做得快)
+            g = Image.linear_gradient("L").resize((1, 256)).point(lambda v: int((255 - v) * 0.075))  # 上方 7%
+            g = g.resize((1, H2)).resize((W2, H2), Image.NEAREST)
+            # 邊緣高光 30 疊在漸層上 ≈ 30 + 漸層 × 0.88 (上面那段漸層最亮 19 → 邊緣 30~47)
+            edge = Image.new("L", (W2, H2), 0)
             ImageDraw.Draw(edge).rounded_rectangle((0, 0 if round_top else -r, W2 - 1, H2 - 1), radius=r,
-                                                   outline=(255, 255, 255, 30), width=max(2, self.d(1)))
-            layer.alpha_composite(edge)
+                                                   outline=255, width=max(2, self.d(1)))
+            g = Image.composite(g.point(lambda v: 30 + v * 225 // 255), g, edge)
+            layer = Image.new("RGBA", (W2, H2), (255, 255, 255, 0))
+            layer.putalpha(g)
             if len(self._sheen_cache) > 40:
                 self._sheen_cache.clear()
             self._sheen_cache[key] = layer
