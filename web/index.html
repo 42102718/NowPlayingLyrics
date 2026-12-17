@@ -778,9 +778,15 @@ body[data-layout="vinyl"] #cover-glow{border-radius:50%}
 /* 3D 唱盤：封面那格變成一台即時畫的唱盤 (web/deck/deck.js)；載入失敗就照常顯示封面 */
 body[data-layout="deck"] #cover-wrap{aspect-ratio:4/3;perspective:none;min-height:0}
 body[data-layout="deck"] #cover{position:absolute;inset:0}
-#deck-canvas{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:3}
+/* 畫布比格子大一圈，邊緣淡出：唱盤和影子直接落在背景上，沒有方框 */
+#deck-canvas{position:absolute;left:-9%;top:-10%;width:118%;height:120%;display:none;z-index:3;pointer-events:none}
+#cover-wrap.deck-on{touch-action:none}
 #cover-wrap.deck-on #deck-canvas{display:block}
-#cover-wrap.deck-on > :not(#deck-canvas){visibility:hidden}
+#cover-wrap.deck-on > :not(#deck-canvas):not(#deck-tip){visibility:hidden}
+#deck-tip{position:absolute;z-index:4;pointer-events:none;padding:3px 9px;border-radius:8px;font:600 12px var(--font);color:var(--hi,#fff);
+  background:rgba(var(--panel,20,20,24),.82);border:1px solid var(--glass-b,rgba(255,255,255,.12));backdrop-filter:blur(10px);
+  transform:translate(-50%,-140%);opacity:0;transition:opacity .15s;white-space:nowrap;font-variant-numeric:tabular-nums}
+#deck-tip.show{opacity:1}
 #cover-wrap.deck-on::before,#cover-wrap.deck-on::after{display:none}
 @media (max-width:860px){
   body[data-layout="center"] #left{flex-direction:column}
@@ -3205,6 +3211,17 @@ function skipTrack(dir){
     {duration: 360, easing: 'cubic-bezier(.3,.7,.4,1)'});
 }
 setInterval(syncPlayBtn, 300);  // 兩個圖示互相變形 (CSS 的 d 屬性)
+// 給 3D 唱盤 (web/deck/deck.js) 用：讀播放進度 / 歌 / 目前這句歌詞，和用唱盤操作播放器
+window.deckHost = {
+  pos: () => { const p = now(); return duration ? Math.min(Math.max(p, 0), duration) : 0; },
+  dur: () => duration,
+  playing: () => ppUntil ? ppWant : playing,
+  key: () => track ? `${track.title}\u0001${track.artist}` : '',
+  line: () => (lyr?.synced && activeIdx >= 0 && lyr.lines[activeIdx]?.text) || '',
+  seek: t => { send({type: 'seek', t}); anchorPos = t; anchorAt = performance.now(); activeIdx = -2; },
+  toggle: () => togglePlay(),
+  fmt,
+};
 // 設定分頁 (記住上次看的)
 let curTab = null;
 function setTab(name){
