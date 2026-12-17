@@ -11,7 +11,7 @@ import { RGBELoader } from '/vendor/three/RGBELoader.js';
 
 window.deckLoaded = true;
 const RPM = 100 / 3;
-const PARK = THREE.MathUtils.degToRad(26);   // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少
+const PARK = THREE.MathUtils.degToRad(22.5); // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少 (正上方看剛好落在架子的托槽上)
 const LIFT = 0.016;                           // 唱臂抬起 (弧度，唱針離開唱片約 4 mm)
 const LABEL_R = 0.0498, REC_R = 0.1515;
 const R_OUT = 0.1445, R_IN = 0.062;           // 有溝紋的範圍：歌從外圈 R_OUT 播到內圈 R_IN
@@ -208,6 +208,9 @@ async function build(wrap) {
   label.position.y = 0.00125;
   label.receiveShadow = true;
   record.add(label);
+  // 唱片 (含標籤) 用自己的一份材質，換歌淡出時不會連帶別的零件一起變透明
+  const recMats = [];
+  record.traverse(n => { if (n.isMesh) { n.material = n.material.clone(); recMats.push(n.material); } });
 
   // 唱片表面映著的歌詞 (不跟著唱片轉：倒影是固定的)
   const lyrCanvas = document.createElement('canvas'); lyrCanvas.width = lyrCanvas.height = 1024;
@@ -220,7 +223,7 @@ async function build(wrap) {
   scene.add(lyric);
 
   return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, label, box, hemi, rim, diamond,
-           record, recPos0, recWorld0, recC, recTop, table, pivotW, armY, lyric, lyrCanvas, lyrTex,
+           record, recPos0, recWorld0, recMats, recO: 1, recC, recTop, table, pivotW, armY, lyric, lyrCanvas, lyrTex,
            ang: 0, vel: 0, armA: PARK, lift: 1, t: performance.now(), raf: 0, active: true, playing: false,
            drag: null, press: null, swap: null, songKey: '', accent: '',
            lyr: { cur: '', next: null, o: 0 },
@@ -313,11 +316,25 @@ function drawLyric(s, text) {
 }
 
 // ── 換歌：唱臂收回 → 舊唱片拿走 → 新唱片放上來 → 唱針落下 ──
-const AWAY = new THREE.Vector3(-0.67, 0, -0.74).normalize();
+// 唱片拿起來往左後方移一小段、同時淡出 (不飛出畫面：畫布邊緣會把它切掉)
+const AWAY = new THREE.Vector3(-0.8, 0, -0.6).normalize();
+const smooth = k => k * k * (3 - 2 * k);
 function recordOffset(k) {
-  // k = 0 在盤上，1 = 拿到畫面外 (先往上抬，再往後方滑走)
-  const up = Math.min(1, k * 4) * 0.035, slide = Math.max(0, (k - 0.15) / 0.85);
-  return AWAY.clone().multiplyScalar(0.55 * slide * slide).setY(up);
+  // k = 0 在盤上，1 = 拿走了
+  const up = smooth(Math.min(1, k * 2.5)) * 0.03, slide = smooth(Math.max(0, (k - 0.2) / 0.8));
+  return AWAY.clone().multiplyScalar(0.11 * slide).setY(up);
+}
+function recordFade(s, k) {
+  // 拿起來之後慢慢淡掉；放回來時從淡到實
+  const o = 1 - smooth(Math.max(0, (k - 0.3) / 0.7));
+  if (o === s.recO) return;
+  s.recO = o;
+  for (const m of s.recMats) {
+    const tr = o < 1;
+    if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
+    m.opacity = o;
+  }
+  s.record.traverse(n => { if (n.isMesh) n.castShadow = o > 0.6; });
 }
 
 function frame(now) {
@@ -339,20 +356,21 @@ function frame(now) {
   let recK = 0;
   const sw = s.swap;
   if (sw) {
-    const clear = s.armA > angForR(s, R_OUT) + 0.06 && s.lift === 1;   // 唱臂已經離開唱片
+    const clear = s.armA >= PARK - 0.01 && s.lift === 1;   // 唱臂已經收回架上，才拿唱片
     if (sw.phase === 'wait' && (clear || calm)) sw.phase = 'out';
     if (sw.phase === 'out') {
-      sw.k = calm ? 1 : Math.min(1, sw.k + dt / 0.5);
+      sw.k = calm ? 1 : Math.min(1, sw.k + dt / 0.75);
       if (sw.k === 1) { sw.hold += dt; const img = document.getElementById('cover');
         if (img.src !== s.artKey || sw.hold > 0.6 || calm) { setArt(s, true); sw.phase = 'in'; } }
     } else if (sw.phase === 'in') {
-      sw.k = calm ? 0 : Math.max(0, sw.k - dt / 0.6);
+      sw.k = calm ? 0 : Math.max(0, sw.k - dt / 0.8);
       if (sw.k === 0) s.swap = null;
     }
     recK = sw.phase === 'wait' ? 0 : sw.k;
   }
   const off = recordOffset(recK);
   s.record.position.copy(s.record.parent.worldToLocal(s.recWorld0.clone().add(off)));
+  recordFade(s, recK);
 
   // 唱臂：播放中跟著進度；暫停 / 換歌時收回架上；拖曳時跟著滑鼠
   const tgtPlay = angForR(s, rForProgress(progress()));
