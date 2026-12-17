@@ -88,7 +88,7 @@ GLYPH = {"play": "", "pause": "", "prev": "", "next": "", "window": 
 SETTINGS = [("cat", "哼哼貓 (關 = 音量條)"), ("clock", "時間和天氣"), ("peek", "換歌時彈出"), ("spectrum", "真實頻譜光暈"), ("battery", "裝置電量"), ("gestures", "滾輪 / 滑動手勢"),
             ("overlay", "浮動歌詞"), ("ai", "AI 歌詞"), ("folia", "送到 Folia 舞台"), ("autostart", "開機自動啟動")]
 
-DEFAULT_OPTS = {"battery": True, "peek": True, "spectrum": True, "gestures": True, "cat": True, "clock": True}
+DEFAULT_OPTS = {"battery": True, "peek": True, "spectrum": True, "gestures": True, "cat": True, "clock": True, "vinyl": True}
 TIMER_PRESETS = (1, 3, 5, 10, 15, 25, 30, 45, 60)  # 分鐘
 URGENT = ("timer", "net_off", "net_on", "low", "alert")      # 遊戲中也要彈出來的提醒
 ORANGE = (255, 159, 10)
@@ -146,6 +146,27 @@ def ui_font(text, size, weight=600):
                 continue
     _fc[key] = f or ImageFont.load_default(size)
     return _fc[key]
+
+
+# ───── 迷你唱盤 (展開時取代封面)：Blender 俯視渲染的唱片 / 軸心+唱臂架 / 唱臂，三層 490×390 ─────
+VINYL_C, VINYL_RL = (176.0, 216.0), 55.5      # 唱片中心、標籤半徑 (素材像素)
+VINYL_PIVOT, VINYL_PARK = (424.08, 91.34), 26.0  # 唱臂轉軸、暫停時唱臂往外擺幾度 (擺到唱臂架上)
+VINYL_RPM = 100 / 3
+_vinyl = {}
+
+
+def vinyl_layers():
+    """(唱片, 軸心+唱臂架, 唱臂)；素材不在就回傳 None，改用一般封面。"""
+    if "src" not in _vinyl:
+        import sys
+        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        try:
+            _vinyl["src"] = tuple(Image.open(os.path.join(base, "assets", f"vinyl_{n}.png")).convert("RGBA")
+                                  for n in ("disc", "static", "arm"))
+        except Exception as e:
+            print("[notch] vinyl assets:", repr(e), flush=True)
+            _vinyl["src"] = None
+    return _vinyl["src"]
 
 
 def icon_font(size):
@@ -317,6 +338,8 @@ class Notch:
         # 歌詞切換淡入淡出
         self.line_key, self.line_text, self.prev_text, self.switch_at = None, "", "", 0.0
         self.covers, self.bgs = {}, {}
+        # 迷你唱盤：唱片角度 (度)、轉速 (度/秒)、唱臂 0 = 在唱片上 / 1 = 收在架上、上次更新時間、縮放好的素材
+        self.vy_ang, self.vy_vel, self.vy_arm, self.vy_t, self.vy_cache = 0.0, 0.0, 1.0, 0.0, {}
         self.bars = [0.2] * 4
         self.bar_tgt = [0.2] * 4
         self.bar_next = 0.0
@@ -600,6 +623,60 @@ class Notch:
             self.covers.clear()
         self.covers[key] = img
         return img
+
+    def vinyl_on(self, t):
+        return bool(t) and self.opt("vinyl") and vinyl_layers() is not None
+
+    def vinyl_step(self, now, playing):
+        """唱片照 33⅓ 轉慢慢轉起來 / 慢慢停；唱臂播放時放到唱片上、暫停時擺回架上。"""
+        vel_t, arm_t = (-VINYL_RPM * 6 if playing else 0.0), (0.0 if playing else 1.0)  # 順時針 = 角度變小
+        dt = now - self.vy_t
+        self.vy_t = now
+        if dt > 0.25 or dt < 0 or not animations_on():  # 很久沒畫 (收起來) 或關了動畫：直接到定位
+            self.vy_vel, self.vy_arm = vel_t, arm_t
+            if animations_on():
+                self.vy_ang = (self.vy_ang + vel_t * max(dt, 0)) % 360
+            return
+        self.vy_vel += (vel_t - self.vy_vel) * (1 - math.exp(-dt / 0.35))
+        if abs(self.vy_vel - vel_t) < 0.5:
+            self.vy_vel = vel_t
+        self.vy_ang = (self.vy_ang + self.vy_vel * dt) % 360
+        step = dt / 0.7
+        self.vy_arm = min(arm_t, self.vy_arm + step) if arm_t > self.vy_arm else max(arm_t, self.vy_arm - step)
+
+    def vinyl_moving(self, playing):
+        return self.vy_vel != (-VINYL_RPM * 6 if playing else 0.0) or self.vy_arm != (0.0 if playing else 1.0)
+
+    def draw_vinyl(self, layer, t, x, y, w, h, now):
+        """迷你唱盤：這首歌的封面當唱片標籤跟著轉，唱片反光不動 (真的唱片也是這樣)。"""
+        disc, static, arm = vinyl_layers()
+        self.vinyl_step(now, bool(t.get("playing")))
+        sc = w / disc.width
+        c = self.vy_cache
+        if c.get("size") != (w, h):
+            c.clear()
+            c["size"] = (w, h)
+            c["deck"] = disc.resize((w, h), Image.LANCZOS)
+            c["deck"].alpha_composite(static.resize((w, h), Image.LANCZOS))
+            c["arm_src"] = arm.resize((w, h), Image.LANCZOS)
+        L = int(round(VINYL_RL * sc * 2)) + 2  # 比標籤洞大一點，邊緣不會露縫
+        lab = self.cover(t, L, L // 2)
+        ang = round(self.vy_ang * 2) / 2
+        lk = (id(lab), ang)
+        if c.get("lab_key") != lk:
+            c["lab_key"] = lk
+            c["lab"] = lab.rotate(ang, resample=Image.BICUBIC)
+        k = self.vy_arm
+        arm_ang = round(VINYL_PARK * k * k * (3 - 2 * k), 1)  # smoothstep
+        if c.get("arm_ang") != arm_ang:
+            c["arm_ang"] = arm_ang
+            c["arm"] = c["arm_src"].rotate(arm_ang, resample=Image.BICUBIC,
+                                           center=(VINYL_PIVOT[0] * sc, VINYL_PIVOT[1] * sc)) if arm_ang else c["arm_src"]
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        im.alpha_composite(c["lab"], (int(round(VINYL_C[0] * sc - L / 2)), int(round(VINYL_C[1] * sc - L / 2))))
+        im.alpha_composite(c["deck"])
+        im.alpha_composite(c["arm"])
+        layer.alpha_composite(im, (x, y))
 
     def backdrop(self, t, w, h):
         """展開時的背景：封面放大、模糊、壓暗，像 Apple Music 那種有顏色的黑。"""
@@ -1400,12 +1477,18 @@ class Notch:
         pad = d(20)
         if t:
             ac = self.accent(t)
-            cs = d(64)
-            cy0 = d(18)
-            layer.alpha_composite(self.cover(t, cs, d(14)), (pad, cy0))
-            hit["main"] = (pad, cy0, pad + cs, cy0 + cs)
+            if self.vinyl_on(t):
+                vw, vh = d(92), d(73)
+                self.draw_vinyl(layer, t, d(14), d(14), vw, vh, now)
+                hit["main"] = (d(14), d(14), d(14) + vw, d(14) + vh)
+                tx = d(14) + vw + d(12)
+            else:
+                cs = d(64)
+                cy0 = d(18)
+                layer.alpha_composite(self.cover(t, cs, d(14)), (pad, cy0))
+                hit["main"] = (pad, cy0, pad + cs, cy0 + cs)
+                tx = pad + cs + d(16)
             eqw = self.eq(dr, w - pad - d(19), d(30), d(18), ac + (255,))
-            tx = pad + cs + d(16)
             font, title = fit(t.get("title") or "—", d(16), w - tx - pad - eqw - d(12), 600)
             dr.text((tx, d(38)), title, font=font, fill=(255, 255, 255, 250), anchor="ls")
             font, artist = fit(t.get("artist") or "", d(13), w - tx - pad, 400)
@@ -2340,6 +2423,8 @@ class Notch:
             or (act is not None and (now - act["start"] < 0.4 or act["kind"] in ("low", "charge", "full") or (act.get("dev") or {}).get("charging"))) \
             or (self.expanded and any(dv.get("charging") or dv["level"] <= 15 for dv in self.devices))
         moving = moving or recolor or dragging
+        if self.expanded and self.page == "main" and self.card == "main" and self.vinyl_on(t) and self.vinyl_moving(playing):
+            moving = True  # 唱片還在慢下來 / 唱臂還在擺
         sig = (round(self.cw), round(self.ch), self.exk, key, tid, playing, int(pos) if self.expanded else 0,
                shape, self.fillc, self.border, self.config.get("theme"),
                id(act), len(self.devices), self.page, tuple(sorted(self.opt_cache.items())),
