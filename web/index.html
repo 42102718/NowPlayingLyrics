@@ -784,7 +784,10 @@ body[data-layout="deck"] #cover{position:absolute;inset:0}
 body:not(.focus):has(#cover-wrap.deck-on) #left > :not(#cover-wrap),body:not(.focus):has(#cover-wrap.deck-on) #right{visibility:hidden!important}
 #deck-canvas{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:3;pointer-events:none}
 #cover-wrap.deck-on #deck-canvas{display:block}
-#cover-wrap.deck-on > :not(#deck-canvas):not(#deck-tip){visibility:hidden}
+#cover-wrap.deck-on > :not(#deck-canvas):not(#deck-tip):not(.deck-photo){visibility:hidden}
+/* 照片模式：Blender 先拍好的唱盤照片 (透明背景，只有影子)，即時畫的零件疊在上面 */
+.deck-photo{position:absolute;z-index:2;display:none;pointer-events:none;user-select:none;-webkit-user-drag:none}
+#cover-wrap.deck-on .deck-photo{display:block}
 #deck-tip{position:absolute;z-index:4;pointer-events:none;padding:3px 9px;border-radius:8px;font:600 12px var(--font);color:var(--hi,#fff);
   background:rgba(var(--panel,20,20,24),.82);border:1px solid var(--glass-b,rgba(255,255,255,.12));backdrop-filter:blur(10px);
   transform:translate(-50%,-140%);opacity:0;transition:opacity .15s;white-space:nowrap;font-variant-numeric:tabular-nums}

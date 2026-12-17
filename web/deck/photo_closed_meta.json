@@ -1,0 +1,82 @@
+{
+ "target": [
+  0.0,
+  0.2150000035762787,
+  -0.029999999329447746
+ ],
+ "el": 0.29670597283903605,
+ "dist": 1.95,
+ "w": 1920,
+ "h": 1200,
+ "vfov": 18.260352964557384,
+ "frames": [
+  {
+   "az": -0.3490658503988659,
+   "file": "photo_closed_00.png"
+  },
+  {
+   "az": -0.30543261909900765,
+   "file": "photo_closed_01.png"
+  },
+  {
+   "az": -0.2617993877991494,
+   "file": "photo_closed_02.png"
+  },
+  {
+   "az": -0.2181661564992912,
+   "file": "photo_closed_03.png"
+  },
+  {
+   "az": -0.17453292519943295,
+   "file": "photo_closed_04.png"
+  },
+  {
+   "az": -0.1308996938995747,
+   "file": "photo_closed_05.png"
+  },
+  {
+   "az": -0.08726646259971647,
+   "file": "photo_closed_06.png"
+  },
+  {
+   "az": -0.04363323129985824,
+   "file": "photo_closed_07.png"
+  },
+  {
+   "az": 0.0,
+   "file": "photo_closed_08.png"
+  },
+  {
+   "az": 0.04363323129985824,
+   "file": "photo_closed_09.png"
+  },
+  {
+   "az": 0.08726646259971647,
+   "file": "photo_closed_10.png"
+  },
+  {
+   "az": 0.1308996938995747,
+   "file": "photo_closed_11.png"
+  },
+  {
+   "az": 0.17453292519943295,
+   "file": "photo_closed_12.png"
+  },
+  {
+   "az": 0.2181661564992912,
+   "file": "photo_closed_13.png"
+  },
+  {
+   "az": 0.2617993877991494,
+   "file": "photo_closed_14.png"
+  },
+  {
+   "az": 0.30543261909900765,
+   "file": "photo_closed_15.png"
+  },
+  {
+   "az": 0.3490658503988659,
+   "file": "photo_closed_16.png"
+  }
+ ]
+}
