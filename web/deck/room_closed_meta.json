@@ -1,0 +1,114 @@
+{
+ "target": [
+  0.0,
+  0.2150000035762787,
+  -0.029999999329447746
+ ],
+ "el": 0.29670597283903605,
+ "dist": 1.95,
+ "w": 2240,
+ "h": 1400,
+ "vfov": 21.23931055231027,
+ "frames": [
+  {
+   "az": -0.20943951023931956,
+   "file": "room_closed_00.png"
+  },
+  {
+   "az": -0.19198621771937624,
+   "file": "room_closed_01.png"
+  },
+  {
+   "az": -0.17453292519943295,
+   "file": "room_closed_02.png"
+  },
+  {
+   "az": -0.15707963267948966,
+   "file": "room_closed_03.png"
+  },
+  {
+   "az": -0.13962634015954636,
+   "file": "room_closed_04.png"
+  },
+  {
+   "az": -0.12217304763960307,
+   "file": "room_closed_05.png"
+  },
+  {
+   "az": -0.10471975511965978,
+   "file": "room_closed_06.png"
+  },
+  {
+   "az": -0.08726646259971647,
+   "file": "room_closed_07.png"
+  },
+  {
+   "az": -0.06981317007977318,
+   "file": "room_closed_08.png"
+  },
+  {
+   "az": -0.05235987755982989,
+   "file": "room_closed_09.png"
+  },
+  {
+   "az": -0.03490658503988659,
+   "file": "room_closed_10.png"
+  },
+  {
+   "az": -0.017453292519943295,
+   "file": "room_closed_11.png"
+  },
+  {
+   "az": 0.0,
+   "file": "room_closed_12.png"
+  },
+  {
+   "az": 0.017453292519943295,
+   "file": "room_closed_13.png"
+  },
+  {
+   "az": 0.03490658503988659,
+   "file": "room_closed_14.png"
+  },
+  {
+   "az": 0.05235987755982989,
+   "file": "room_closed_15.png"
+  },
+  {
+   "az": 0.06981317007977318,
+   "file": "room_closed_16.png"
+  },
+  {
+   "az": 0.08726646259971647,
+   "file": "room_closed_17.png"
+  },
+  {
+   "az": 0.10471975511965978,
+   "file": "room_closed_18.png"
+  },
+  {
+   "az": 0.12217304763960307,
+   "file": "room_closed_19.png"
+  },
+  {
+   "az": 0.13962634015954636,
+   "file": "room_closed_20.png"
+  },
+  {
+   "az": 0.15707963267948966,
+   "file": "room_closed_21.png"
+  },
+  {
+   "az": 0.17453292519943295,
+   "file": "room_closed_22.png"
+  },
+  {
+   "az": 0.19198621771937624,
+   "file": "room_closed_23.png"
+  },
+  {
+   "az": 0.20943951023931956,
+   "file": "room_closed_24.png"
+  }
+ ]
+}
