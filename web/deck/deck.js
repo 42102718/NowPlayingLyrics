@@ -24,7 +24,8 @@ const host = () => window.deckHost;
 const uiFont = () => getComputedStyle(document.body).fontFamily || 'sans-serif';
 
 let S = null;
-const DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false });   // 只寫深度：照片裡已經有的零件，用來擋住後面即時畫的東西   // 場景狀態 (第一次 start 時建立)
+const DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false });
+let STATIC = DEPTH;   // 只寫深度：照片裡已經有的零件，用來擋住後面即時畫的東西   // 場景狀態 (第一次 start 時建立)
 
 function grooveTextures(N = 1024) {
   // 黑膠的溝紋 (法線) 和同心圓方向的異向反光 (anisotropy 方向)，用唱片的平面 UV
@@ -285,7 +286,7 @@ async function build(wrap) {
     addCtrl({ objs: [o], dir: IN, depth: 0.0022, tip: tipText, label, act: () => host()?.click(sel) });
   });
   const knob = nodes['Vol Knob'];
-  const knobCtrl = addCtrl({ objs: [knob], dir: IN, depth: 0, tip: '音量：上下拖曳或滾滾輪 (只調播放器自己)', label: '音量', knob: true });
+  const knobCtrl = addCtrl({ objs: [knob], dir: IN, depth: 0, tip: '音量：按住旋鈕繞圈轉，或滾滾輪', label: '音量', knob: true });
   addCtrl({ objs: [nodes['Start Button']], dir: DOWN, depth: 0.0018, tip: '播放 / 暫停 (空白鍵)', label: '播放 / 暫停', act: () => host()?.toggle() });
   addCtrl({ objs: [nodes['Btn 33']], dir: DOWN, depth: 0.0018, tip: '上一首 (Ctrl + ←)', label: '上一首', act: () => host()?.skip(-1) });
   addCtrl({ objs: [nodes['Btn 45']], dir: DOWN, depth: 0.0018, tip: '下一首 (Ctrl + →)', label: '下一首', act: () => host()?.skip(1) });
@@ -302,6 +303,39 @@ async function build(wrap) {
   if (MODE !== 'live') {
     const meta = await fetch('/deck/room_open_meta.json').then(r => r.ok ? r.json() : null).catch(() => null);
     if (meta) {
+      // 左右轉的時候不能直接把相鄰兩張照片疊在一起 (近的唱盤跟遠的牆位移不一樣 → 虛影)：
+      // 把兩張照片各自從「拍它的那個角度」投影回 3D 形狀上 (唱盤模型 + 簡單的牆、木櫃、封套)，
+      // 再從現在的角度看 → 兩張的東西都落在同一個位置，再混合就不會有虛影
+      const projU = { a: { value: null }, b: { value: null }, w: { value: 0 }, mA: { value: new THREE.Matrix4() }, mB: { value: new THREE.Matrix4() },
+        edge: { value: new THREE.Color(0x1a1512) }, fade: { value: new THREE.Vector4() }, rect: { value: new THREE.Vector4(0, 0, 1, 1) } };
+      STATIC = new THREE.ShaderMaterial({
+        uniforms: projU,
+        vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `uniform sampler2D a, b; uniform float w; uniform mat4 mA, mB; uniform vec3 edge; uniform vec4 fade, rect; varying vec3 vW;
+          vec2 uvOf(mat4 m){ vec4 c = m * vec4(vW, 1.0); return c.xy / c.w * 0.5 + 0.5; }
+          bool inside(vec2 u){ return u.x >= 0.0 && u.y >= 0.0 && u.x <= 1.0 && u.y <= 1.0; }
+          void main(){
+            vec2 ua = uvOf(mA), ub = uvOf(mB);
+            bool ia = inside(ua), ib = inside(ub);
+            vec3 ca = texture2D(a, clamp(ua, 0.0, 1.0)).rgb, cb = texture2D(b, clamp(ub, 0.0, 1.0)).rgb;
+            float k = ia && ib ? w : ia ? 0.0 : ib ? 1.0 : -1.0;
+            vec3 c = k < 0.0 ? edge : mix(ca, cb, k);
+            vec2 v = (gl_FragCoord.xy - rect.xy) / rect.zw;   // 跟背景一樣：照片範圍的邊緣柔柔地融進底色
+            float f = 1.0;
+            if (fade.x > 0.0) f *= smoothstep(0.0, fade.x, v.x) * smoothstep(0.0, fade.x, 1.0 - v.x);
+            if (fade.y > 0.0) f *= smoothstep(0.0, fade.y, v.y) * smoothstep(0.0, fade.y, 1.0 - v.y);
+            gl_FragColor = vec4(mix(edge, c, clamp(f, 0.0, 1.0)), 1.0);
+            #include <colorspace_fragment>
+          }`,
+        toneMapped: false });
+      // 房間的形狀 (跟 Blender 的 render_room.py 一樣；用 Blender 的座標，外面轉成 three 的 y 朝上)
+      const room = new THREE.Group(); room.rotation.x = -Math.PI / 2; scene.add(room);
+      const prox = (geo, pos, rot) => { const m = new THREE.Mesh(geo, STATIC); m.position.set(...pos); if (rot) m.rotation.set(...rot); room.add(m); return m; };
+      prox(new THREE.PlaneGeometry(5, 3), [0, 0.42, 1.0], [Math.PI / 2, 0, 0]);   // 牆 (正面朝 -y)
+      prox(new THREE.BoxGeometry(1.9, 0.76, 0.6), [0, 0.04, -0.3]);                                   // 木櫃
+      const sl = prox(new THREE.BoxGeometry(0.3802, 0.3802, 0.003), [0.66, 0.37, 0.187]);              // 靠牆的封套
+      sl.rotation.set(THREE.MathUtils.degToRad(80), 0, THREE.MathUtils.degToRad(-14), 'XYZ');
+      room.traverse(o => { if (o.isMesh) o.material.side = THREE.DoubleSide; });
       // 旋鈕上的白線 (照片裡沒有，跟著音量轉)
       mark = nodes['Vol Knob Mark'] || null;
       const always = new Set(), add = (set, o) => o && o.traverse(n => set.add(n));
@@ -311,7 +345,7 @@ async function build(wrap) {
       scene.traverse(o => {
         if (!o.isMesh || always.has(o) || o === ground || lidParts.includes(o)) return;
         if (o.parent === nodes['Display Glass'] || o === nodes['Display Glass']) { o.visible = false; return; }
-        o.userData.real = o.material; o.material = DEPTH; o.castShadow = false; o.receiveShadow = false;
+        o.userData.real = o.material; o.material = STATIC; o.castShadow = false; o.receiveShadow = false;
       });
       const liveGroup = root => { const meshes = []; root?.traverse(n => { if (n.isMesh && n.userData.real && n !== label) meshes.push(n); }); return { meshes, on: false }; };
       for (const r of [...keyRoots, record, nodes['Slipmat']]) if (r) r.userData.live = liveGroup(r);
@@ -359,7 +393,16 @@ async function build(wrap) {
       const bgCam = new THREE.OrthographicCamera(0, 1, 0, -1, -1, 1);
       renderer.autoClear = false;
       const F = meta.frames, c = (F.length - 1) / 2;
-      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, shown: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map() };
+      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, shown: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), projU, vp: [] };
+      {
+        const pc = new THREE.PerspectiveCamera(meta.vfov, meta.w / meta.h, camera.near, camera.far), T = new THREE.Vector3(...meta.target);
+        for (let j = 0; j < F.length; j++) {
+          const az = (j - c) * photo.step;
+          pc.position.set(T.x + meta.dist * Math.cos(meta.el) * Math.sin(az), T.y + meta.dist * Math.sin(meta.el), T.z + meta.dist * Math.cos(meta.el) * Math.cos(az));
+          pc.lookAt(T); pc.updateMatrixWorld(); pc.updateProjectionMatrix();
+          photo.vp.push(new THREE.Matrix4().multiplyMatrices(pc.projectionMatrix, pc.matrixWorldInverse));
+        }
+      }
       // 第一張照片先載好再開始
       const i = Math.round(c);
       await Promise.all([needPhoto(renderer, photo, photo.shown, i).p, needPhoto(renderer, photo, photo.shown, i + 1).p]);
@@ -371,6 +414,7 @@ async function build(wrap) {
         let r = 0, gg = 0, bb = 0, n = 0;
         for (let y = 0; y < 20; y++) for (let x = 0; x < 32; x++) if (x === 0 || y === 0 || x === 31 || y === 19) { const k = (y * 32 + x) * 4; r += d[k]; gg += d[k + 1]; bb += d[k + 2]; n++; }
         photo.bgMat.uniforms.edge.value.setRGB(r / n / 255, gg / n / 255, bb / n / 255, THREE.SRGBColorSpace);
+        projU.edge.value.copy(photo.bgMat.uniforms.edge.value);
         photo.edgeCss = `rgb(${r / n | 0},${gg / n | 0},${bb / n | 0})`;
       }
     }
@@ -715,7 +759,7 @@ function frame(now) {
     if (Math.abs(fT - fN) < 0.002) fN = fT;
     photoBusy = showPhotos(s, want, fN);
     // 平常是照片、動的時候才即時畫：按鍵按下去、換唱片
-    const live = (o, on) => { const g = o?.userData.live; if (!g || g.on === on) return; g.on = on; for (const m of g.meshes) m.material = on ? m.userData.real : DEPTH; };
+    const live = (o, on) => { const g = o?.userData.live; if (!g || g.on === on) return; g.on = on; for (const m of g.meshes) m.material = on ? m.userData.real : STATIC; };
     for (const c of s.ctrls) if (c.depth) for (const { o } of c.objs) live(o, c.k > 0.001 || c.down);
     // 換唱片時、蓋子開關途中 (沒有蓋子的照片裡，黑膠會反射亮亮的牆，看起來發灰) 唱片改成即時畫
     const swapping = (!!s.swap && s.swap.phase !== 'wait') || P.shown === 'none';
@@ -774,6 +818,8 @@ function resize() {
     Object.assign(P.bgCam, { left: 0, right: w, top: 0, bottom: -h }); P.bgCam.updateProjectionMatrix();
     P.bgQuad.position.set(ox + dw / 2, -(oy + dh / 2), 0); P.bgQuad.scale.set(dw, dh, 1);
     P.bgMat.uniforms.fade.value.set(ox > 0.5 ? 0.06 : 0, oy > 0.5 ? 0.06 : 0, 0, 0);
+    const pr = s.renderer.getPixelRatio();
+    P.projU.fade.value.copy(P.bgMat.uniforms.fade.value); P.projU.rect.value.set(ox * pr, (h - oy - dh) * pr, dw * pr, dh * pr);
     if (P.edgeCss) s.wrap.style.setProperty('--deck-bg', P.edgeCss);
   } else s.camera.aspect = w / h;
   s.camera.updateProjectionMatrix();
@@ -810,6 +856,8 @@ function showPhotos(s, want, fN) {
   const i0 = Math.min(n - 2, Math.floor(P.f)), w = P.f - i0;
   const A = needPhoto(R, P, P.shown, i0), B = needPhoto(R, P, P.shown, i0 + 1);
   P.bgMat.uniforms.a.value = A.tex || B.tex; P.bgMat.uniforms.b.value = B.tex || A.tex; P.bgMat.uniforms.w.value = B.tex ? w : 0;
+  const U = P.projU; U.a.value = P.bgMat.uniforms.a.value; U.b.value = P.bgMat.uniforms.b.value; U.w.value = P.bgMat.uniforms.w.value;
+  U.mA.value.copy(P.vp[A.tex ? i0 : i0 + 1]); U.mB.value.copy(P.vp[B.tex ? i0 + 1 : i0]);
   // 預先準備：往目標方向多載幾張；其他組 / 太遠的釋放
   const fT = P.center + s.view.taz / P.step;
   for (let j = Math.floor(Math.min(P.f, fT)) - 1; j <= Math.ceil(Math.max(P.f, fT)) + 1; j++) if (Math.abs(j - P.f) <= 5) needPhoto(R, P, P.shown, j);
@@ -921,8 +969,11 @@ function wire(s) {
     hideHint(s);
     const ctl = ctrlAt(s, e);
     if (ctl?.knob) {
-      s.knobDrag = { y: e.clientY, v: host()?.vol() ?? 0 };
-      c.setPointerCapture(e.pointerId); c.style.cursor = 'ns-resize'; e.preventDefault(); return;
+      // 跟真的旋鈕一樣：按住後繞著旋鈕中心畫圓 (順時針 = 大聲)，轉 270 度 = 0 → 100%
+      const r = c.getBoundingClientRect(), p = s.knob.getWorldPosition(new THREE.Vector3()).project(s.camera);
+      const cx = r.left + (p.x + 1) / 2 * r.width, cy = r.top + (1 - p.y) / 2 * r.height;
+      s.knobDrag = { cx, cy, a: Math.atan2(e.clientX - cx, cy - e.clientY), v: host()?.vol() ?? 0 };
+      c.setPointerCapture(e.pointerId); c.style.cursor = 'grabbing'; e.preventDefault(); return;
     }
     if (ctl) { ctl.down = true; s.press = { x: e.clientX, y: e.clientY, ctl }; kick(); return; }
     if (!s.swap && s.lid.k === 1 && overArm(s, e)) {
@@ -935,7 +986,13 @@ function wire(s) {
   c.addEventListener('pointermove', e => {
     if (!s.active) return;
     if (s.knobDrag) {
-      setVolume(s, s.knobDrag.v + (s.knobDrag.y - e.clientY) / 180);
+      const K = s.knobDrag, dx = e.clientX - K.cx, dy = K.cy - e.clientY;
+      if (dx * dx + dy * dy > 36) {   // 太靠近中心角度會亂跳，先不算
+        const a = Math.atan2(dx, dy);
+        let d = a - K.a; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+        K.a = a; K.v = Math.max(0, Math.min(1, K.v + d / (1.5 * Math.PI)));
+        setVolume(s, K.v);
+      }
       showTip(s, e, `音量 ${Math.round((host()?.vol() ?? 0) * 100)}%`); return;
     }
     if (s.drag) {
@@ -964,14 +1021,13 @@ function wire(s) {
     // 滑過去：顯示是什麼
     const ctl = ctrlAt(s, e);
     const open = s.lid.k === 1, arm = open && !ctl && !s.swap && overArm(s, e), rec = open && !ctl && !arm && !s.swap && overRecord(s, e);
-    c.style.cursor = ctl?.knob ? 'ns-resize' : ctl ? 'pointer' : arm ? 'grab' : rec ? 'pointer' : '';
-    const t = ctl?.lid ? (s.lid.open ? '點一下關上蓋子 (歌詞會改投影到牆上)' : '點一下打開蓋子 (歌詞會回到蓋子上)') : ctl ? ctl.tip : arm ? '拖曳唱臂：跳到歌曲的其他位置 (拖回架上 = 暫停)' : rec ? (s.playing ? '點一下暫停' : '點一下播放') : '';
+    c.style.cursor = ctl?.knob ? 'grab' : ctl ? 'pointer' : arm ? 'grab' : rec ? 'pointer' : '';
     // 游標旁邊的小標籤：這是什麼、按了會怎樣
-    const short = ctl?.lid ? (s.lid.open ? '關上蓋子' : '打開蓋子') : ctl?.knob ? '音量 · 上下拖曳' : ctl ? ctl.label
+    const short = ctl?.lid ? (s.lid.open ? '關上蓋子' : '打開蓋子') : ctl?.knob ? '音量 · 按住繞圈轉' : ctl ? ctl.label
       : arm ? '拖曳 · 跳到別段' : rec ? (s.playing ? '點一下 · 暫停' : '點一下 · 播放') : '';
     showTip(s, e, short);
     setHover(s, ctl?.lid ? null : ctl ? ctl.objs.map(x => x.o) : arm ? [s.swing] : rec ? [s.label] : null);
-    if (t) c.title = t; else c.removeAttribute('title');
+    c.removeAttribute('title');   // 只用自己的小標籤 (不要再跳出瀏覽器的提示，兩個疊在一起)
   });
   const end = e => {
     if (!s.active) { s.press = null; s.orbit = null; s.knobDrag = null; return; }
