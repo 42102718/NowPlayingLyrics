@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<script type="importmap">{"imports": {"three": "/vendor/three/three.module.min.js"}}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hummi 哼哼</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -774,6 +775,13 @@ body[data-layout="vinyl"] #cover-wrap:not(.paused) #cover{animation:vinyl 14s li
 body[data-layout="vinyl"] #cover-wrap.paused #cover{transform:none;opacity:.85}
 body[data-layout="vinyl"] #cover-glow{border-radius:50%}
 @keyframes vinyl{to{transform:rotate(360deg)}}
+/* 3D 唱盤：封面那格變成一台即時畫的唱盤 (web/deck/deck.js)；載入失敗就照常顯示封面 */
+body[data-layout="deck"] #cover-wrap{aspect-ratio:4/3;perspective:none;min-height:0}
+body[data-layout="deck"] #cover{position:absolute;inset:0}
+#deck-canvas{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:3}
+#cover-wrap.deck-on #deck-canvas{display:block}
+#cover-wrap.deck-on > :not(#deck-canvas){visibility:hidden}
+#cover-wrap.deck-on::before,#cover-wrap.deck-on::after{display:none}
 @media (max-width:860px){
   body[data-layout="center"] #left{flex-direction:column}
   body[data-layout="center"] #cover-wrap{width:84px}
@@ -1751,7 +1759,7 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
       <div class="row col">版面
         <div class="seg five" id="layouts"><button data-layout="classic" title="封面在左、歌詞在右">經典</button><button data-layout="mirror" title="歌詞在左、封面在右">鏡像</button>
           <button data-layout="center" title="封面在上、歌詞在下，全部置中">置中</button><button data-layout="immersive" title="歌詞佔滿畫面，封面和控制縮成左下角的小卡">沉浸</button>
-          <button data-layout="vinyl" title="封面變成黑膠唱片，播放時會轉">唱片</button>
+          <button data-layout="vinyl" title="封面變成黑膠唱片，播放時會轉">唱片</button><button data-layout="deck" title="封面變成一台立體的黑膠唱盤：這首歌的封面當唱片標籤，暫停時唱臂抬起收回。滑鼠移上去可以稍微轉動視角 (用顯示卡畫，沒在動時不耗電)">3D 唱盤</button>
           <button data-layout="bento" title="封面、歌名、播放、控制、歌詞各是一格圓角磚">便當格</button><button data-layout="editorial" title="超大標題壓在封面上，歌詞像雜誌內文">雜誌</button>
           <button data-layout="stack" title="之前聽的歌疊在封面後面，換歌時新的一張發下來">卡片堆疊</button><button data-layout="sidebar" title="左邊固定一條「正在播放＋最近播放」">側邊欄</button>
           <button data-layout="sheet" title="歌詞滿版；控制收在底部，滑鼠移過去或按把手才展開">底部抽屜</button></div>
@@ -1759,7 +1767,7 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
       <label class="row" title="整個介面的主題色跟著專輯封面最鮮豔的顏色；封面太灰太暗時用原本風格的顏色">主題色跟著封面 <span class="switch"><input type="checkbox" id="cover-accent"><span></span></span></label>
       <label class="row" title="傍晚開始整個介面慢慢加一層很淡的暖色、稍微調暗，深夜最明顯，白天完全不加">時間感知配色 <span class="switch"><input type="checkbox" id="time-tint"><span></span></span></label>
       <label class="row" title="切換選項、按按鈕、展開膠囊時很輕的「咔」聲。直播時 OBS 通常會錄到桌面聲音，所以預設關">操作音效 <span class="switch"><input type="checkbox" id="ui-sound"><span></span></span></label>
-      <p class="hint">玻璃：選中時一片玻璃滑過去、按下去會彈一下。沉浸：歌詞佔滿畫面；唱片：封面變成會轉的黑膠。</p>
+      <p class="hint">玻璃：選中時一片玻璃滑過去、按下去會彈一下。沉浸：歌詞佔滿畫面；唱片：封面變成會轉的黑膠；3D 唱盤：一台立體唱盤，封面當唱片標籤。</p>
     </div>
   </section>
   <section class="grp"><h3>歌詞呈現</h3>
@@ -3888,7 +3896,7 @@ function applyLook(v){
   try { lqSelect.enhance(); } catch {}
 }
 // 封面跟著左欄剩下的空間放大 (視窗高的時候不會小小一張、旁邊空空的)
-const FIT_LAYOUTS = ['classic', 'mirror', 'vinyl', 'stack', 'sidebar'];
+const FIT_LAYOUTS = ['classic', 'mirror', 'vinyl', 'deck', 'stack', 'sidebar'];
 function fitCover(){
   const w = $('#cover-wrap'), left = $('#left');
   if (!FIT_LAYOUTS.includes(document.body.dataset.layout) || innerWidth < 861 || document.body.classList.contains('idle')){
@@ -3908,7 +3916,8 @@ function fitCover(){
     Wd -= parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
   }
   const avail = H - used - gap * n - 12;
-  const size = Math.round(Math.max(120, Math.min(avail, Wd, 520)));
+  const ar = document.body.dataset.layout === 'deck' ? 3 / 4 : 1;  // 3D 唱盤是 4:3 橫的
+  const size = Math.round(Math.max(120, Math.min(avail / ar, Wd, ar < 1 ? 640 : 520)));
   w.classList.add('fit');
   if (Math.abs((parseFloat(w.style.width) || 0) - size) > 2) w.style.width = size + 'px';
   document.body.classList.toggle('cover-center', left.clientWidth - size > 60);
@@ -3916,8 +3925,10 @@ function fitCover(){
 new ResizeObserver(() => requestAnimationFrame(fitCover)).observe($('#left'));
 new ResizeObserver(() => requestAnimationFrame(fitCover)).observe($('#left .meta'));
 function applyLayout(v){
-  v = ['classic', 'mirror', 'center', 'immersive', 'vinyl', 'bento', 'editorial', 'stack', 'sidebar', 'sheet'].includes(v) ? v : 'classic';
+  v = ['classic', 'mirror', 'center', 'immersive', 'vinyl', 'deck', 'bento', 'editorial', 'stack', 'sidebar', 'sheet'].includes(v) ? v : 'classic';
   if (document.body.dataset.layout !== v){ document.body.dataset.layout = v; activeIdx = -2; requestAnimationFrame(fitCover); sideKey = ''; stackKey = ''; $('#side').dataset.k = ''; setTimeout(renderSide, 0); }
+  if (v === 'deck') import('/deck/deck.js').then(m => m.start()).catch(e => console.warn('[deck]', e));  // 選了才載入 3D
+  else if (window.deckLoaded) import('/deck/deck.js').then(m => m.stop());
   document.querySelectorAll('#layouts [data-layout]').forEach(b => b.classList.toggle('on', b.dataset.layout === v));
   try { localStorage.setItem('layout', v); } catch {}
 }

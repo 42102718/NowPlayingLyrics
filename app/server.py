@@ -72,7 +72,7 @@ DEFAULT_CONFIG = {
     "cover_accent": True,  # 主題色跟著封面最鮮豔的顏色
     "time_tint": True,     # 時間感知配色：晚上加一層很淡的暖色、稍微調暗
     "ui_sound": False,     # 操作時很輕的「咔」聲 (預設關：直播時 OBS 會錄到桌面聲音)
-    "layout": "classic",  # 主視窗版面：classic 經典 / mirror 鏡像 / center 置中 / immersive 沉浸 / vinyl 唱片 / bento 便當格 / editorial 雜誌 / stack 卡片堆疊 / sidebar 側邊欄 / sheet 底部抽屜
+    "layout": "classic",  # 主視窗版面：classic 經典 / mirror 鏡像 / center 置中 / immersive 沉浸 / vinyl 唱片 / deck 3D 唱盤 / bento 便當格 / editorial 雜誌 / stack 卡片堆疊 / sidebar 側邊欄 / sheet 底部抽屜
     "lyr_style": "flow",  # 主視窗歌詞呈現：flow 流動 / clear 清晰 / center 置中 / spot 聚光 / karaoke 卡拉OK / type 打字機 / pop 彈跳
     "auto_pause": {"lock": True, "unplug": True, "resume": True},  # 鎖定 / 拔耳機時暫停，回來接著播
     "taskbar_progress": True,  # 工作列圖示上顯示播放進度
@@ -197,7 +197,7 @@ def load_config():
         cfg["time_tint"] = bool(saved.get("time_tint", True))
         cfg["ui_sound"] = bool(saved.get("ui_sound", False))
         cfg["ui_look"] = saved.get("ui_look") if saved.get("ui_look") in LOOKS else "glass"
-        cfg["layout"] = saved.get("layout") if saved.get("layout") in ('classic', 'mirror', 'center', 'immersive', 'vinyl', 'bento', 'editorial', 'stack', 'sidebar', 'sheet') else "classic"
+        cfg["layout"] = saved.get("layout") if saved.get("layout") in ('classic', 'mirror', 'center', 'immersive', 'vinyl', 'deck', 'bento', 'editorial', 'stack', 'sidebar', 'sheet') else "classic"
         cfg["lyr_style"] = saved.get("lyr_style") if saved.get("lyr_style") in ('flow', 'clear', 'center', 'spot', 'karaoke', 'type', 'pop', 'space') else "flow"
         if isinstance(saved.get("stage_live"), dict):
             cfg["stage_live"] = saved["stage_live"]
@@ -3336,7 +3336,7 @@ async def handle_msg(d, ws):
     elif d.get("type") == "ui_look" and d.get("value") in LOOKS:
         config["ui_look"] = d["value"]
         config_changed()
-    elif d.get("type") == "layout" and d.get("value") in ('classic', 'mirror', 'center', 'immersive', 'vinyl', 'bento', 'editorial', 'stack', 'sidebar', 'sheet'):
+    elif d.get("type") == "layout" and d.get("value") in ('classic', 'mirror', 'center', 'immersive', 'vinyl', 'deck', 'bento', 'editorial', 'stack', 'sidebar', 'sheet'):
         config["layout"] = d["value"]
         config_changed()
     elif d.get("type") == "cloud":
@@ -5221,6 +5221,19 @@ def make_app():
     async def align_js(request):  # 按一下對齊 (主視窗、看板、舞台共用)
         return web.FileResponse(WEB / "align.js", headers={"Cache-Control": "no-store", "Content-Type": "text/javascript; charset=utf-8"})
     app.router.add_get("/align.js", align_js)
+
+    # 3D 唱盤版面：three.js (web/vendor/three) 和唱盤模型、環境光 (web/deck)
+    types = {".js": "text/javascript; charset=utf-8", ".glb": "model/gltf-binary", ".hdr": "application/octet-stream"}
+
+    def static_dir(folder):
+        async def handler(request):
+            p = folder / request.match_info["name"]
+            if p.parent != folder or p.suffix not in types or not p.is_file():
+                raise web.HTTPNotFound()
+            return web.FileResponse(p, headers={"Content-Type": types[p.suffix], "Cache-Control": "no-cache"})
+        return handler
+    app.router.add_get("/vendor/three/{name}", static_dir(WEB / "vendor" / "three"))
+    app.router.add_get("/deck/{name}", static_dir(WEB / "deck"))
 
     async def queue_page(request):  # OBS 用的點歌單 (透明背景)
         return web.FileResponse(WEB / "queue.html", headers={"Cache-Control": "no-store"})
