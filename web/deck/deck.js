@@ -1047,7 +1047,15 @@ function frame(now) {
     s.recShadow.visible = !swapping;
     // 蓋子：照片裡有 → 照片拆出來的透光 + 反光；在動 → 透光一樣、反光改即時算 (原本的灰色塑膠材質不再用)
     for (const o of s.lidParts) o.visible = false;
-    for (const t of s.tints) t.visible = P.lidSet ? t.userData.mode !== 'live' && !P.exact : t.userData.mode === 'live';
+    for (const t of s.tints) t.visible = P.lidSet ? t.userData.mode !== 'live' : t.userData.mode === 'live';
+    // 停在照片角度上：照片本身已經有蓋子，蓋子那幾層只疊在照片裡沒有的即時 3D 東西上 (唱臂、標籤…，它們畫的時候在 stencil 記 1)
+    if (P.lidSet && P.exact !== s.exactOn) { s.exactOn = P.exact;
+      for (const t of s.tints) if (t.userData.mode === 0) { const m = t.material;
+        m.stencilFunc = P.exact ? THREE.EqualStencilFunc : THREE.NotEqualStencilFunc; m.stencilRef = P.exact ? 1 : 2;
+        m.stencilZPass = P.exact ? THREE.IncrementStencilOp : THREE.ReplaceStencilOp; } }
+    if (P.exact) {   // 每格檢查 (材質中途會換，例如換唱片)；很便宜
+      s.scene.traverse(o => { const m = o.isMesh && o.material; if (m && m.isMeshStandardMaterial && !m.stencilWrite) {
+        m.stencilWrite = true; m.stencilRef = 1; m.stencilFunc = THREE.AlwaysStencilFunc; m.stencilZPass = THREE.ReplaceStencilOp; } }); }
   }
 
   // 鏡頭
