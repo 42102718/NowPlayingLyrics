@@ -44,6 +44,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg0);color:var(--fg);font
 #bg[data-mode="image"] #bg-custom{opacity:1;inset:calc(var(--bg-blur,0px) * -1.5);filter:blur(var(--bg-blur,0px))}
 #bg:not([data-mode="album"]) .art{opacity:0!important}
 #bg.no-blobs .blob{display:none}
+#bg.deck-covered{display:none}  /* 3D 唱盤 (照片模式) 蓋滿整個視窗時：背景看不到，不用一直畫 */
 /* Mica：Windows 11 系統材質 (背景透出桌布色調)，上面只留一點點專輯顏色 */
 html.mica,html.mica body{background:transparent}
 html.mica #bg{background:transparent}

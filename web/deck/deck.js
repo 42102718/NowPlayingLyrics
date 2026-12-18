@@ -247,7 +247,7 @@ async function build(wrap) {
   const lyric = new THREE.Mesh(new THREE.PlaneGeometry(0.444, 0.344),
     new THREE.MeshBasicMaterial({ map: lidCv.t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
   lyric.rotation.x = Math.PI / 2;     // 面向蓋子內側 (打開後朝前)，字的上方 = 蓋子前緣 = 打開後的上方
-  lyric.renderOrder = 4;
+  lyric.renderOrder = 23;   // 在蓋子的玻璃層 (20~22) 之後：刻字自己發光，不會被自己的玻璃壓暗
   nodes['Lid Lyric Anchor'].add(lyric);
   const hinge = nodes['Lid Hinge'], hingeQ0 = hinge.quaternion.clone();
 
@@ -439,6 +439,36 @@ async function build(wrap) {
       });
       const liveGroup = root => { const meshes = []; root?.traverse(n => { if (n.isMesh && n.userData.real && n !== label) meshes.push(n); }); return { meshes, on: false }; };
       for (const r of [...keyRoots, record, nodes['Slipmat']]) if (r) r.userData.live = liveGroup(r);
+      // 照片裡不會動的零件 (只拿來投影照片、擋住後面)：合成一個網格一次畫完 (原本每格要畫 300 多次)
+      // 原本的零件留著給滑鼠點 (圖層 1：鏡頭不畫，但點得到、上面的滑過亮光照樣畫)
+      {
+        const skip = new Set(); for (const r of [...keyRoots, record, nodes['Slipmat'], knob, ...spin.map(x => x.o || x)]) r?.traverse?.(n => skip.add(n));
+        scene.updateMatrixWorld(true);
+        const pos = [], idx = []; const v = new THREE.Vector3(); let base = 0;
+        scene.traverse(o => {
+          if (!o.isMesh || o.material !== STATIC || skip.has(o)) return;
+          let vis = true; for (let p = o; p; p = p.parent) if (!p.visible) vis = false; if (!vis) return;
+          const g = o.geometry, pa = g.attributes.position;
+          for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); pos.push(v.x, v.y, v.z); }
+          if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(base + g.index.getX(i));
+          else for (let i = 0; i < pa.count; i++) idx.push(base + i);
+          base += pa.count; o.layers.set(1);
+        });
+        const mg = new THREE.BufferGeometry();
+        mg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); mg.setIndex(idx);
+        const merged = new THREE.Mesh(mg, STATIC); merged.matrixAutoUpdate = false; merged.frustumCulled = false; scene.add(merged);
+      }
+      // 先把會換成真材質的零件 (按鍵、唱片) 和即時畫的蓋子都編譯好：不然第一次按鍵、換唱片、開蓋子時才編譯，會卡一下
+      {
+        const groups = [...keyRoots, record, nodes['Slipmat']].map(r => r?.userData.live).filter(Boolean);
+        for (const g of groups) for (const m of g.meshes) m.material = m.userData.real;
+        const hidden = []; scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+        try { renderer.compile(scene, camera); } catch {}
+        for (const o of hidden) o.visible = false;
+        for (const g of groups) for (const m of g.meshes) m.material = STATIC;
+      }
+      // 照片模式的影子只有唱臂、唱片、按鍵動的時候才重算 (每格都算很吃顯示卡)
+      renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
       // 唱臂落在 (照片裡的) 唱片上的影子
       recShadow = new THREE.Mesh(new THREE.CircleGeometry(REC_R, 96), new THREE.ShadowMaterial({ opacity: 0.3 }));
       recShadow.rotation.x = -Math.PI / 2; recShadow.position.set(recC.x, recTop + 0.0004, recC.z); recShadow.receiveShadow = true; scene.add(recShadow);
@@ -468,7 +498,7 @@ async function build(wrap) {
       wallCv = canvasTex(2048, 1024);
       wallLyric = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.36),
         new THREE.MeshBasicMaterial({ map: wallCv.t, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-      wallLyric.position.set(0, 0.405, -0.417); wallLyric.renderOrder = 6; scene.add(wallLyric);
+      wallLyric.position.set(0, 0.345, -0.417); wallLyric.renderOrder = 6; scene.add(wallLyric);   // 往下一點：窄長視窗上方不會切到歌名
       // 照片畫在最底層：一個貼滿照片範圍的方塊，兩張照片依角度混合
       const bgMat = new THREE.ShaderMaterial({
         uniforms: { a: { value: null }, b: { value: null }, w: { value: 0 }, edge: { value: new THREE.Color(0x1a1512) }, fade: { value: new THREE.Vector4() }, rect: { value: new THREE.Vector4(0, 0, 1, 1) } },
@@ -502,7 +532,10 @@ async function build(wrap) {
       const bgCam = new THREE.OrthographicCamera(0, 1, 0, -1, -1, 1);
       renderer.autoClear = false;
       const F = meta.frames, c = (F.length - 1) / 2;
-      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), projU, vp: [], cams: [], masks };
+      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), projU, vp: [], cams: [], masks, upq: [] };
+      // 照片的解析度：最多到這台電腦螢幕放滿時需要的大小 (小螢幕就不用上傳 2240 px 的大圖)；記憶體夠就多留幾張，來回轉不用重載
+      photo.texW = Math.min(meta.w, Math.ceil(screen.width * (devicePixelRatio || 1) / 160) * 160);
+      photo.keep = photo.texW <= 1600 ? 8 : 6;
       {
         const pc = new THREE.PerspectiveCamera(meta.vfov, meta.w / meta.h, camera.near, camera.far), T = new THREE.Vector3(...meta.target);
         for (let j = 0; j < F.length; j++) {
@@ -517,6 +550,7 @@ async function build(wrap) {
       const i = Math.round(c);
       await Promise.all([needPhoto(renderer, photo, 'none', i).p, needPhoto(renderer, photo, 'none', i + 1).p,
         needPhoto(renderer, photo, photo.lidSet, i).p, needPhoto(renderer, photo, photo.lidSet, i + 1).p]);
+      for (const e of photo.upq.splice(0)) uploadPhoto(renderer, photo, e);   // 第一次：直接全部上傳
       // 照片四周的顏色：視窗比例跟照片不同時，空出來的地方用這個顏色接起來
       const e0 = photo.cache.get(photo.lidSet + i);
       if (e0?.tex) {
@@ -676,32 +710,81 @@ function drawLyrics(s, cv, style) {
     g.filter = 'none';
     return;
   }
-  // 牆上：只放前後各一句，字大；蓋子上：前 2 句、後 3 句
-  const cy = H * (wall ? 0.52 : 0.43), lh = H * (wall ? 0.17 : 0.105), base = H * (wall ? 0.115 : 0.07);
-  const up = wall ? 1.6 : 2.6, down = wall ? 1.6 : 3.6;
-  const from = Math.floor(L.pos) - 3, to = Math.ceil(L.pos) + 4;
-  for (let i = Math.max(0, from); i <= Math.min(L.lines.length - 1, to); i++) {
-    const d = i - L.pos, ad = Math.abs(d);
-    if (d < -up || d > down) continue;
-    const text = (L.lines[i] || '').trim() || '♪';
-    const cur = Math.max(0, 1 - ad);
-    const y = cy + d * lh;
-    fit(text, base * (0.72 + 0.28 * cur), 700, W - pad * 2);
-    const edge = d < 0 ? Math.min(1, (up + d) / 0.8) : Math.min(1, (down - d) / 0.8);
-    if (cur > 0.02) {
-      g.globalAlpha = cur * (wall ? 0.92 : 1); g.fillStyle = wall ? '#fff4ea' : col; g.shadowColor = wall ? 'rgba(255,200,150,0.45)' : col; g.shadowBlur = H * (wall ? 0.02 : 0.025);
-      engrave(text, W / 2, y); g.fillText(text, W / 2, y);
-    }
-    g.globalAlpha = (1 - cur) * Math.max(0, (wall ? 0.5 : 0.42) - ad * 0.1) * edge; g.shadowBlur = 0; g.fillStyle = wall ? '#ffe9d4' : '#ffffff';
-    if (g.globalAlpha > 0.01) { engrave(text, W / 2, y); g.fillText(text, W / 2, y); }
-  }
   g.globalAlpha = 1; g.shadowBlur = 0; g.filter = 'none';
 }
+function mixHex(a, b, t) {   // 兩個顏色 (#rrggbb 或 rgb()) 混合
+  const p = c => { const cv = mixHex.cv || (mixHex.cv = document.createElement('canvas').getContext('2d')); cv.fillStyle = c; const v = cv.fillStyle;
+    return v[0] === '#' ? [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)) : v.match(/\d+/g).slice(0, 3).map(Number); };
+  const x = p(a), y = p(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',')})`;
+}
 function drawLid(s) {
-  // 只畫看得到的那個 (蓋子開關途中兩個都畫)
-  const k = s.lid.k;
-  if (k > 0.6 || !s.wallCv) drawLyrics(s, s.lidCv, 'lid');
-  if (s.wallCv && k < 0.4) drawLyrics(s, s.wallCv, 'wall');
+  // 背景 + 歌名：換歌、換顏色時才畫 (兩張都畫好，開關蓋子時不用重畫)
+  drawLyrics(s, s.lidCv, 'lid');
+  if (s.wallCv) drawLyrics(s, s.wallCv, 'wall');
+  for (const st of ['lid', 'wall']) clearLines(s, st);
+}
+
+// ── 歌詞每一句是一片小圖 (只在出現時畫一次)；捲動只改位置、大小、透明度 ──
+// 原本每格重畫整張 2048 px 的大圖再上傳顯示卡，一格要 20~35 ms，換句時會掉格
+const LINE = {
+  lid: { W: 2048, H: Math.round(2048 * 0.344 / 0.444), pw: 0.444, cy: 0.43, lh: 0.105, base: 0.07, up: 2.6, down: 3.6, pad: 0.07 },
+  wall: { W: 2048, H: 1024, pw: 0.72, cy: 0.52, lh: 0.17, base: 0.115, up: 1.6, down: 1.6, pad: 0.1 },
+};
+function lineTex(s, st, text, cur) {
+  const P = LINE[st], wall = st === 'wall', W = P.W, H = P.H, base = P.base * H * (cur ? 1 : 0.72);
+  const h = Math.ceil(base * 1.7), c = document.createElement('canvas'); c.width = W; c.height = h;
+  const g = c.getContext('2d'), col = accentHex(s), font = uiFont(), maxW = W - P.pad * W * 2, y = h / 2;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `700 ${base}px ${font}`; const tw = g.measureText(text).width; let size = base;
+  if (tw > maxW) { size *= maxW / tw; g.font = `700 ${size}px ${font}`; }
+  if (wall) g.filter = 'blur(0.3px)';
+  const engrave = () => { if (wall) return; g.save(); g.globalAlpha *= 0.35; g.shadowBlur = 0; g.fillText(text, W / 2 + W * 0.0015, y + H * 0.004); g.restore(); };
+  if (cur) {
+    if (wall) { g.fillStyle = '#fff4ea'; g.shadowColor = 'rgba(255,200,150,0.45)'; g.shadowBlur = H * 0.02; g.fillText(text, W / 2, y); }
+    else {
+      // 目前這句：近白色的字 + 一圈很淡的主題色光 (主題色很深時也看得清楚，不會糊成一團)
+      const glow = mixHex(col, '#ffffff', 0.35);
+      g.fillStyle = glow; g.shadowColor = glow; g.shadowBlur = H * 0.008; g.globalAlpha = 0.4; g.fillText(text, W / 2, y);
+      g.shadowBlur = 0; g.globalAlpha = 1; g.fillStyle = mixHex(col, '#ffffff', 0.85); g.fillText(text, W / 2, y);
+    }
+  } else { g.fillStyle = wall ? '#ffe9d4' : '#ffffff'; engrave(); g.fillText(text, W / 2, y); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return { t, h, size };
+}
+function clearLines(s, st) {
+  const pool = (s.lines ||= {})[st]; if (!pool) return;
+  for (const e of pool.values()) for (const m of [e.cur, e.norm]) { m.removeFromParent(); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); }
+  pool.clear();
+}
+function updateLines(s, st, parent) {
+  const pool = ((s.lines ||= {})[st] ||= new Map()), L = s.lyr, P = LINE[st], wall = st === 'wall';
+  const po = parent.material.opacity, show = L.synced && L.lines.length && po > 0.001;
+  const want = new Set();
+  if (show) for (let i = Math.max(0, Math.floor(L.pos - P.up)); i <= Math.min(L.lines.length - 1, Math.ceil(L.pos + P.down)); i++) want.add(i);
+  for (const [i, e] of pool) if (!want.has(i)) { for (const m of [e.cur, e.norm]) { m.removeFromParent(); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); } pool.delete(i); }
+  const ph = P.pw * P.H / P.W;
+  for (const i of want) {
+    let e = pool.get(i);
+    if (!e) {
+      const text = (L.lines[i] || '').trim() || '♪';
+      const mk = cur => { const { t, h, size } = lineTex(s, st, text, cur);
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(P.pw, P.pw * h / P.W), new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending,
+          depthWrite: false, toneMapped: false, side: parent.material.side }));
+        m.renderOrder = parent.renderOrder; m.userData.size = size; m.raycast = () => {};   // 滑鼠穿過去，點到的是蓋子
+        parent.add(m); return m; };
+      e = { cur: mk(true), norm: mk(false) }; pool.set(i, e);
+    }
+    const d = i - L.pos, ad = Math.abs(d), cur = Math.max(0, 1 - ad);
+    const y = (P.cy + d * P.lh) * P.H, ly = (0.5 - y / P.H) * ph;
+    const edge = d < 0 ? Math.min(1, (P.up + d) / 0.8) : Math.min(1, (P.down - d) / 0.8);
+    const vis = d >= -P.up && d <= P.down;
+    const sc = 0.72 + 0.28 * cur;   // 目前這句大、其他句小
+    e.cur.position.set(0, ly, 0.0002); e.cur.scale.setScalar(sc);
+    e.norm.position.set(0, ly, 0.0001); e.norm.scale.setScalar(sc / 0.72);
+    e.cur.material.opacity = vis ? po * cur * (wall ? 0.92 : 1) : 0;
+    e.norm.material.opacity = vis ? po * (1 - cur) * Math.max(0, (wall ? 0.5 : 0.42) - ad * 0.1) * Math.max(0, edge) : 0;
+    e.cur.visible = e.cur.material.opacity > 0.003; e.norm.visible = e.norm.material.opacity > 0.003;
+  }
 }
 
 // ── 顯示窗：目前時間、進度條、總長度 (點陣的液晶質感) ──
@@ -751,17 +834,16 @@ function drawVolume(s) {
 
 // ── 換歌：唱臂收回 → 舊唱片拿走 → 新唱片放上來 → 唱針落下 ──
 // 唱片拿起來往左後方移一小段、同時淡出
-const AWAY = new THREE.Vector3(-0.8, 0, -0.6).normalize();
 const smooth = k => k * k * (3 - 2 * k);
 function recordOffset(k, closed) {
   // k = 0 在盤上，1 = 拿走了 (蓋子關著：原地淡出淡入)
   if (closed) return new THREE.Vector3();
-  const up = smooth(Math.min(1, k * 2.5)) * 0.03, slide = smooth(Math.max(0, (k - 0.2) / 0.8));
-  return AWAY.clone().multiplyScalar(0.11 * slide).setY(up);
+  const up = smooth(Math.min(1, k * 3)) * 0.035, slide = smooth(Math.max(0, (k - 0.25) / 0.75));
+  return new THREE.Vector3(-1.4 * slide, up, 0.06 * slide);
 }
 function recordFade(s, k) {
   // 拿起來之後慢慢淡掉；放回來時從淡到實
-  const o = 1 - smooth(Math.max(0, (k - 0.3) / 0.7));
+  const o = 1;   // 不淡出：蓋子開著時整張滑出畫面，關著時唱片不動
   if (o === s.recO) return;
   s.recO = o;
   for (const m of s.recMats) {
@@ -795,11 +877,11 @@ function frame(now) {
     const clear = s.armA >= PARK - 0.01 && s.lift === 1;   // 唱臂已經收回架上，才拿唱片
     if (sw.phase === 'wait' && (clear || calm)) sw.phase = 'out';
     if (sw.phase === 'out') {
-      sw.k = calm ? 1 : Math.min(1, sw.k + dt / 0.75);
+      sw.k = calm ? 1 : Math.min(1, sw.k + dt / (s.lid.k < 1 ? 0.3 : 1.1));   // 蓋子開著：抬起來滑出去；關著：唱片不動
       if (sw.k === 1) { sw.hold += dt; const img = document.getElementById('cover');
         if (img.src !== s.artKey || sw.hold > 0.6 || calm) { setArt(s, true); sw.phase = 'in'; } }
     } else if (sw.phase === 'in') {
-      sw.k = calm ? 0 : Math.max(0, sw.k - dt / 0.8);
+      sw.k = calm ? 0 : Math.max(0, sw.k - dt / (s.lid.k < 1 ? 0.3 : 1.1));
       if (sw.k === 0) s.swap = null;
     }
     recK = sw.phase === 'wait' ? 0 : sw.k;
@@ -848,18 +930,18 @@ function frame(now) {
   // 蓋子上的歌詞：捲到目前這句
   const L = s.lyr, tgtPos = Math.max(0, L.idx);
   if (Math.abs(tgtPos - L.pos) > 3.5) L.pos = tgtPos;     // 跳很遠 (拖曳 / 換歌) 直接到
-  if (L.pos !== tgtPos) { L.pos = approach(L.pos, tgtPos, 0.16); if (Math.abs(L.pos - tgtPos) < 0.002) L.pos = tgtPos; L.dirty = true; }
+  if (L.pos !== tgtPos) { L.pos = approach(L.pos, tgtPos, 0.16); if (Math.abs(L.pos - tgtPos) < 0.002) L.pos = tgtPos; }
   if (L.dirty) { L.dirty = false; drawLid(s); }
 
   // 蓋子：照片模式要先換成「沒有蓋子」的照片，即時畫的蓋子才開始轉
   const ld = s.lid, lt = ld.open ? 1 : 0, P = s.photo;
   if (ld.k !== lt) ld.k = calm ? lt : lt > ld.k ? Math.min(1, ld.k + dt / 1.1) : Math.max(0, ld.k - dt / 1.1);
-  if (ld.k !== lt) s.lyr.dirty = true;
   const e = ld.k * ld.k * (3 - 2 * ld.k);
   s.hinge.quaternion.copy(s.hingeQ0).multiply(new THREE.Quaternion().setFromAxisAngle(X, LID_OPEN * (1 - e)));
   // 歌詞：蓋子打開 = 刻在蓋子裡發光；關上 = 投影在牆上 (開關途中交換)
   s.lyric.material.opacity = Math.max(0, (e - 0.7) / 0.3);
   if (s.wallLyric) s.wallLyric.material.opacity = Math.max(0, 1 - e / 0.3) * 0.9;
+  updateLines(s, 'lid', s.lyric); if (s.wallLyric) updateLines(s, 'wall', s.wallLyric);
   // 升降桿：唱臂抬起時扳上來
   if (s.cue) s.cue.o.quaternion.copy(s.cue.q0).multiply(new THREE.Quaternion().setFromAxisAngle(s.cue.ax, s.cue.ang * smooth(s.lift)));
   let photoBusy = false;
@@ -885,7 +967,11 @@ function frame(now) {
   const v = s.view;
   v.az = approach(v.az, v.taz, 0.12); v.el = approach(v.el, v.tel, 0.12); v.zoom = approach(v.zoom, v.tzoom, 0.15);
   placeCamera(s);
-  if (P) { s.renderer.clear(); s.renderer.render(P.bgScene, P.bgCam); }
+  if (P) {
+    const shKey = `${s.armA.toFixed(4)}|${s.lift.toFixed(3)}|${recK.toFixed(3)}|${ld.k.toFixed(3)}|${keysMoving ? s.t : 0}|${s.cue ? smooth(s.lift).toFixed(3) : ''}`;
+    if (shKey !== s.shKey) { s.shKey = shKey; s.renderer.shadowMap.needsUpdate = true; }
+    s.renderer.clear(); s.renderer.render(P.bgScene, P.bgCam);
+  }
   s.renderer.render(s.scene, s.camera);
 
   const busy = s.armA !== tgtA || s.lift !== liftT || s.swap || s.drag || s.orbit || keysMoving
@@ -948,20 +1034,32 @@ function needPhoto(renderer, P, set, i) {
   let e = P.cache.get(key);
   if (!e) {
     e = { tex: null, set, i };
+    // 解碼 (和縮小) 在背景執行緒做；上傳到顯示卡排隊，每格最多一張 (一次上傳好幾張大圖會卡住畫面)
+    const tw = P.texW, th = Math.round(tw * P.meta.h / P.meta.w);
     e.p = fetch(`/deck/room_${set}_${String(i).padStart(2, '0')}.webp`).then(r => r.blob())
-      .then(b => createImageBitmap(b, { imageOrientation: 'flipY' }))
+      .then(b => createImageBitmap(b, tw < P.meta.w ? { imageOrientation: 'flipY', resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' } : { imageOrientation: 'flipY' }))
       .then(bmp => {
         if (P.cache.get(key) !== e) { bmp.close(); return; }
-        const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
-        t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
-        renderer.initTexture(t); e.tex = t; kick();
+        e.bmp = bmp; P.upq.push(e); kick();
       }).catch(() => {});
     P.cache.set(key, e);
   }
   return e;
 }
+function uploadPhoto(R, P, e) {
+  const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
+  t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
+  R.initTexture(t); e.tex = t; e.bmp = null;
+}
 function showPhotos(s, want, fN) {
   const P = s.photo, R = s.renderer, n = P.meta.frames.length;
+  // 排隊上傳：先傳離要去的角度最近的那張
+  P.upq = P.upq.filter(e => P.cache.get(e.set + e.i) === e);
+  if (P.upq.length) {
+    const fT0 = P.center + s.view.taz / P.step, cost = e => Math.abs(e.i - fT0) - (e.set === 'none' || e.set === want ? 0.5 : 0);
+    let best = 0; for (let k = 1; k < P.upq.length; k++) if (cost(P.upq[k]) < cost(P.upq[best])) best = k;
+    uploadPhoto(R, P, P.upq.splice(best, 1)[0]);
+  }
   const ready = (set, f) => { if (!set) return true; const i0 = Math.floor(f), w = f - i0;
     return needPhoto(R, P, set, i0).tex && (w < 1e-3 || needPhoto(R, P, set, i0 + 1).tex); };
   // 蓋子開始動：馬上改成即時畫的蓋子；停下來：那組照片好了才換回照片
@@ -999,12 +1097,12 @@ function showPhotos(s, want, fN) {
   const fT = P.center + s.view.taz / P.step;
   const sets = ['none', P.lidSet, want].filter(Boolean);
   for (const set of new Set(sets))
-    for (let j = Math.floor(Math.min(P.f, fT)) - 1; j <= Math.ceil(Math.max(P.f, fT)) + 1; j++) if (Math.abs(j - P.f) <= 3) needPhoto(R, P, set, j);
+    for (let j = Math.floor(Math.min(P.f, fT)) - 2; j <= Math.ceil(Math.max(P.f, fT)) + 2; j++) if (Math.abs(j - P.f) <= P.keep - 1) needPhoto(R, P, set, j);
   for (const [k, e] of P.cache) {
-    const keep = sets.includes(e.set) && Math.abs(e.i - P.f) <= 4;
-    if (!keep) { P.cache.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image.close?.(); } }
+    const keep = sets.includes(e.set) && Math.abs(e.i - P.f) <= P.keep;
+    if (!keep) { P.cache.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image.close?.(); } e.bmp?.close(); }
   }
-  return P.lidSet !== want || Math.abs(P.f - fT) > 1e-3;
+  return P.lidSet !== want || Math.abs(P.f - fT) > 1e-3 || P.upq.length > 0;
 }
 function toggleLid(s) {
   s.lid.open = !s.lid.open;
@@ -1015,6 +1113,7 @@ function toggleLid(s) {
 
 // ── 滑鼠 ──
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitP = new THREE.Vector3();
+ray.layers.enableAll();   // 合併後原本的零件在圖層 1 (鏡頭不畫)，滑鼠還是要點得到
 function aim(s, e) {
   placeCamera(s); s.camera.updateMatrixWorld();
   const r = s.canvas.getBoundingClientRect();
@@ -1162,8 +1261,11 @@ function wire(s) {
     const open = s.lid.k === 1, arm = open && !ctl && !s.swap && overArm(s, e), rec = open && !ctl && !arm && !s.swap && overRecord(s, e);
     c.style.cursor = ctl?.knob ? 'grab' : ctl ? 'pointer' : arm ? 'grab' : rec ? 'pointer' : '';
     // 游標旁邊的小標籤：這是什麼、按了會怎樣
-    const short = ctl?.lid ? (s.lid.open ? '關上蓋子' : '打開蓋子') : ctl?.knob ? '音量 · 按住繞圈轉' : ctl ? ctl.label
+    let short = ctl?.lid ? (s.lid.open ? '關上蓋子' : '打開蓋子') : ctl?.knob ? '音量 · 按住繞圈轉' : ctl ? ctl.label
       : arm ? '拖曳 · 跳到別段' : rec ? (s.playing ? '點一下 · 暫停' : '點一下 · 播放') : '';
+    // 蓋子的提示：剛滑上去時出現 1.2 秒就收起來 (蓋子上有歌詞，一直擋著會看不到)
+    if (ctl?.lid) { s.lidTipAt ??= performance.now(); if (performance.now() - s.lidTipAt > 1200) short = ''; else clearTimeout(s.lidTipT), s.lidTipT = setTimeout(() => { if (s.lidTipAt) showTip(s, null, ''); }, 1250); }
+    else { s.lidTipAt = null; clearTimeout(s.lidTipT); }
     showTip(s, e, short);
     setHover(s, ctl?.lid ? null : ctl ? ctl.objs.map(x => x.o) : arm ? [s.swing] : rec ? [s.label] : null);
     c.removeAttribute('title');   // 只用自己的小標籤 (不要再跳出瀏覽器的提示，兩個疊在一起)
@@ -1203,6 +1305,7 @@ function wire(s) {
     if (!s.photo) s.view.tzoom = Math.max(0.45, Math.min(1.6, s.view.tzoom * Math.exp(e.deltaY * 0.0012))); kick();
   }, { passive: false });
   c.addEventListener('pointerleave', () => {
+    s.lidTipAt = null; clearTimeout(s.lidTipT);   // 下次滑回蓋子上提示再出現一次
     if (!s.drag && !s.knobDrag) { showTip(s, null, ''); setHover(s, null); }
     if (s.photo) { s.view.taz = 0; kick(); }
   });
@@ -1240,11 +1343,13 @@ function poll() {
 }
 
 let loading = null, want = false, timer = 0;
+// 照片模式的唱盤會蓋滿整個視窗：後面網頁的背景 (會動的大片模糊色塊) 看不到，停掉省顯示卡
+const coverBg = on => document.getElementById('bg')?.classList.toggle('deck-covered', on);
 export function start() {
   want = true;
   const wrap = document.getElementById('cover-wrap');
   clearInterval(timer); timer = setInterval(poll, 200);
-  if (S) { S.active = true; wrap.classList.add('deck-on'); resize(); setArt(S); syncPlaying(S); applyAccent(S); S.lyr.dirty = true; kick(); return Promise.resolve(); }
+  if (S) { S.active = true; wrap.classList.add('deck-on'); coverBg(!!S.photo); resize(); setArt(S); syncPlaying(S); applyAccent(S); S.lyr.dirty = true; kick(); return Promise.resolve(); }
   if (loading) return loading;
   loading = build(wrap).then(s => {
     S = s;
@@ -1260,7 +1365,7 @@ export function start() {
     wire(s);
     document.addEventListener('visibilitychange', kick);
     S.active = want;
-    if (want) wrap.classList.add('deck-on');
+    if (want) { wrap.classList.add('deck-on'); coverBg(!!S.photo); }
     resize(); setArt(S); applyAccent(S); poll(); kick();
     if (want) showHint(S);
   }).catch(e => {
@@ -1282,4 +1387,5 @@ export function stop() {
     S.wrap.style.cursor = ''; S.wrap.removeAttribute('title'); S.tip.classList.remove('show');
   }
   document.getElementById('cover-wrap')?.classList.remove('deck-on');
+  coverBg(false);
 }
