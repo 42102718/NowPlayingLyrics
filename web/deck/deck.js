@@ -303,7 +303,7 @@ async function build(wrap) {
   //    (照片裡的材質比即時畫的真實很多，能用照片就用照片)。
   let photo = null;
   const tints = [];
-  let wallLyric = null, wallCv = null, recShadow = null, mark = null;
+  let wallLyric = null, wallCv = null, recShadow = null, mark = null, lidRefl = null;
   let roomEnvs = null;
   if (MODE !== 'live') {
     const meta = await fetch('/deck/room_open_meta.json').then(r => r.ok ? r.json() : null).catch(() => null);
@@ -313,7 +313,9 @@ async function build(wrap) {
       // 再從現在的角度看 → 兩張的東西都落在同一個位置，再混合就不會有虛影
       const projU = { a: { value: null }, b: { value: null }, w: { value: 0 }, mA: { value: new THREE.Matrix4() }, mB: { value: new THREE.Matrix4() },
         la: { value: null }, lb: { value: null }, ka: { value: null }, kb: { value: null }, useLid: { value: 0 },
-        tmax: { value: new THREE.Vector3(0.6 * 0.97, 0.6 * 0.97, 0.6) },   // 蓋子每一面的透光色 (= render_room.py 的 LID_T)
+        // 蓋子每一面的透光色：用 Blender 照片量出來的 (開 / 關兩組都是 紅 0.9、綠 0.82、藍 0.71 倍於原本的 LID_T，偏暖的煙燻棕)
+        // 照片裡的蓋子不受這個影響 (反光那層會補回來)，只影響即時畫的蓋子和透過蓋子看到的零件
+        tmax: { value: new THREE.Vector3(0.523, 0.470, 0.413) },
         edge: { value: new THREE.Color(0x1a1512) }, fade: { value: new THREE.Vector4() }, rect: { value: new THREE.Vector4(0, 0, 1, 1) } };
       // 照片像素 → 0..1 的 sRGB 編碼值 (蓋子那兩層用編碼後的值算：畫面緩衝區裡存的就是編碼後的值)
       const ENC = `vec3 enc(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
@@ -342,7 +344,8 @@ async function build(wrap) {
           // 照片裡這個位置被蓋子擋住 → 用沒有蓋子的照片 (蓋子另外畫)；沒擋住 → 用有蓋子的照片 (含蓋子的影子、擋掉的光)
           vec3 pick(sampler2D n, sampler2D l, sampler2D k, vec2 u){
             vec3 c = texture2D(n, u).rgb;
-            if (useLid > 0.5 && texture2D(k, u).r < 0.5) c = texture2D(l, u).rgb;
+            // useLid = 權重：照片模式 1；蓋子在動時照角度從 0 慢慢到 1 (光影跟著蓋子位置漸變，不會一下子跳)
+            if (useLid > 0.0 && texture2D(k, u).r < 0.5) c = mix(c, texture2D(l, u).rgb, useLid);
             return c;
           }
           void main(){
@@ -353,7 +356,7 @@ async function build(wrap) {
             vec3 c = k < 0.0 ? edge : mix(ca, cb, k);
             vec2 v = (gl_FragCoord.xy - rect.xy) / rect.zw;   // 照片外面：跟背景一樣往外延伸
             float ek = edgeK(v, fade);
-            if (ek < 1.0) { vec3 e = useLid > 0.5 ? ext(la, lb, w, v) : ext(a, b, w, v); c = mix(e, c, ek); }
+            if (ek < 1.0) { vec3 e = useLid >= 1.0 ? ext(la, lb, w, v) : useLid > 0.0 ? mix(ext(a, b, w, v), ext(la, lb, w, v), useLid) : ext(a, b, w, v); c = mix(e, c, ek); }
             gl_FragColor = vec4(c, 1.0);
             #include <colorspace_fragment>
           }`,
@@ -396,7 +399,43 @@ async function build(wrap) {
       for (const o of lidParts) for (const [m, ro] of [[lidMats[0], 20], [lidMats[1], 21], [lidMats[2], 22]]) {
         const t = new THREE.Mesh(o.geometry, m);
         t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale);
-        t.renderOrder = ro; t.visible = false; t.userData.lidLayer = true; o.parent.add(t); tints.push(t);
+        t.renderOrder = ro; t.visible = false; t.userData.lidLayer = true; t.userData.mode = ro - 20; o.parent.add(t); tints.push(t);
+      }
+      // 蓋子開關途中 (沒有那個角度的照片)：一樣的物理算法即時畫
+      //   透光：上面那層 T (跟照片同一個公式)；反光：壓克力表面反射房間的全景 (Blender 在唱臂位置拍的 360 度)
+      const reflMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.035, metalness: 0, side: THREE.DoubleSide,
+        transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+        blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });   // 每個表面都會反光，直接加
+      // 只有蓋子外殼朝外的那些面反射房間；朝蓋子裡面的面照到的是暗暗的唱盤，不是亮的房間
+      const lidCU = { value: new THREE.Vector3() }, innerU = { value: 0 };
+      reflMat.onBeforeCompile = sh => {
+        sh.uniforms.lidC = lidCU; sh.uniforms.innerK = innerU;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLW, vLN;')
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvLW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLN = normalize(mat3(modelMatrix) * objectNormal);');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 lidC; uniform float innerK; varying vec3 vLW, vLN;')
+          .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb *= max(innerK, smoothstep(-0.05, 0.15, dot(normalize(vLN), normalize(vLW - lidC))));');
+      };
+      reflMat.userData.lidC = lidCU; reflMat.userData.innerK = innerU;   // 蓋子斜的時候，內側那面朝著房間，也會反光
+      reflMat.userData.isLidRefl = true; lidRefl = reflMat;
+      // 透光：每一片壓克力是 4 mm 的板子 (兩個表面)，視線穿過幾面就乘幾次 (穿過上蓋再穿過前板的地方比較暗，跟照片一樣)
+      const liveT = new THREE.ShaderMaterial({
+        uniforms: projU,
+        vertexShader: `varying vec3 vW, vN; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+          vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+        fragmentShader: `uniform vec3 tmax; varying vec3 vW, vN;
+          float fresnel(float ci){ float e = 1.49, s2 = (1.0 - ci * ci) / (e * e), ct = sqrt(max(0.0, 1.0 - s2));
+            float rs = (ci - e * ct) / (ci + e * ct), rp = (e * ci - ct) / (e * ci + ct); return 0.5 * (rs * rs + rp * rp); }
+          void main(){ float ci = clamp(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 0.0, 1.0);
+            // 斜著穿過板子：路徑變長，吸收變多 (折射後的角度)
+            float ct = sqrt(max(0.05, 1.0 - (1.0 - ci * ci) / (1.49 * 1.49)));
+            gl_FragColor = vec4(pow((1.0 - fresnel(ci)) * pow(tmax, vec3(1.0 / ct)), vec3(1.0 / 2.2)), 1.0); }`,
+        transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
+        blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor });
+      { const bb = new THREE.Box3(); scene.updateMatrixWorld(true); lidParts.forEach(o => bb.expandByObject(o)); reflMat.userData.lidC0 = hinge.worldToLocal(bb.getCenter(new THREE.Vector3())); }
+      for (const o of lidParts) for (const [m, ro] of [[liveT, 20], [reflMat, 21]]) {
+        const t = new THREE.Mesh(o.geometry, m);
+        t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale);
+        t.renderOrder = ro; t.visible = false; t.userData.lidLayer = true; t.userData.mode = 'live'; o.parent.add(t); tints.push(t);
       }
       // 每張照片裡蓋子擋住哪裡 (從拍那張照片的角度，把蓋子畫成白色)
       const maskScene = new THREE.Scene(), maskMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -491,6 +530,11 @@ async function build(wrap) {
       pm2.dispose();
       if (roomEnvs.open) {
         scene.environment = roomEnvs[lidOpen ? 'open' : 'closed'] || roomEnvs.open;
+        // 即時畫的黑膠 (換唱片時) 跟照片裡的黑膠對過：照片裡的比較霧、偏暖 (原本太黑太亮，換唱片時一下子變色)
+        const recM = record.getObjectByName('Record')?.material;
+        if (recM?.isMeshStandardMaterial) { recM.color.setHex(0x16110c); recM.roughness = 0.85; recM.clearcoat = 0.25;
+          recM.envMap = scene.environment; recM.envMapRotation.set(0, Math.PI / 2, 0); recM.envMapIntensity = 0.4; recM.userData.envFollow = true; }
+        if (lidRefl) { lidRefl.envMap = scene.environment; lidRefl.envMapRotation.set(0, Math.PI / 2, 0); lidRefl.envMapIntensity = LID_REFL[lidOpen ? 1 : 0]; }
         scene.environmentRotation.set(0, Math.PI / 2, 0); scene.environmentIntensity = ROOM_ENV;
         sun.intensity = ROOM_SUN; hemi.intensity = 0; rim.intensity = 0;   // 燈都在全景裡了；不要主題色的光 (真的房間裡沒有紫光)
       }
@@ -534,7 +578,8 @@ async function build(wrap) {
       const F = meta.frames, c = (F.length - 1) / 2;
       photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), projU, vp: [], cams: [], masks, upq: [] };
       // 照片的解析度：最多到這台電腦螢幕放滿時需要的大小 (小螢幕就不用上傳 2240 px 的大圖)；記憶體夠就多留幾張，來回轉不用重載
-      photo.texW = Math.min(meta.w, Math.ceil(screen.width * (devicePixelRatio || 1) / 160) * 160);
+      const scrW = Math.max(screen.width || 0, screen.availWidth || 0, innerWidth || 0) * (devicePixelRatio || 1);   // 有時候 screen.width 會是 0
+      photo.texW = Math.min(meta.w, Math.max(1600, Math.ceil(scrW / 160) * 160));
       photo.keep = photo.texW <= 1600 ? 8 : 6;
       {
         const pc = new THREE.PerspectiveCamera(meta.vfov, meta.w / meta.h, camera.near, camera.far), T = new THREE.Vector3(...meta.target);
@@ -580,7 +625,7 @@ async function build(wrap) {
 
   return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, label, box, hemi, rim, diamond,
            record, recWorld0, recMats, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
-           lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, tints, lidCtrl, roomEnvs,
+           lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, tints, lidCtrl, roomEnvs, lidRefl,
            lid: { open: lidOpen, k: lidOpen ? 1 : 0 }, cue, wallLyric, wallCv, recShadow, mark, lyric, slipmat: nodes['Slipmat'], hover: null,
            ang: 0, vel: 0, armA: PARK, lift: 1, t: performance.now(), raf: 0, active: true, playing: false,
            drag: null, press: null, orbit: null, knobDrag: null, swap: null, songKey: '', accent: '', accentColor: null,
@@ -677,15 +722,8 @@ function drawLyrics(s, cv, style) {
     rg.addColorStop(0, 'rgba(255,226,190,0.10)'); rg.addColorStop(0.6, 'rgba(255,226,190,0.04)'); rg.addColorStop(1, 'rgba(255,226,190,0)');
     g.save(); g.scale(1, sy); g.fillStyle = rg; g.fillRect(0, 0, W, W); g.restore();
     g.filter = 'blur(0.3px)';
-  } else {
-    // 壓克力從底下打光：靠鉸鏈那邊亮一點，四邊的切面亮一圈
-    const lg = g.createLinearGradient(0, H, 0, H * 0.55);
-    lg.addColorStop(0, col); lg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.globalAlpha = 0.16; g.fillStyle = lg; g.fillRect(0, H * 0.55, W, H * 0.45);
-    g.globalAlpha = 0.5; g.strokeStyle = col; g.lineWidth = 4; g.shadowColor = col; g.shadowBlur = 18;
-    g.strokeRect(3, 3, W - 6, H - 6);
-    g.globalAlpha = 1; g.shadowBlur = 0;
   }
+  // 蓋子上：只有刻字的地方發光 (原本四周的霓虹框、底部的色光像介面裝飾，真的壓克力不會那樣亮)
   // 刻字：先畫一層往下偏一點的暗淡字 = 壓克力另一面的刻痕 (看得出有厚度)
   const engrave = (text, x, y) => {
     if (wall) return;
@@ -731,7 +769,7 @@ const LINE = {
   wall: { W: 2048, H: 1024, pw: 0.72, cy: 0.52, lh: 0.17, base: 0.115, up: 1.6, down: 1.6, pad: 0.1 },
 };
 function lineTex(s, st, text, cur) {
-  const P = LINE[st], wall = st === 'wall', W = P.W, H = P.H, base = P.base * H * (cur ? 1 : 0.72);
+  const P = LINE[st], wall = st === 'wall', W = P.W, H = P.H, base = P.base * H;   // 兩種 (目前 / 其他句) 同樣大小畫，縮放才對得齊
   const h = Math.ceil(base * 1.7), c = document.createElement('canvas'); c.width = W; c.height = h;
   const g = c.getContext('2d'), col = accentHex(s), font = uiFont(), maxW = W - P.pad * W * 2, y = h / 2;
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -780,7 +818,7 @@ function updateLines(s, st, parent) {
     const vis = d >= -P.up && d <= P.down;
     const sc = 0.72 + 0.28 * cur;   // 目前這句大、其他句小
     e.cur.position.set(0, ly, 0.0002); e.cur.scale.setScalar(sc);
-    e.norm.position.set(0, ly, 0.0001); e.norm.scale.setScalar(sc / 0.72);
+    e.norm.position.set(0, ly, 0.0001); e.norm.scale.setScalar(sc);
     e.cur.material.opacity = vis ? po * cur * (wall ? 0.92 : 1) : 0;
     e.norm.material.opacity = vis ? po * (1 - cur) * Math.max(0, (wall ? 0.5 : 0.42) - ad * 0.1) * Math.max(0, edge) : 0;
     e.cur.visible = e.cur.material.opacity > 0.003; e.norm.visible = e.norm.material.opacity > 0.003;
@@ -942,6 +980,9 @@ function frame(now) {
   s.lyric.material.opacity = Math.max(0, (e - 0.7) / 0.3);
   if (s.wallLyric) s.wallLyric.material.opacity = Math.max(0, 1 - e / 0.3) * 0.9;
   updateLines(s, 'lid', s.lyric); if (s.wallLyric) updateLines(s, 'wall', s.wallLyric);
+  if (s.lidRefl?.userData.lidC0) { s.hinge.updateWorldMatrix(true, false); s.lidRefl.userData.lidC.value.copy(s.lidRefl.userData.lidC0).applyMatrix4(s.hinge.matrixWorld);
+    s.lidRefl.envMapIntensity = LID_REFL[0] + (LID_REFL[1] - LID_REFL[0]) * e;
+    s.lidRefl.userData.innerK.value = 4 * e * (1 - e) * LID_INNER; }
   // 升降桿：唱臂抬起時扳上來
   if (s.cue) s.cue.o.quaternion.copy(s.cue.q0).multiply(new THREE.Quaternion().setFromAxisAngle(s.cue.ax, s.cue.ang * smooth(s.lift)));
   let photoBusy = false;
@@ -951,16 +992,18 @@ function frame(now) {
     const fT = P.center + s.view.taz / P.step, maxV = 30 / (P.step * 180 / Math.PI) * dt;
     let fN = P.f + Math.max(-maxV, Math.min(maxV, (fT - P.f) * (1 - Math.exp(-dt / 0.16))));
     if (Math.abs(fT - fN) < 0.002) fN = fT;
-    photoBusy = showPhotos(s, want, fN);
+    photoBusy = showPhotos(s, want, fN, ld.open ? 'open' : 'closed', e);   // 蓋子在動：先把停下來要用的那組載好
     // 平常是照片、動的時候才即時畫：按鍵按下去、換唱片
     const live = (o, on) => { const g = o?.userData.live; if (!g || g.on === on) return; g.on = on; for (const m of g.meshes) m.material = on ? m.userData.real : STATIC; };
     for (const c of s.ctrls) if (c.depth) for (const { o } of c.objs) live(o, c.k > 0.001 || c.down);
-    // 換唱片時、蓋子開關途中 (沒有蓋子的照片裡，黑膠會反射亮亮的牆，看起來發灰) 唱片改成即時畫
-    const swapping = (!!s.swap && s.swap.phase !== 'wait') || !P.lidSet;
+    // 換唱片時唱片改成即時畫 (蓋子開關途中維持照片：即時畫的黑膠跟照片差太多，會突然變黑變亮)
+    // 蓋子關著換唱片：唱片不會動，只換標籤，不用改成即時畫
+    const swapping = !!s.swap && s.swap.phase !== 'wait' && s.lid.k > 0;
     live(s.record, swapping); live(s.slipmat, swapping);
     s.recShadow.visible = !swapping;
-    for (const o of s.lidParts) o.visible = !P.lidSet;
-    for (const t of s.tints) t.visible = !!P.lidSet;
+    // 蓋子：照片裡有 → 照片拆出來的透光 + 反光；在動 → 透光一樣、反光改即時算 (原本的灰色塑膠材質不再用)
+    for (const o of s.lidParts) o.visible = false;
+    for (const t of s.tints) t.visible = P.lidSet ? t.userData.mode !== 'live' : t.userData.mode === 'live';
   }
 
   // 鏡頭
@@ -1041,7 +1084,7 @@ function needPhoto(renderer, P, set, i) {
       .then(bmp => {
         if (P.cache.get(key) !== e) { bmp.close(); return; }
         e.bmp = bmp; P.upq.push(e); kick();
-      }).catch(() => {});
+      }).catch(() => { if (P.cache.get(key) === e) setTimeout(() => { if (P.cache.get(key) === e) { P.cache.delete(key); kick(); } }, 1000); });   // 失敗：1 秒後再試
     P.cache.set(key, e);
   }
   return e;
@@ -1051,7 +1094,7 @@ function uploadPhoto(R, P, e) {
   t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
   R.initTexture(t); e.tex = t; e.bmp = null;
 }
-function showPhotos(s, want, fN) {
+function showPhotos(s, want, fN, next, lidE) {
   const P = s.photo, R = s.renderer, n = P.meta.frames.length;
   // 排隊上傳：先傳離要去的角度最近的那張
   P.upq = P.upq.filter(e => P.cache.get(e.set + e.i) === e);
@@ -1065,7 +1108,8 @@ function showPhotos(s, want, fN) {
   // 蓋子開始動：馬上改成即時畫的蓋子；停下來：那組照片好了才換回照片
   if (P.lidSet !== want && (!want || ready(want, P.f))) {
     P.lidSet = want;
-    const env = want && s.roomEnvs?.[want]; if (env) s.scene.environment = env;   // 金屬反射：蓋子開 / 關的那張全景
+    const env = want && s.roomEnvs?.[want];
+    if (env) { s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env; for (const m of s.recMats) if (m.userData.envFollow) m.envMap = env; }   // 金屬反射：蓋子開 / 關的那張全景
   }
   // 角度：下一個位置的照片 (兩組) 都好了才往前走
   if (ready('none', fN) && ready(P.lidSet, fN)) P.f = fN;
@@ -1077,17 +1121,28 @@ function showPhotos(s, want, fN) {
   U.a.value = needPhoto(R, P, 'none', ia).tex; U.b.value = needPhoto(R, P, 'none', ib).tex; U.w.value = okB ? w : 0;
   U.mA.value.copy(P.vp[ia]); U.mB.value.copy(P.vp[ib]);
   P.bgMat.uniforms.a.value = U.a.value; P.bgMat.uniforms.b.value = U.b.value; P.bgMat.uniforms.w.value = U.w.value;
-  U.useLid.value = P.lidSet ? 1 : 0;
-  if (P.lidSet) {
-    U.la.value = needPhoto(R, P, P.lidSet, ia).tex; U.lb.value = needPhoto(R, P, P.lidSet, ib).tex;
+  // 光影用哪一組有蓋子的照片、用多少：照片模式 = 那組、全部；蓋子在動 = 離得近的那組 (開 / 關)，越靠近越多
+  let sh = P.lidSet, lw = 1;
+  if (!sh && lidE != null) {
+    sh = lidE >= 0.5 ? 'open' : 'closed';
+    const t = Math.min(1, Math.abs(lidE - 0.5) * 2); lw = t * t * (3 - 2 * t);
+    if (!(needPhoto(R, P, sh, ia).tex && needPhoto(R, P, sh, ib).tex)) lw = 0;
+  }
+  U.useLid.value = sh ? lw : 0;
+  if (sh && lw > 0) {
+    U.la.value = needPhoto(R, P, sh, ia).tex; U.lb.value = needPhoto(R, P, sh, ib).tex;
     // 背景方塊也用有蓋子的照片 (只有沒被 3D 形狀蓋到的邊邊會看到)
-    P.bgMat.uniforms.a.value = U.la.value; P.bgMat.uniforms.b.value = U.lb.value;
-    // 蓋子在這兩張照片裡擋住的範圍
+    if (P.lidSet) { P.bgMat.uniforms.a.value = U.la.value; P.bgMat.uniforms.b.value = U.lb.value; }
+    // 蓋子在這兩張照片裡擋住的範圍 (把蓋子擺到拍那組照片時的位置算)
     const M = P.masks;
     [ia, ib].forEach((j, k) => {
-      const key = P.lidSet + j; if (M.key[k] === key) return;
-      M.key[k] = key; s.scene.updateMatrixWorld();
+      const key = sh + j; if (M.key[k] === key) return;
+      M.key[k] = key;
+      const hq = s.hinge.quaternion.clone();
+      s.hinge.quaternion.copy(s.hingeQ0).multiply(new THREE.Quaternion().setFromAxisAngle(X, sh === 'open' ? 0 : LID_OPEN));
+      s.scene.updateMatrixWorld();
       for (const { m, o } of M.meshes) { m.matrix.copy(o.matrixWorld); m.matrixWorldNeedsUpdate = true; }
+      s.hinge.quaternion.copy(hq); s.scene.updateMatrixWorld();
       const prev = R.getRenderTarget(), cc = R.getClearColor(new THREE.Color()), ca = R.getClearAlpha();
       R.setRenderTarget(M.rt[k]); R.setClearColor(0x000000, 1); R.clear(); R.render(M.scene, P.cams[j]); R.setRenderTarget(prev); R.setClearColor(cc, ca);
     });
@@ -1095,11 +1150,13 @@ function showPhotos(s, want, fN) {
   }
   // 預先準備：往目標方向多載幾張；其他組 / 太遠的釋放
   const fT = P.center + s.view.taz / P.step;
-  const sets = ['none', P.lidSet, want].filter(Boolean);
+  const sets = ['none', P.lidSet, want, next].filter(Boolean);
   for (const set of new Set(sets))
     for (let j = Math.floor(Math.min(P.f, fT)) - 2; j <= Math.ceil(Math.max(P.f, fT)) + 2; j++) if (Math.abs(j - P.f) <= P.keep - 1) needPhoto(R, P, set, j);
+  // 另一組蓋子 (開 / 關) 也留目前角度附近幾張：按下開關蓋子，停下來時馬上就有照片接手
+  for (const set of ['open', 'closed']) for (let j = Math.floor(P.f) - 1; j <= Math.ceil(P.f) + 1; j++) needPhoto(R, P, set, j);
   for (const [k, e] of P.cache) {
-    const keep = sets.includes(e.set) && Math.abs(e.i - P.f) <= P.keep;
+    const keep = (sets.includes(e.set) && Math.abs(e.i - P.f) <= P.keep) || ((e.set === 'open' || e.set === 'closed') && Math.abs(e.i - P.f) <= 1.5);
     if (!keep) { P.cache.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image.close?.(); } e.bmp?.close(); }
   }
   return P.lidSet !== want || Math.abs(P.f - fT) > 1e-3 || P.upq.length > 0;
@@ -1112,6 +1169,9 @@ function toggleLid(s) {
 }
 
 // ── 滑鼠 ──
+// 即時畫的蓋子反光強度：跟 Blender 照片逐點對過 (關著 / 開著兩端都對到平均差 < 3)，中間照角度內插
+const LID_REFL = [0.22, 1.0];
+const LID_INNER = 0.6;   // 蓋子斜的時候內側面的反光 (兩端是 0，照片接得上)
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitP = new THREE.Vector3();
 ray.layers.enableAll();   // 合併後原本的零件在圖層 1 (鏡頭不畫)，滑鼠還是要點得到
 function aim(s, e) {
