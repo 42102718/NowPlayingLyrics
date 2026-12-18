@@ -3737,7 +3737,8 @@ const liquid = (() => {
   function drawBox(ctx, el, cs){
     const r = el.getBoundingClientRect(), x = r.left * SC, y = r.top * SC, w = r.width * SC, h = r.height * SC;
     ctx.save(); ctx.globalAlpha = +cs.opacity; ctx.filter = blurScaled(cs.filter); ctx.globalCompositeOperation = blend(cs.mixBlendMode);
-    const url = (/url\("?(.*?)"?\)/.exec(cs.backgroundImage) || [])[1];
+    // 讀到結尾的引號為止 (歌名裡有括號時，不能在第一個 ")" 就停)
+    const um = /url\("((?:[^"\\]|\\.)*)"\)|url\(([^)]*)\)/.exec(cs.backgroundImage), url = um && (um[1] != null ? um[1].replace(/\\(.)/g, '$1') : um[2]);
     if (url && !noImg){
       const im = img(url);
       if (im){ const k = Math.max(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * k, ih = im.naturalHeight * k;

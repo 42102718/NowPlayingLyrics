@@ -313,7 +313,7 @@ async function build(wrap) {
       // 把兩張照片各自從「拍它的那個角度」投影回 3D 形狀上 (唱盤模型 + 簡單的牆、木櫃、封套)，
       // 再從現在的角度看 → 兩張的東西都落在同一個位置，再混合就不會有虛影
       const projU = { a: { value: null }, b: { value: null }, w: { value: 0 }, mA: { value: new THREE.Matrix4() }, mB: { value: new THREE.Matrix4() },
-        la: { value: null }, lb: { value: null }, ka: { value: null }, kb: { value: null }, useLid: { value: 0 }, shift: { value: new THREE.Vector3() },
+        la: { value: null }, lb: { value: null }, ka: { value: null }, kb: { value: null }, useLid: { value: 0 }, exact: { value: 0 }, shift: { value: new THREE.Vector3() },
         // 蓋子每一面的透光色：用 Blender 照片量出來的 (開 / 關兩組都是 紅 0.9、綠 0.82、藍 0.71 倍於原本的 LID_T，偏暖的煙燻棕)
         // 照片裡的蓋子不受這個影響 (反光那層會補回來)，只影響即時畫的蓋子和透過蓋子看到的零件
         tmax: { value: new THREE.Vector3(0.523, 0.470, 0.413) },
@@ -327,7 +327,7 @@ async function build(wrap) {
         // shift：按鍵按下去時，照片跟著按鍵一起往下移 (按下去的按鍵還是 Blender 照片本身，不會換成顏色對不上的即時材質)
         // centroid：抗鋸齒時邊緣像素在形狀真的蓋到的那部分取位置 (不然斜斜看的平面會被外推到好幾公分外，跑到蓋子後面去 → 用錯照片，一條亮線)
         vertexShader: 'uniform vec3 shift; centroid varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz - shift; gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: `uniform sampler2D a, b, la, lb, ka, kb; uniform float w, useLid; uniform mat4 mA, mB; uniform vec3 edge; uniform vec4 fade, rect; centroid varying vec3 vW;
+        fragmentShader: `uniform sampler2D a, b, la, lb, ka, kb; uniform float w, useLid, exact; uniform mat4 mA, mB; uniform vec3 edge; uniform vec4 fade, rect; centroid varying vec3 vW;
           ${ENC}
           // 視窗比照片寬 / 高時，照片外面：把照片最邊緣那排往外延伸 (牆往上、桌面往下)，沿著邊緣模糊，越遠暗一點
           vec3 ext(sampler2D A, sampler2D B, float w, vec2 v){
@@ -351,7 +351,7 @@ async function build(wrap) {
           vec3 pick(sampler2D n, sampler2D l, sampler2D k, vec2 u, float z){
             vec3 c = texture2D(n, u).rgb;
             // useLid = 權重：照片模式 1；蓋子在動時照角度從 0 慢慢到 1 (光影跟著蓋子位置漸變，不會一下子跳)
-            if (useLid > 0.0 && !lidFront(k, u, z)) c = mix(c, texture2D(l, u).rgb, useLid);
+            if (useLid > 0.0 && (exact > 0.5 || !lidFront(k, u, z))) c = mix(c, texture2D(l, u).rgb, useLid);
             return c;
           }
           void main(){
@@ -498,7 +498,7 @@ async function build(wrap) {
           .replace('          void main(){', `          vec2 cuv(vec2 u){ return (u - crop.xy) / crop.zw; }
           vec3 pickN(sampler2D n, sampler2D l, sampler2D k, vec2 u, float z){
             vec3 c = texture2D(n, cuv(u)).rgb;
-            if (useLid > 0.0 && !lidFront(k, u, z)) c = mix(c, texture2D(l, cuv(u)).rgb, useLid);
+            if (useLid > 0.0 && (exact > 0.5 || !lidFront(k, u, z))) c = mix(c, texture2D(l, cuv(u)).rgb, useLid);
             return c;
           }
           void main(){`)
@@ -1047,7 +1047,7 @@ function frame(now) {
     s.recShadow.visible = !swapping;
     // 蓋子：照片裡有 → 照片拆出來的透光 + 反光；在動 → 透光一樣、反光改即時算 (原本的灰色塑膠材質不再用)
     for (const o of s.lidParts) o.visible = false;
-    for (const t of s.tints) t.visible = P.lidSet ? t.userData.mode !== 'live' : t.userData.mode === 'live';
+    for (const t of s.tints) t.visible = P.lidSet ? t.userData.mode !== 'live' && !P.exact : t.userData.mode === 'live';
   }
 
   // 鏡頭
@@ -1187,6 +1187,10 @@ function showPhotos(s, want, fN, next, lidE) {
     if (!(needPhoto(R, P, sh, ia).tex && needPhoto(R, P, sh, ib).tex)) lw = 0;
   }
   U.useLid.value = sh ? lw : 0;
+  // 停在某張照片的角度上 (畫面的相機 = 拍照的相機)：直接用有蓋子的照片，不另外疊蓋子
+  // (疊的做法在東西邊緣、抗鋸齒只蓋到半個像素的地方會對不準，留下一條細亮線；轉到兩張中間時才需要疊)
+  P.exact = !!P.lidSet && lw >= 1 && U.w.value < 1e-4 && Math.abs(P.f - Math.round(P.f)) < 1e-4;
+  U.exact.value = P.exact ? 1 : 0;
   if (sh && lw > 0) {
     U.la.value = needPhoto(R, P, sh, ia).tex; U.lb.value = needPhoto(R, P, sh, ib).tex;
     // 背景方塊也用有蓋子的照片 (只有沒被 3D 形狀蓋到的邊邊會看到)
