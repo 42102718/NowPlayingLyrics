@@ -24,7 +24,10 @@ const host = () => window.deckHost;
 const uiFont = () => getComputedStyle(document.body).fontFamily || 'sans-serif';
 
 let S = null;
-const ROOM_ENV = 0.6, ROOM_SUN = 1.0;   // 照片模式：即時畫零件的環境反射 / 主燈強度 (跟 Blender 的真實照片比對調出來的)
+// 照片模式：即時畫零件的環境反射 / 主燈強度 (跟 Blender 的真實照片比對調出來的)
+// 封套：照片裡是白紙的光影，乘上封面編碼後的顏色 / SLEEVE_ALB (跟 Blender 直接拍封面比對過，AgX 色調下這樣最接近)
+const ROOM_ENV = 0.6, ROOM_SUN = 1.0, SLEEVE_ALB = 1.0;
+let sleeveU = null, sleeveFront = null;
 const DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false });
 let STATIC = DEPTH;   // 只寫深度：照片裡已經有的零件，用來擋住後面即時畫的東西   // 場景狀態 (第一次 start 時建立)
 
@@ -321,6 +324,21 @@ async function build(wrap) {
         vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
         fragmentShader: `uniform sampler2D a, b, la, lb, ka, kb; uniform float w, useLid; uniform mat4 mA, mB; uniform vec3 edge; uniform vec4 fade, rect; varying vec3 vW;
           ${ENC}
+          // 視窗比照片寬 / 高時，照片外面：把照片最邊緣那排往外延伸 (牆往上、桌面往下)，沿著邊緣模糊，越遠暗一點
+          vec3 ext(sampler2D A, sampler2D B, float w, vec2 v){
+            vec2 c = clamp(v, 0.0, 1.0), d = v - c; float far = length(d);
+            vec2 along = abs(d.x) > abs(d.y) ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+            float spread = 0.01 + far * 0.25; vec3 sum = vec3(0.0);
+            for (int i = -3; i <= 3; i++) { vec2 u = clamp(c + along * spread * float(i) / 3.0, 0.0, 1.0); sum += mix(texture2D(A, u).rgb, texture2D(B, u).rgb, w); }
+            return sum / 7.0 * (1.0 - 0.22 * smoothstep(0.0, 1.0, far));
+          }
+          // 照片裡靠邊的一小段也慢慢換成模糊的版本，接縫才看不出來 (只在有往外延伸的那兩邊)
+          float edgeK(vec2 v, vec4 fd){
+            float k = 1.0;
+            if (fd.x > 0.0) k = min(k, smoothstep(0.0, 0.08, min(v.x, 1.0 - v.x)));
+            if (fd.y > 0.0) k = min(k, smoothstep(0.0, 0.08, min(v.y, 1.0 - v.y)));
+            return k;
+          }
           // 照片裡這個位置被蓋子擋住 → 用沒有蓋子的照片 (蓋子另外畫)；沒擋住 → 用有蓋子的照片 (含蓋子的影子、擋掉的光)
           vec3 pick(sampler2D n, sampler2D l, sampler2D k, vec2 u){
             vec3 c = texture2D(n, u).rgb;
@@ -333,11 +351,10 @@ async function build(wrap) {
             vec3 ca = pick(a, la, ka, clamp(ua, 0.0, 1.0)), cb = pick(b, lb, kb, clamp(ub, 0.0, 1.0));
             float k = ia && ib ? w : ia ? 0.0 : ib ? 1.0 : -1.0;
             vec3 c = k < 0.0 ? edge : mix(ca, cb, k);
-            vec2 v = (gl_FragCoord.xy - rect.xy) / rect.zw;   // 跟背景一樣：照片範圍的邊緣柔柔地融進底色
-            float f = 1.0;
-            if (fade.x > 0.0) f *= smoothstep(0.0, fade.x, v.x) * smoothstep(0.0, fade.x, 1.0 - v.x);
-            if (fade.y > 0.0) f *= smoothstep(0.0, fade.y, v.y) * smoothstep(0.0, fade.y, 1.0 - v.y);
-            gl_FragColor = vec4(mix(edge, c, clamp(f, 0.0, 1.0)), 1.0);
+            vec2 v = (gl_FragCoord.xy - rect.xy) / rect.zw;   // 照片外面：跟背景一樣往外延伸
+            float ek = edgeK(v, fade);
+            if (ek < 1.0) { vec3 e = useLid > 0.5 ? ext(la, lb, w, v) : ext(a, b, w, v); c = mix(e, c, ek); }
+            gl_FragColor = vec4(c, 1.0);
             #include <colorspace_fragment>
           }`,
         toneMapped: false });
@@ -391,9 +408,24 @@ async function build(wrap) {
       const prox = (geo, pos, rot) => { const m = new THREE.Mesh(geo, STATIC); m.position.set(...pos); if (rot) m.rotation.set(...rot); room.add(m); return m; };
       prox(new THREE.PlaneGeometry(5, 3), [0, 0.42, 1.0], [Math.PI / 2, 0, 0]);   // 牆 (正面朝 -y)
       prox(new THREE.BoxGeometry(1.9, 0.76, 0.6), [0, 0.04, -0.3]);                                   // 木櫃
-      const sl = prox(new THREE.BoxGeometry(0.3802, 0.3802, 0.003), [0.66, 0.37, 0.187]);              // 靠牆的封套
-      sl.rotation.set(THREE.MathUtils.degToRad(80), 0, THREE.MathUtils.degToRad(-14), 'XYZ');
+      // 靠牆的封套：Blender 裡正面四個角的位置 (左上、右上、左下、右下)
+      const sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.Float32BufferAttribute([0.4798, 0.4156, 0.2999, 0.7786, 0.3547, 0.3747, 0.5407, 0.3459, -0.0002, 0.8395, 0.285, 0.0746], 3));
+      sg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0, 0, 1, 0], 2));
+      sg.setIndex([0, 2, 1, 2, 3, 1]); sg.computeVertexNormals();
+      const sl = prox(sg, [0, 0, 0]);
       room.traverse(o => { if (o.isMesh) o.material.side = THREE.DoubleSide; });
+      // 封套正面印「現在這首歌」的封面：照片裡的封套是白紙 (只有光影)，乘上封面的顏色
+      sleeveU = { cover: { value: null }, tint: { value: new THREE.Color(0x4b3a8c) }, alb: { value: SLEEVE_ALB } };
+      const front = new THREE.ShaderMaterial({ uniforms: { ...projU, ...sleeveU }, side: THREE.DoubleSide, toneMapped: false,
+        vertexShader: 'varying vec3 vW; varying vec2 vUv; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: STATIC.fragmentShader.replace('varying vec3 vW;', 'varying vec3 vW; varying vec2 vUv; uniform sampler2D cover; uniform vec3 tint; uniform float alb;')
+          .replace('gl_FragColor = vec4(c, 1.0);', 'c *= enc(cover_on() ? texture2D(cover, vUv).rgb : tint) / alb; gl_FragColor = vec4(c, 1.0);')
+          .replace('void main(){', 'bool cover_on(){ return COVER_ON; }\n          void main(){') });
+      front.defines = { COVER_ON: 'false' };
+      sleeveFront = front;
+      sl.material = front; sl.userData.keep = true;
+      if (label.material.map) { sleeveU.cover.value = label.material.map; front.defines.COVER_ON = 'true'; }
       // 旋鈕上的白線 (照片裡沒有，跟著音量轉)
       mark = nodes['Vol Knob Mark'] || null;
       const always = new Set(), add = (set, o) => o && o.traverse(n => set.add(n));
@@ -401,7 +433,7 @@ async function build(wrap) {
       [...under, label, lyric, dispMesh, ringMesh, mark].forEach(o => add(always, o));
       const keyRoots = [...['Lyrics', 'Stage', 'Queue', 'Devices', 'Settings'].map(n => nodes['Key ' + n]), nodes['Start Button'], nodes['Btn 33'], nodes['Btn 45']];
       scene.traverse(o => {
-        if (!o.isMesh || always.has(o) || o === ground || lidParts.includes(o) || o.userData.lidLayer) return;
+        if (!o.isMesh || always.has(o) || o === ground || lidParts.includes(o) || o.userData.lidLayer || o.userData.keep) return;
         if (o.parent === nodes['Display Glass'] || o === nodes['Display Glass']) { o.visible = false; return; }
         o.userData.real = o.material; o.material = STATIC; o.castShadow = false; o.receiveShadow = false;
       });
@@ -439,15 +471,29 @@ async function build(wrap) {
       wallLyric.position.set(0, 0.405, -0.417); wallLyric.renderOrder = 6; scene.add(wallLyric);
       // 照片畫在最底層：一個貼滿照片範圍的方塊，兩張照片依角度混合
       const bgMat = new THREE.ShaderMaterial({
-        uniforms: { a: { value: null }, b: { value: null }, w: { value: 0 }, edge: { value: new THREE.Color(0x1a1512) }, fade: { value: new THREE.Vector4() } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `uniform sampler2D a, b; uniform float w; uniform vec3 edge; uniform vec4 fade; varying vec2 vUv;
+        uniforms: { a: { value: null }, b: { value: null }, w: { value: 0 }, edge: { value: new THREE.Color(0x1a1512) }, fade: { value: new THREE.Vector4() }, rect: { value: new THREE.Vector4(0, 0, 1, 1) } },
+        vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform sampler2D a, b; uniform float w; uniform vec3 edge; uniform vec4 fade, rect;
+          // 視窗比照片寬 / 高時，照片外面：把照片最邊緣那排往外延伸 (牆往上、桌面往下)，沿著邊緣模糊，越遠暗一點
+          vec3 ext(sampler2D A, sampler2D B, float w, vec2 v){
+            vec2 c = clamp(v, 0.0, 1.0), d = v - c; float far = length(d);
+            vec2 along = abs(d.x) > abs(d.y) ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+            float spread = 0.01 + far * 0.25; vec3 sum = vec3(0.0);
+            for (int i = -3; i <= 3; i++) { vec2 u = clamp(c + along * spread * float(i) / 3.0, 0.0, 1.0); sum += mix(texture2D(A, u).rgb, texture2D(B, u).rgb, w); }
+            return sum / 7.0 * (1.0 - 0.22 * smoothstep(0.0, 1.0, far));
+          }
+          // 照片裡靠邊的一小段也慢慢換成模糊的版本，接縫才看不出來 (只在有往外延伸的那兩邊)
+          float edgeK(vec2 v, vec4 fd){
+            float k = 1.0;
+            if (fd.x > 0.0) k = min(k, smoothstep(0.0, 0.08, min(v.x, 1.0 - v.x)));
+            if (fd.y > 0.0) k = min(k, smoothstep(0.0, 0.08, min(v.y, 1.0 - v.y)));
+            return k;
+          }
           void main(){
-            vec3 c = mix(texture2D(a, vUv).rgb, texture2D(b, vUv).rgb, w);
-            float f = 1.0;   // 視窗比照片寬 / 高時：照片邊緣柔柔地融進底色
-            if (fade.x > 0.0) f *= smoothstep(0.0, fade.x, vUv.x) * smoothstep(0.0, fade.x, 1.0 - vUv.x);
-            if (fade.y > 0.0) f *= smoothstep(0.0, fade.y, vUv.y) * smoothstep(0.0, fade.y, 1.0 - vUv.y);
-            gl_FragColor = vec4(mix(edge, c, f), 1.0);
+            vec2 v = (gl_FragCoord.xy - rect.xy) / rect.zw;
+            vec3 c = (v.x < 0.0 || v.y < 0.0 || v.x > 1.0 || v.y > 1.0) ? ext(a, b, w, v) : mix(texture2D(a, v).rgb, texture2D(b, v).rgb, w);
+            float ek = edgeK(v, fade); if (ek < 1.0) c = mix(ext(a, b, w, v), c, ek);
+            gl_FragColor = vec4(c, 1.0);
             #include <colorspace_fragment>
           }`,
         depthTest: false, depthWrite: false, toneMapped: false });
@@ -547,6 +593,7 @@ function setArt(s, force) {
     m.map = tex; m.color.set(0xffffff);
   } else m.color.set(0x4b3a8c);
   m.needsUpdate = true;
+  if (sleeveU) { sleeveU.cover.value = m.map; const on = m.map ? 'true' : 'false'; if (sleeveFront.defines.COVER_ON !== on) { sleeveFront.defines.COVER_ON = on; sleeveFront.needsUpdate = true; } }
   kick();
 }
 
@@ -841,11 +888,13 @@ function frame(now) {
   if (P) { s.renderer.clear(); s.renderer.render(P.bgScene, P.bgCam); }
   s.renderer.render(s.scene, s.camera);
 
-  const moving = s.vel !== 0 || s.armA !== tgtA || s.lift !== liftT || s.swap || s.drag || s.orbit || keysMoving
+  const busy = s.armA !== tgtA || s.lift !== liftT || s.swap || s.drag || s.orbit || keysMoving
     || L.pos !== tgtPos || Math.abs(led.emissiveIntensity - ledT) > 0.01 || ld.k !== lt
     || photoBusy
     || Math.abs(v.az - v.taz) > 1e-4 || Math.abs(v.el - v.tel) > 1e-4 || Math.abs(v.zoom - v.tzoom) > 1e-4;
-  if (moving) s.raf = requestAnimationFrame(frame);
+  // 只剩唱片在轉 (平常播歌時)：每兩格畫一次 (約 30 fps)，打遊戲時少佔一半顯示卡；有在操作、動畫時照常 60 fps
+  if (busy || s.vel !== vt) s.raf = requestAnimationFrame(frame);
+  else if (s.vel !== 0) s.raf = requestAnimationFrame(() => { if (S === s && s.active) s.raf = requestAnimationFrame(frame); });
 }
 
 function placeCamera(s) {
@@ -881,10 +930,11 @@ function resize() {
     s.camera.fov = m.vfov; s.camera.aspect = m.w / m.h;
     s.camera.setViewOffset(dw, dh, -ox, -oy, w, h);
     Object.assign(P.bgCam, { left: 0, right: w, top: 0, bottom: -h }); P.bgCam.updateProjectionMatrix();
-    P.bgQuad.position.set(ox + dw / 2, -(oy + dh / 2), 0); P.bgQuad.scale.set(dw, dh, 1);
+    P.bgQuad.position.set(w / 2, -h / 2, 0); P.bgQuad.scale.set(w, h, 1);   // 貼滿視窗，照片外面在 shader 裡往外延伸
     P.bgMat.uniforms.fade.value.set(ox > 0.5 ? 0.06 : 0, oy > 0.5 ? 0.06 : 0, 0, 0);
     const pr = s.renderer.getPixelRatio();
     P.projU.fade.value.copy(P.bgMat.uniforms.fade.value); P.projU.rect.value.set(ox * pr, (h - oy - dh) * pr, dw * pr, dh * pr);
+    P.bgMat.uniforms.rect.value.copy(P.projU.rect.value);
     if (P.edgeCss) s.wrap.style.setProperty('--deck-bg', P.edgeCss);
   } else s.camera.aspect = w / h;
   s.camera.updateProjectionMatrix();
