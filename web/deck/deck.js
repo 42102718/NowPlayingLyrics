@@ -366,7 +366,8 @@ async function build(wrap) {
             if (ib) layer(b, lb, ub, T, Rb);
             float k = ia && ib ? w : ia ? 0.0 : ib ? 1.0 : 0.0;
             vec3 R = mix(Ra, Rb, k);
-            gl_FragColor = vec4(${['T', 'max(R, 0.0)', 'max(-R, 0.0)'][mode]}, 1.0);
+            // alpha：乘的那層乘 1、加 / 減的那層加減 0，畫布才不會被扣成透明 (不然會透出後面網頁的底色)
+            gl_FragColor = vec4(${['T', 'max(R, 0.0)', 'max(-R, 0.0)'][mode]}, ${mode ? '0.0' : '1.0'});
           }`,
         transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
         blending: THREE.CustomBlending, blendEquation: mode === 2 ? THREE.ReverseSubtractEquation : THREE.AddEquation,
