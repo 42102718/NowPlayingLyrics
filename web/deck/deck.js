@@ -833,6 +833,11 @@ function lineTex(s, st, text, cur) {
   g.font = `700 ${base}px ${font}`; const tw = g.measureText(text).width; let size = base;
   if (tw > maxW) { size *= maxW / tw; g.font = `700 ${size}px ${font}`; }
   if (wall) g.filter = 'blur(0.6px)';   // 投影機的對焦不會像螢幕那麼銳利
+  else {
+    // 字做在壓克力裡：壓克力背面再反射一次 → 字的下方有一個很淡、稍微錯開的影子 (厚度造成的雙影)
+    g.save(); g.filter = 'blur(1.5px)'; g.globalAlpha = 0.13; g.fillStyle = cur ? mixHex(col, '#ffffff', 0.6) : '#ffffff';
+    g.fillText(text, W / 2 + base * 0.02, y + base * 0.07); g.restore();
+  }
   if (cur) {
     // 牆上：白光 (顏色由牆決定，見 WALL_TINT)，鏡頭的散光讓字周圍有一點點光暈
     if (wall) { g.fillStyle = '#ffffff'; g.shadowColor = 'rgba(255,255,255,0.16)'; g.shadowBlur = H * 0.01; g.fillText(text, W / 2, y); }
@@ -930,11 +935,22 @@ function drawDisplay(s) {
   lit(!s.playing && !!d); g.fillText('❚❚ PAUSE', bx + bw * 0.36, H * 0.33);
   g.textAlign = 'right'; lit(!!d); g.fillText('TIME', bx + bw, H * 0.33);
   g.shadowBlur = 0;
+  // 螢光在玻璃裡暈開 (Bloom)：把亮的部分模糊後再疊一次，很淡
+  const bl = s.dispBloom || (s.dispBloom = document.createElement('canvas'));
+  bl.width = W; bl.height = H; const bg = bl.getContext('2d'); bg.clearRect(0, 0, W, H); bg.drawImage(c, 0, 0);
+  g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.28; g.filter = `blur(${Math.round(H * 0.07)}px)`; g.drawImage(bl, 0, 0); g.restore();
   // 螢光管前面的細網 (控制柵極)
   g.globalAlpha = 0.22; g.fillStyle = '#000';
   for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1.4);
   for (let x = 0; x < W; x += 4) g.fillRect(x, 0, 1.4, H);
+  // 前面那片深色玻璃：上緣一條細的亮邊、斜斜一道很淡的反光 (房間的窗)
   g.globalAlpha = 1;
+  const rf = g.createLinearGradient(W * 0.15, 0, W * 0.55, H);
+  rf.addColorStop(0, 'rgba(255,250,240,0)'); rf.addColorStop(0.45, 'rgba(255,250,240,0.045)'); rf.addColorStop(0.62, 'rgba(255,250,240,0.012)'); rf.addColorStop(1, 'rgba(255,250,240,0)');
+  g.fillStyle = rf; g.fillRect(0, 0, W, H);
+  const eg = g.createLinearGradient(0, 0, 0, H * 0.08);
+  eg.addColorStop(0, 'rgba(255,250,240,0.10)'); eg.addColorStop(1, 'rgba(255,250,240,0)');
+  g.fillStyle = eg; g.fillRect(0, 0, W, H * 0.08);
   t.needsUpdate = true;
   kick();
 }

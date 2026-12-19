@@ -804,6 +804,13 @@ body:not(.focus):has(#cover-wrap.deck-on) #left > :not(#cover-wrap),body:not(.fo
 /* 3D 唱盤：像相機拍的照片，四個角落稍微暗一點 (鏡頭暗角)；疊在畫面上、不擋滑鼠 */
 html body #cover-wrap.deck-on::after{content:"";display:block;position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:0;box-shadow:none;
   background:radial-gradient(120% 110% at 50% 52%,transparent 58%,rgba(0,0,0,.16) 82%,rgba(0,0,0,.32) 100%)}
+/* 膠片顆粒：很淡 (約 2%)，一秒跳 8 次位置 (像底片每格的顆粒都不一樣)；只動 transform，不重畫 */
+html body #cover-wrap.deck-on{overflow:hidden}
+html body #cover-wrap.deck-on::before{content:"";display:block;position:absolute;inset:-64px;z-index:3;pointer-events:none;border-radius:0;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='.33 .33 .33 0 0 .33 .33 .33 0 0 .33 .33 .33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity:var(--deck-grain,.07);mix-blend-mode:overlay;animation:deckGrain 1s steps(8) infinite}
+@keyframes deckGrain{0%{transform:translate(0,0)}12%{transform:translate(-23px,17px)}25%{transform:translate(31px,-9px)}37%{transform:translate(-12px,-34px)}50%{transform:translate(19px,28px)}62%{transform:translate(-37px,4px)}75%{transform:translate(8px,-21px)}87%{transform:translate(27px,13px)}}
+@media (prefers-reduced-motion:reduce){html body #cover-wrap.deck-on::before{animation:none}}
 @media (max-width:860px){
   body[data-layout="center"] #left{flex-direction:column}
   body[data-layout="center"] #cover-wrap{width:84px}
