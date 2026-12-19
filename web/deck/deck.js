@@ -274,6 +274,9 @@ async function build(wrap) {
     ic.material = ic.material.clone(); ic.material.color.set(n === 'Start Button' ? 0xe8e6e0 : 0x16161a);
   }
 
+  // 前面五顆鍵：鍵帽上不印圖示 (真的音響鍵帽是素的，功能印在下面)
+  for (const n of ['Lyrics', 'Stage', 'Queue', 'Devices', 'Settings']) { const ic = nodes['Key ' + n + ' Icon']; if (ic) ic.visible = false; }
+
   const ctrls = [];
   const addCtrl = (c) => {
     c.objs = c.objs.map(o => ({ o, p0: o.getWorldPosition(new THREE.Vector3()) }));
@@ -544,11 +547,25 @@ async function build(wrap) {
       // 唱臂落在 (照片裡的) 唱片上的影子
       recShadow = new THREE.Mesh(new THREE.CircleGeometry(REC_R, 96), new THREE.ShadowMaterial({ opacity: 0.3 }));
       recShadow.rotation.x = -Math.PI / 2; recShadow.position.set(recC.x, recTop + 0.0004, recC.z); recShadow.receiveShadow = true; scene.add(recShadow);
+      // 唱臂、唱頭落在 (照片裡的) 金屬面板上的影子：照片是拿掉唱臂拍的，沒有這一層唱頭停在架上時像浮在空中
+      // 面板上緣在 8.0 cm (Blender 量的)；比唱片、轉盤低，被它們擋住的地方自然不會畫
+      const plateShadow = new THREE.Mesh(new THREE.PlaneGeometry(ps.x * 0.97, ps.z * 0.97),
+        new THREE.ShadowMaterial({ opacity: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      plateShadow.rotation.x = -Math.PI / 2; plateShadow.position.set(pc.x, 0.0801, pc.z); plateShadow.receiveShadow = true; scene.add(plateShadow);
       dispMesh.material.blending = THREE.AdditiveBlending; dispMesh.material.transparent = true;
       ringMesh.material.blending = THREE.AdditiveBlending;
       ground.visible = false;
       // 燈光跟照片一致：左前方的主燈、晚上的暖色調
-      sun.position.set(-0.7, 0.55, 0.45).multiplyScalar(2); sun.color.set(0xffe2c4);
+      // 照片裡最強的光是左邊的窗 (Blender: -1.7, 0.15, 1.05)，影子往右後方落
+      sun.position.set(-1.7, 1.05, -0.15).normalize().multiplyScalar(2); sun.color.set(0xfff0dc);
+      // 影子不用窗光算 (窗很大、光很軟，影子是一大片很淡的，不會是一條長長的硬影子)：
+      // 另外一盞只負責影子的燈 (幾乎不發光) 從上方偏左前照下來 = 房間頂上的燈 + 柔光箱，唱頭、唱臂的影子落在正下方
+      sun.castShadow = false;
+      const shadowLight = new THREE.DirectionalLight(0xffffff, 0.0001);
+      shadowLight.position.set(-0.3, 1.0, 0.25).normalize().multiplyScalar(2); shadowLight.castShadow = true;
+      Object.assign(shadowLight.shadow.camera, { left: -0.4, right: 0.4, top: 0.4, bottom: -0.4, near: 0.5, far: 4 });
+      shadowLight.shadow.mapSize.set(512, 512); shadowLight.shadow.bias = -0.0004; shadowLight.shadow.normalBias = 0.002;
+      scene.add(shadowLight);
       rim.intensity = 0.5; scene.environmentIntensity = 0.45;
       // 金屬零件的反射：Blender 在唱臂位置拍的 360 度房間全景 (映出牆、檯燈、木櫃、燈箱)，蓋子開 / 關各一張
       // Blender 的全景跟 three.js 左右相反、差 90 度 (用同一個位置的鏡面球對過)
@@ -609,7 +626,7 @@ async function build(wrap) {
       const bgCam = new THREE.OrthographicCamera(0, 1, 0, -1, -1, 1);
       renderer.autoClear = false;
       const F = meta.frames, c = (F.length - 1) / 2;
-      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), nr: new Map(), projU, vp: [], cams: [], masks, upq: [] };
+      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), lo: new Map(), loq: [], loBusy: 0, nr: new Map(), projU, vp: [], cams: [], masks, upq: [] };
       // 照片的解析度：照視窗實際顯示的大小 (視窗改大小時 resize 會再調)；原圖 3072 px，視窗不大時解碼、上傳都省很多，左右轉才跟得上
       const vw = Math.max(innerWidth || 0, 800) * (devicePixelRatio || 1);
       photo.texW = Math.min(meta.w, Math.max(1280, Math.ceil(vw / (meta.core?.[0] || 1) / 160) * 160)); photo.gen = 0;
@@ -750,12 +767,15 @@ function drawLyrics(s, cv, style) {
   };
   g.textAlign = 'center'; g.textBaseline = 'middle';
   if (wall) {
-    // 投影機的光：中間亮、往外淡掉 (主題色混一點暖白)
-    // 橢圓形的光，四邊都在畫布裡就淡到 0 (不會切出一條邊)
-    const sy = H / W, rg = g.createRadialGradient(W / 2, H * 0.5 / sy, 0, W / 2, H * 0.5 / sy, W * 0.48);
-    rg.addColorStop(0, 'rgba(255,226,190,0.10)'); rg.addColorStop(0.6, 'rgba(255,226,190,0.04)'); rg.addColorStop(1, 'rgba(255,226,190,0)');
-    g.save(); g.scale(1, sy); g.fillStyle = rg; g.fillRect(0, 0, W, W); g.restore();
-    g.filter = 'blur(0.6px)';
+    // 投影機：黑色也不是全黑，牆上看得到投出來的那一塊長方形 (很淡)；投影機放得比較低 → 上寬下窄 (梯形)
+    // 中間亮、四角暗一點；邊緣有一點點失焦
+    const tw = W * 0.86, bw = W * 0.8, y0 = H * 0.06, y1 = H * 0.94;
+    g.save(); g.filter = 'blur(3px)';
+    g.beginPath(); g.moveTo((W - tw) / 2, y0); g.lineTo((W + tw) / 2, y0); g.lineTo((W + bw) / 2, y1); g.lineTo((W - bw) / 2, y1); g.closePath();
+    const sy = H / W, rg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.5);
+    rg.addColorStop(0, 'rgba(235,240,255,0.032)'); rg.addColorStop(1, 'rgba(235,240,255,0.014)');
+    g.fillStyle = rg; g.fill(); g.restore();
+    g.filter = 'blur(1px)';   // 投在灰泥牆上的字：比螢幕上的軟一點
   } else {
     // 投影膜：沒有邊框，四邊柔柔地淡掉；膜被自己的光微微照亮 (像透明螢幕亮著時的那層霧)
     const fx = W * 0.05, fy = H * 0.05, lg = g.createLinearGradient(0, 0, 0, H);
@@ -864,6 +884,28 @@ function updateLines(s, st, parent) {
 }
 
 // ── 顯示窗：目前時間、進度條、總長度 (點陣的液晶質感) ──
+// 七段數字 (斜一點，像真的 VFD)：每個位置先畫全部的段 (沒亮)，再畫亮的段
+const SEG = { '0': 'abcdef', '1': 'bc', '2': 'abdeg', '3': 'abcdg', '4': 'bcfg', '5': 'acdfg', '6': 'acdefg', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', '-': 'g', ' ': '' };
+function drawSeg(g, str, x, y, w, h, t, lit) {
+  const sl = w * 0.18, hh = h / 2;
+  const P = (px, py) => [x + px + sl * (1 - py / h), y + py];
+  const segs = {
+    a: [[t, 0], [w - t, 0], [w - t * 1.6, t], [t * 1.6, t]], d: [[t * 1.6, h - t], [w - t * 1.6, h - t], [w - t, h], [t, h]],
+    g: [[t, hh], [t * 1.6, hh - t / 2], [w - t * 1.6, hh - t / 2], [w - t, hh], [w - t * 1.6, hh + t / 2], [t * 1.6, hh + t / 2]],
+    f: [[0, t], [t, t * 1.6], [t, hh - t], [0, hh - t / 2]], e: [[0, hh + t / 2], [t, hh + t], [t, h - t * 1.6], [0, h - t]],
+    b: [[w, t], [w, hh - t / 2], [w - t, hh - t], [w - t, t * 1.6]], c: [[w, hh + t / 2], [w, h - t], [w - t, h - t * 1.6], [w - t, hh + t]] };
+  const poly = pts => { g.beginPath(); pts.forEach(([px, py], i) => { const [X, Y] = P(px, py); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.fill(); };
+  for (const ch of str) {
+    if (ch === ':') {
+      for (const on of [false, true]) { lit(on && str.trim() !== '--:--'); if (!on || str.trim() !== '--:--') { poly([[w * 0.12, h * 0.28], [w * 0.12 + t, h * 0.28], [w * 0.12 + t, h * 0.28 + t], [w * 0.12, h * 0.28 + t]]); poly([[w * 0.12, h * 0.66], [w * 0.12 + t, h * 0.66], [w * 0.12 + t, h * 0.66 + t], [w * 0.12, h * 0.66 + t]]); } }
+      x += w * 0.42; continue;
+    }
+    const on = SEG[ch] ?? '';
+    lit(false); for (const k in segs) poly(segs[k]);
+    lit(true); for (const k of on) poly(segs[k]);
+    x += w * 1.28;
+  }
+}
 function drawDisplay(s) {
   const h = host(); if (!h) return;
   const d = h.dur() || 0, p = h.pos() || 0, k = d ? Math.min(1, p / d) : 0;
@@ -871,14 +913,25 @@ function drawDisplay(s) {
   const key = `${h.fmt(p)}|${h.fmt(d)}|${Math.round(k * 300)}|${s.playing}|${s.accent}`;
   if (key === s.dispKey) return;
   s.dispKey = key;
+  // 真空螢光顯示器 (VFD)：七段數字、沒亮的段也隱約看得到 (真的 VFD 永遠看得到淡淡的 88:88)、螢光會暈開一點
   const col = accentHex(s), font = uiFont();
-  g.globalAlpha = 1; g.fillStyle = '#020203'; g.fillRect(0, 0, W, H);
-  g.font = `500 ${Math.round(H * 0.46)}px ${font}`; g.fillStyle = col; g.globalAlpha = 0.95; g.textBaseline = 'middle';
-  g.textAlign = 'left'; g.fillText(d ? h.fmt(p) : '--:--', W * 0.035, H * 0.53);
-  g.textAlign = 'right'; g.fillText(d ? h.fmt(d) : '--:--', W * 0.965, H * 0.53);
-  const bx = W * 0.22, bw = W * 0.56, by = H * 0.5 - 5;
-  g.globalAlpha = 0.16; g.fillRect(bx, by, bw, 10); g.globalAlpha = 0.95; g.fillRect(bx, by, bw * k, 10);
-  g.globalAlpha = 0.18; g.fillStyle = '#000';
+  g.globalAlpha = 1; g.shadowBlur = 0; g.fillStyle = '#020203'; g.fillRect(0, 0, W, H);
+  const dh = H * 0.56, dw = dh * 0.5, th = dh * 0.11, y0 = H * 0.24;
+  const time = v => (d ? h.fmt(v) : '--:--').padStart(5, ' ');
+  const lit = (on) => { g.fillStyle = col; g.globalAlpha = on ? 0.95 : 0.045; g.shadowColor = col; g.shadowBlur = on ? H * 0.06 : 0; };
+  drawSeg(g, time(p), W * 0.04, y0, dw, dh, th, lit);
+  drawSeg(g, time(d), W * 0.96 - (4 * 1.28 + 0.42 - 0.28) * dw, y0, dw, dh, th, lit);
+  // 進度：一格一格的段 (VFD 的條狀顯示)
+  const n = 34, bx = W * 0.3, bw = W * 0.4, cw = bw / n, by = H * 0.56, bh = H * 0.14;
+  for (let i = 0; i < n; i++) { lit(d && (i + 0.5) / n <= k); g.fillRect(bx + i * cw + cw * 0.18, by, cw * 0.64, bh); }
+  // 狀態小字：播放 / 暫停 (亮的是現在的狀態)
+  g.font = `600 ${Math.round(H * 0.15)}px ${font}`; g.textBaseline = 'middle'; g.textAlign = 'left';
+  lit(s.playing); g.fillText('▶ PLAY', bx, H * 0.33);
+  lit(!s.playing && !!d); g.fillText('❚❚ PAUSE', bx + bw * 0.36, H * 0.33);
+  g.textAlign = 'right'; lit(!!d); g.fillText('TIME', bx + bw, H * 0.33);
+  g.shadowBlur = 0;
+  // 螢光管前面的細網 (控制柵極)
+  g.globalAlpha = 0.22; g.fillStyle = '#000';
   for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1.4);
   for (let x = 0; x < W; x += 4) g.fillRect(x, 0, 1.4, H);
   g.globalAlpha = 1;
@@ -1026,9 +1079,9 @@ function frame(now) {
   if (s.cue) s.cue.o.quaternion.copy(s.cue.q0).multiply(new THREE.Quaternion().setFromAxisAngle(s.cue.ax, s.cue.ang * smooth(s.lift)));
   let photoBusy = false;
   if (P) {
-    // 左右看：角度平滑地轉 (最快每秒 30 度，照片才來得及解碼)，停下來時剛好落在某一張照片上
+    // 左右看：角度平滑地轉 (最快每秒 45 度；轉動途中用小圖，不用等大圖)，停下來時剛好落在某一張照片上
     const want = ld.k !== lt ? null : ld.open ? 'open' : 'closed';   // 蓋子在動 = 蓋子即時畫 (null)
-    const fT = Math.max(0, Math.min(P.meta.frames.length - 1, P.center + s.view.taz / P.step)), maxV = 30 / (P.step * 180 / Math.PI) * dt;
+    const fT = Math.max(0, Math.min(P.meta.frames.length - 1, P.center + s.view.taz / P.step)), maxV = 45 / (P.step * 180 / Math.PI) * dt;
     let fN = P.f + Math.max(-maxV, Math.min(maxV, (fT - P.f) * (1 - Math.exp(-dt / 0.16))));
     if (Math.abs(fT - fN) < 0.002) fN = fT;
     photoBusy = showPhotos(s, want, fN, ld.open ? 'open' : 'closed', e);   // 蓋子在動：先把停下來要用的那組載好
@@ -1154,6 +1207,33 @@ function needPhoto(renderer, P, set, i) {
   else if (e.gen !== P.gen && !e.loading && !e.bmp) load(e);   // 視窗大小變了：背景重載，舊的照片先繼續用
   return e;
 }
+// 低解析度的照片：每個角度都先載一份小的 (75 張加起來不到 100 MB)
+// 照片每 1 度一張、左右轉每秒最多 30 度 = 每秒要換 30 張；大圖一格只能上傳一張，跟不上就會停下來等 → 卡頓
+// 所以轉動途中用小圖 (在動的時候看不出差別)，大圖只載要停下來的那個角度
+const LO_W = 800;
+function pumpLo(R, P, sets) {
+  const n = P.meta.frames.length;
+  for (let k = 0; k < 4 && P.loq.length; k++) {   // 小圖上傳很快，一格可以傳好幾張
+    const e = P.loq.shift(); if (P.lo.get(e.key) !== e) { e.bmp.close(); continue; }
+    const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
+    t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); e.tex = t; e.bmp = null;
+  }
+  // 同時最多解碼 3 張，先載離目前角度近的
+  while (P.loBusy < 3) {
+    let best = null, bd = 1e9;
+    for (const set of sets) for (let j = 0; j < n; j++) {
+      if (P.lo.has(set + j)) continue;
+      const d = Math.abs(j - P.f) + (set === 'none' ? 0 : 0.5); if (d < bd) { bd = d; best = [set, j]; }
+    }
+    if (!best) break;
+    const [set, j] = best, key = set + j, e = { key, tex: null }; P.lo.set(key, e); P.loBusy++;
+    const th = Math.round(LO_W * P.meta.h / P.meta.w);
+    fetch(`/deck/room_${set}_${String(j).padStart(2, '0')}.webp`).then(r => r.blob())
+      .then(b => createImageBitmap(b, { imageOrientation: 'flipY', resizeWidth: LO_W, resizeHeight: th, resizeQuality: 'medium' }))
+      .then(bmp => { P.loBusy--; e.bmp = bmp; P.loq.push(e); kick(); })
+      .catch(() => { P.loBusy--; setTimeout(() => { if (P.lo.get(key) === e) { P.lo.delete(key); kick(); } }, 1000); });
+  }
+}
 function uploadPhoto(R, P, e) {
   const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
   t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
@@ -1162,29 +1242,35 @@ function uploadPhoto(R, P, e) {
 }
 function showPhotos(s, want, fN, next, lidE) {
   const P = s.photo, R = s.renderer, n = P.meta.frames.length;
-  // 排隊上傳：先傳離要去的角度最近的那張
+  const fT = Math.max(0, Math.min(n - 1, P.center + s.view.taz / P.step)), sets = [...new Set(['none', P.lidSet, want, next].filter(Boolean))];
+  pumpLo(R, P, sets);
+  // 排隊上傳大圖：先傳離要停下來的角度最近的那張
   P.upq = P.upq.filter(e => P.cache.get(e.set + e.i) === e);
   if (P.upq.length) {
-    const fT0 = P.center + s.view.taz / P.step, cost = e => Math.abs(e.i - fT0) - (e.set === 'none' || e.set === want ? 0.5 : 0);
+    const cost = e => Math.abs(e.i - fT) - (e.set === 'none' || e.set === want ? 0.5 : 0);
     let best = 0; for (let k = 1; k < P.upq.length; k++) if (cost(P.upq[k]) < cost(P.upq[best])) best = k;
     uploadPhoto(R, P, P.upq.splice(best, 1)[0]);
   }
+  const clampI = i => Math.max(0, Math.min(n - 1, i));
+  const T = (set, i) => { i = clampI(i); return P.cache.get(set + i)?.tex || P.lo.get(set + i)?.tex || null; };
   const ready = (set, f) => { if (!set) return true; const i0 = Math.floor(f), w = f - i0;
-    return needPhoto(R, P, set, i0).tex && (w < 1e-3 || needPhoto(R, P, set, i0 + 1).tex); };
+    return !!T(set, i0) && (w < 1e-3 || !!T(set, i0 + 1)); };
   // 蓋子開始動：馬上改成即時畫的蓋子；停下來：那組照片好了才換回照片
   if (P.lidSet !== want && (!want || ready(want, P.f))) {
     P.lidSet = want;
     const env = want && s.roomEnvs?.[want];
     if (env) { s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env; for (const m of s.recMats) if (m.userData.envFollow) { m.envMap = env; m.envMapIntensity = want === 'open' ? 0.4 : 1.0; } }   // 金屬反射：蓋子開 / 關的那張全景
   }
-  // 角度：下一個位置的照片 (兩組) 都好了才往前走
+  // 角度：下一個位置有照片 (小圖也可以) 就往前走
   if (ready('none', fN) && ready(P.lidSet, fN)) P.f = fN;
+  // 大圖：只載要停下來的角度 (和它兩邊)；快到了或已經停下來，現在這兩張也要
+  for (const set of sets) for (let j = Math.round(fT) - 1; j <= Math.round(fT) + 1; j++) needPhoto(R, P, set, j);
+  if (Math.abs(P.f - fT) < 1.5) for (const set of ['none', P.lidSet].filter(Boolean)) { needPhoto(R, P, set, Math.floor(P.f)); needPhoto(R, P, set, Math.ceil(P.f)); }
   const i0 = Math.min(n - 2, Math.floor(P.f)), w = P.f - i0;
-  const A = needPhoto(R, P, 'none', i0), B = needPhoto(R, P, 'none', i0 + 1);
-  const okB = !!B.tex && (!P.lidSet || !!needPhoto(R, P, P.lidSet, i0 + 1).tex);
-  const ia = A.tex ? i0 : i0 + 1, ib = okB ? i0 + 1 : i0;
+  const okB = !!T('none', i0 + 1) && (!P.lidSet || !!T(P.lidSet, i0 + 1));
+  const ia = T('none', i0) ? i0 : i0 + 1, ib = okB ? i0 + 1 : i0;
   const U = P.projU;
-  U.a.value = needPhoto(R, P, 'none', ia).tex; U.b.value = needPhoto(R, P, 'none', ib).tex; U.w.value = okB ? w : 0;
+  U.a.value = T('none', ia); U.b.value = T('none', ib); U.w.value = okB ? w : 0;
   U.mA.value.copy(P.vp[ia]); U.mB.value.copy(P.vp[ib]);
   P.bgMat.uniforms.a.value = U.a.value; P.bgMat.uniforms.b.value = U.b.value; P.bgMat.uniforms.w.value = U.w.value;
   // 光影用哪一組有蓋子的照片、用多少：照片模式 = 那組、全部；蓋子在動 = 離得近的那組 (開 / 關)，越靠近越多
@@ -1192,7 +1278,7 @@ function showPhotos(s, want, fN, next, lidE) {
   if (!sh && lidE != null) {
     sh = lidE >= 0.5 ? 'open' : 'closed';
     const t = Math.min(1, Math.abs(lidE - 0.5) * 2); lw = t * t * (3 - 2 * t);
-    if (!(needPhoto(R, P, sh, ia).tex && needPhoto(R, P, sh, ib).tex)) lw = 0;
+    if (!(T(sh, ia) && T(sh, ib))) lw = 0;
   }
   U.useLid.value = sh ? lw : 0;
   // 停在某張照片的角度上 (畫面的相機 = 拍照的相機)：直接用有蓋子的照片，不另外疊蓋子
@@ -1200,7 +1286,7 @@ function showPhotos(s, want, fN, next, lidE) {
   P.exact = !!P.lidSet && lw >= 1 && U.w.value < 1e-4 && Math.abs(P.f - Math.round(P.f)) < 1e-4;
   U.exact.value = P.exact ? 1 : 0;
   if (sh && lw > 0) {
-    U.la.value = needPhoto(R, P, sh, ia).tex; U.lb.value = needPhoto(R, P, sh, ib).tex;
+    U.la.value = T(sh, ia); U.lb.value = T(sh, ib);
     // 背景方塊也用有蓋子的照片 (只有沒被 3D 形狀蓋到的邊邊會看到)
     if (P.lidSet) { P.bgMat.uniforms.a.value = U.la.value; P.bgMat.uniforms.b.value = U.lb.value; }
     // 蓋子在這兩張照片裡擋住的範圍 (把蓋子擺到拍那組照片時的位置算)
@@ -1232,18 +1318,15 @@ function showPhotos(s, want, fN, next, lidE) {
     if (sh && lw > 0) { N.nla.value = nr(sh, ia); N.nlb.value = nr(sh, ib); }
     P.nrReady = !!(N.na.value && N.nb.value && (!(sh && lw > 0) || (N.nla.value && N.nlb.value)));
   }
-  // 預先準備：往目標方向多載幾張；其他組 / 太遠的釋放
-  const fT = P.center + s.view.taz / P.step;
-  const sets = ['none', P.lidSet, want, next].filter(Boolean);
-  for (const set of new Set(sets))
-    for (let j = Math.floor(Math.min(P.f, fT)) - 2; j <= Math.ceil(Math.max(P.f, fT)) + 2; j++) if (Math.abs(j - P.f) <= P.keep - 1) needPhoto(R, P, set, j);
-  // 另一組蓋子 (開 / 關) 也留目前角度附近幾張：按下開關蓋子，停下來時馬上就有照片接手
-  for (const set of ['open', 'closed']) for (let j = Math.floor(P.f) - 1; j <= Math.ceil(P.f) + 1; j++) needPhoto(R, P, set, j);
+  // 另一組蓋子 (開 / 關) 也留要停下來的角度那幾張：按下開關蓋子，停下來時馬上就有照片接手
+  for (const set of ['open', 'closed']) for (let j = Math.round(fT) - 1; j <= Math.round(fT) + 1; j++) needPhoto(R, P, set, j);
+  // 大圖：離要停的角度、或現在的角度太遠的釋放 (小圖全部留著)
   for (const [k, e] of P.cache) {
-    const keep = (sets.includes(e.set) && Math.abs(e.i - P.f) <= P.keep) || ((e.set === 'open' || e.set === 'closed') && Math.abs(e.i - P.f) <= 1.5);
+    const near = Math.min(Math.abs(e.i - fT), Math.abs(e.i - P.f));
+    const keep = (sets.includes(e.set) || e.set === 'open' || e.set === 'closed') && near <= 2.5;
     if (!keep) { P.cache.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image.close?.(); } e.bmp?.close(); }
   }
-  return P.lidSet !== want || Math.abs(P.f - fT) > 1e-3 || P.upq.length > 0;
+  return P.lidSet !== want || Math.abs(P.f - fT) > 1e-3 || P.upq.length > 0 || P.loq.length > 0 || P.loBusy > 0;
 }
 function toggleLid(s) {
   s.lid.open = !s.lid.open;

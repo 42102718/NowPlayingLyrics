@@ -801,6 +801,9 @@ body:not(.focus):has(#cover-wrap.deck-on) #left > :not(#cover-wrap),body:not(.fo
   transform:translate(-50%,-140%);opacity:0;transition:opacity .15s;white-space:nowrap;font-variant-numeric:tabular-nums}
 #deck-tip.show{opacity:1}
 #cover-wrap.deck-on::before,#cover-wrap.deck-on::after{display:none}
+/* 3D 唱盤：像相機拍的照片，四個角落稍微暗一點 (鏡頭暗角)；疊在畫面上、不擋滑鼠 */
+html body #cover-wrap.deck-on::after{content:"";display:block;position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:0;box-shadow:none;
+  background:radial-gradient(120% 110% at 50% 52%,transparent 58%,rgba(0,0,0,.16) 82%,rgba(0,0,0,.32) 100%)}
 @media (max-width:860px){
   body[data-layout="center"] #left{flex-direction:column}
   body[data-layout="center"] #cover-wrap{width:84px}
