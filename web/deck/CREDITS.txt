@@ -1,0 +1,12 @@
+3D 唱盤照片用到的素材 (照片由 Blender 渲染；唱盤本體、喇叭、插座、封套為自製)
+Assets used in the 3D turntable photos (rendered in Blender; turntable, speaker, socket and sleeves are self-made)
+
+CC BY 4.0 (需標註作者 / attribution required)
+- "Antique Book Set" by FrodoUndead — https://sketchfab.com/3d-models/antique-book-set-a7e1164cca004a65ab53ce0e8553586c
+  License: https://creativecommons.org/licenses/by/4.0/ — 用了其中一疊書 (縮放、重新擺放) / one stack used, rescaled and repositioned
+
+CC0 (公眾領域 / public domain)
+- Poly Haven: potted_plant_04, ceramic_vase_03, black_walnut_veneer_02, lythwood_lounge (HDRI), painted_plaster_wall — https://polyhaven.com
+- ambientCG: Fingerprints002, SurfaceImperfections015, Smear001 — https://ambientcg.com
+
+three.js (MIT) — web/vendor/three
