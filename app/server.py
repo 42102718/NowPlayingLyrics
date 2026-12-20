@@ -3139,6 +3139,7 @@ async def ws_handler(request):
     if state["lyrics"]:
         await ws.send_str(json.dumps({"type": "lyrics", **lyr_view(state["lyrics"])}, ensure_ascii=False))
     await ws.send_str(json.dumps(devices_msg(), ensure_ascii=False))
+    await ws.send_str(json.dumps(PERF, ensure_ascii=False))
     if config.get("stage_live"):  # OBS 的舞台畫面一連上就換成舞台目前的效果
         await ws.send_str(json.dumps({"type": "stage_opt", "opt": config["stage_live"]}, ensure_ascii=False))
     if UPDATE.get("available") or UPDATE.get("whatsnew"):
@@ -4112,6 +4113,39 @@ def main_hwnd():
     u = ctypes.windll.user32
     u.FindWindowW.restype = ctypes.c_void_p
     return u.FindWindowW(None, APP_NAME)
+
+
+PERF = {"type": "perf", "game": False, "hidden": False}
+
+
+def perf_state():
+    """3D 唱盤要不要省顯示卡：game = 有全螢幕遊戲在跑 (降解析度、降幀數)；hidden = 主視窗看不到 (最小化、藏起來、
+    或遊戲跟 Hummi 在同一個螢幕上把它蓋住了) → 一格都不畫。"""
+    import screens
+    u = ctypes.windll.user32
+    h = main_hwnd() if window is not None else None   # 沒有主視窗 (只開伺服器、在瀏覽器裡測試)：不要找到別的 Hummi
+    # 找不到主視窗 (還沒建好、在瀏覽器裡測試) → 當作看得到，寧可多畫也不要整個停掉
+    hidden = bool(h) and (not u.IsWindowVisible(ctypes.c_void_p(h)) or bool(u.IsIconic(ctypes.c_void_p(h))))
+    game = bool(screens.fullscreen_app(own=[h] if h else ()))
+    if game and not hidden:
+        fg, _ = screens._fg()
+        if fg and int(fg) != int(h) and u.MonitorFromWindow(ctypes.c_void_p(fg), 2) == u.MonitorFromWindow(ctypes.c_void_p(h), 2):
+            hidden = True
+    return {"type": "perf", "game": game, "hidden": hidden}
+
+
+def perf_loop():
+    """每秒看一次，有變才通知網頁 (3D 唱盤照著調)。"""
+    while not quitting:
+        time.sleep(1)
+        try:
+            st = perf_state()
+            if st != PERF and LOOP is not None:
+                PERF.update(st)
+                asyncio.run_coroutine_threadsafe(broadcast(dict(PERF)), LOOP)
+        except Exception as e:
+            print("[perf]", repr(e))
+            time.sleep(5)
 
 
 def placement_loop():
@@ -5651,6 +5685,7 @@ def main():
             import winchrome
             winchrome.set_placement(main_hwnd(), g, show=not background)
         threading.Thread(target=placement_loop, daemon=True).start()
+        threading.Thread(target=perf_loop, daemon=True).start()
         if config["wallpaper"]["enabled"]:
             threading.Thread(target=sync_wallpaper, daemon=True).start()
         if background:

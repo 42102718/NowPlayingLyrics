@@ -138,7 +138,7 @@ async function build(wrap) {
   const tip = document.createElement('div');
   tip.id = 'deck-tip';
   wrap.appendChild(tip);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: 'low-power' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: 'low-power', preserveDrawingBuffer: true });   // 保留上一格：閒置時只重畫唱片那一塊
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -996,6 +996,13 @@ function frame(now) {
   const s = S;
   s.raf = 0;
   if (!s.active) return;
+  if (PERF().hidden) return;   // 主視窗看不到 (最小化、被全螢幕遊戲蓋住)：一格都不畫；看得到時後端會通知 → kick
+  s.vsync ||= 16.7; s.last ||= 0; s.lastFull ||= 0;
+  // 量螢幕一格多久 (60 / 144 / 240Hz)；沒到該畫的時間就只等下一格 (很便宜，不畫)
+  if (s.tick) { const d = now - s.tick; if (d > 2 && d < 60) s.vsync = d < s.vsync ? s.vsync * 0.7 + d * 0.3 : s.vsync * 0.995 + d * 0.005; }
+  s.tick = now;
+  if (!s.full && s.interval && !(s.drag || s.orbit || s.press || s.knobDrag) && now - s.last < s.interval - s.vsync * 0.5) { s.raf = requestAnimationFrame(frame); return; }
+  const fullFrame = s.full; s.full = false; s.last = now;
   const dt = Math.max(0, Math.min(0.1, (now - s.t) / 1000)); s.t = Math.max(s.t, now);   // 時間不會倒退 (不同來源的時間戳差一點點時，負的 dt 會讓動畫爆掉)
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const approach = (cur, tgt, tau) => calm ? tgt : cur + (tgt - cur) * (1 - Math.exp(-dt / tau));
@@ -1133,19 +1140,82 @@ function frame(now) {
   placeCamera(s);
   if (P) {
     const shKey = `${s.armA.toFixed(4)}|${s.lift.toFixed(3)}|${recK.toFixed(3)}|${ld.k.toFixed(3)}|${keysMoving ? s.t : 0}|${s.cue ? smooth(s.lift).toFixed(3) : ''}`;
-    if (shKey !== s.shKey) { s.shKey = shKey; s.renderer.shadowMap.needsUpdate = true; }
-    s.renderer.clear(); s.renderer.render(P.bgScene, P.bgCam);
-  }
-  s.renderer.render(s.scene, s.camera);
+    const shChanged = shKey !== s.shKey;
+    if (shChanged) { s.shKey = shKey; s.renderer.shadowMap.needsUpdate = true; }
+    // 只剩唱片在轉 (平常播歌時)：畫面上會變的只有唱片和唱臂那一塊，其他地方留著上一格 → 顯示卡少畫八成以上的像素
+    const quiet = !fullFrame && !shChanged && !s.swap && !s.drag && !s.orbit && !keysMoving && L.pos === tgtPos && ld.k === lt && !photoBusy
+      && v.az === v.taz && v.el === v.tel && v.zoom === v.tzoom && s.dirty && now - s.lastFull < 1000;
+    const R = s.renderer;
+    if (quiet) { const d = s.dirty; R.setScissor(d.x, d.y, d.w, d.h); R.setScissorTest(true); }
+    gpuBegin(s);
+    R.clear(); R.render(P.bgScene, P.bgCam);
+    R.render(s.scene, s.camera);
+    gpuEnd(s, quiet ? s.dirty.k : 1);
+    if (quiet) R.setScissorTest(false);
+    else { s.lastFull = now; s.dirty = dirtyRect(s); }
+  } else { gpuBegin(s); s.renderer.render(s.scene, s.camera); gpuEnd(s, 1); }
 
   const busy = s.armA !== tgtA || s.lift !== liftT || s.swap || s.drag || s.orbit || keysMoving
     || L.pos !== tgtPos || Math.abs(led.emissiveIntensity - ledT) > 0.01 || ld.k !== lt
     || photoBusy
     || Math.abs(v.az - v.taz) > 1e-4 || Math.abs(v.el - v.tel) > 1e-4 || Math.abs(v.zoom - v.tzoom) > 1e-4;
-  // 只剩唱片在轉 (平常播歌時)：每兩格畫一次 (約 30 fps)，打遊戲時少佔一半顯示卡；有在操作、動畫時照常 60 fps
-  if (busy || s.vel !== vt) s.raf = requestAnimationFrame(frame);
-  else if (s.vel !== 0) s.raf = requestAnimationFrame(() => { if (S === s && s.active) s.raf = requestAnimationFrame(frame); });
+  // 下一格：有在動 → 最多 60 fps (不跟著 144 / 240Hz 螢幕跑)；只剩唱片在轉 → 30 fps；什麼都沒動 → 不畫
+  // 打遊戲時 (後端偵測到全螢幕遊戲)：45 / 20 fps，把顯示卡讓給遊戲
+  const game = PERF().game;
+  if (busy || s.vel !== vt) { s.interval = 1000 / (game ? 45 : 60); s.raf = requestAnimationFrame(frame); }
+  else if (s.vel !== 0) { s.interval = 1000 / (game ? 20 : 30); s.raf = requestAnimationFrame(frame); }
+  else s.interval = 0;
 }
+
+// 唱片 + 唱臂在畫面上的範圍 (畫布座標，下面是 0)：閒置時只重畫這塊
+function dirtyRect(s) {
+  const W = s.canvas.clientWidth, H = s.canvas.clientHeight, b = new THREE.Box3(), c = new THREE.Vector3();
+  for (const { o } of s.spin) b.expandByObject(o);
+  b.expandByObject(s.pivot);
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  for (let i = 0; i < 8; i++) {
+    c.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(s.camera);
+    const x = (c.x + 1) / 2 * W, y = (c.y + 1) / 2 * H;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const pad = 0.03 * Math.max(W, H);   // 唱臂會微微擺動、陰影在旁邊
+  x0 = Math.max(0, Math.floor(x0 - pad)); y0 = Math.max(0, Math.floor(y0 - pad)); x1 = Math.min(W, Math.ceil(x1 + pad)); y1 = Math.min(H, Math.ceil(y1 + pad));
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, k: (x1 - x0) * (y1 - y0) / (W * H) };
+}
+
+// 效能量測 (除錯用)：hummiDeckStats.start() → 等幾秒 → hummiDeckStats.read()
+// 顯示卡每一格實際花幾毫秒 (EXT_disjoint_timer_query)、每秒畫幾格、平均重畫了畫面的幾成
+const STATS = { on: false };
+function gpuBegin(s) {
+  if (!STATS.on) return;
+  const gl = s.renderer.getContext(), ext = STATS.ext;
+  STATS.frames++;
+  if (!ext || STATS.cur) return;
+  STATS.cur = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, STATS.cur);
+}
+function gpuEnd(s, k) {
+  if (!STATS.on) return;
+  STATS.area += k; if (k < 1) STATS.partial++;
+  const gl = s.renderer.getContext(), ext = STATS.ext;
+  if (ext && STATS.cur) { gl.endQuery(ext.TIME_ELAPSED_EXT); STATS.pending.push(STATS.cur); STATS.cur = null; }
+  if (ext) STATS.pending = STATS.pending.filter(q => {
+    if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) return true;
+    if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) { STATS.gpu += gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; STATS.gpuN++; }
+    gl.deleteQuery(q); return false;
+  });
+}
+window.hummiDeckStats = {
+  start() { Object.assign(STATS, { on: true, t0: performance.now(), frames: 0, partial: 0, area: 0, gpu: 0, gpuN: 0, pending: [], cur: null,
+    ext: S?.renderer.getContext().getExtension('EXT_disjoint_timer_query_webgl2') || null }); kick(); return 'started'; },
+  read() { const sec = (performance.now() - STATS.t0) / 1000;
+    return { seconds: +sec.toFixed(1), fps: +(STATS.frames / sec).toFixed(1), partialFrames: STATS.partial, frames: STATS.frames,
+      avgArea: STATS.frames ? +(STATS.area / STATS.frames).toFixed(3) : 0, gpuMsPerFrame: STATS.gpuN ? +(STATS.gpu / STATS.gpuN).toFixed(3) : null,
+      gpuMsPerSecond: STATS.gpuN ? +(STATS.gpu / STATS.gpuN * STATS.frames / sec).toFixed(2) : null, vsyncMs: +(S?.vsync || 0).toFixed(2),
+      game: !!PERF().game, hidden: !!PERF().hidden, pixelRatio: S?.renderer.getPixelRatio() }; },
+  stop() { STATS.on = false; },
+  _s: () => S,   // 除錯：查效能用
+};
 
 function placeCamera(s) {
   const v = s.view, cam = s.camera, t = s.target;
@@ -1163,13 +1233,18 @@ function placeCamera(s) {
   cam.lookAt(t);
 }
 
-function kick() { if (S && S.active && !S.raf) { S.t = performance.now(); S.raf = requestAnimationFrame(frame); } }
+const PERF = () => window.deckPerf || {};
+function kick(soft) {
+  if (!S || !S.active) return;
+  if (!soft) S.full = true;
+  if (!S.raf && !PERF().hidden) { S.t = performance.now(); S.raf = requestAnimationFrame(frame); }
+}
 
 function resize() {
   const s = S; if (!s) return;
   const w = s.canvas.clientWidth, h = s.canvas.clientHeight;
   if (!w || !h) return;
-  s.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  s.renderer.setPixelRatio(PERF().game ? 1 : Math.min(devicePixelRatio || 1, 2));   // 打遊戲時 1 倍解析度 (少畫一半以上的像素)
   s.renderer.setSize(w, h, false);
   if (s.photo) {
     // 照片等比例放進視窗 (不裁切)，鏡頭的畫面範圍對齊照片：即時畫的零件才會剛好疊在照片上
@@ -1582,7 +1657,7 @@ function poll() {
   }
   if (++pollN % 5 === 0) applyAccent(s);
   // 播放中唱臂一直跟著進度在走；暫停時不用畫
-  if (s.playing) kick();
+  if (s.playing) kick(true);
 }
 
 let loading = null, want = false, timer = 0;
@@ -1591,7 +1666,11 @@ const coverBg = on => document.getElementById('bg')?.classList.toggle('deck-cove
 export function start() {
   want = true;
   const wrap = document.getElementById('cover-wrap');
+  // 主頁每次收到播放狀態 (一秒好幾次) 都會再叫一次 start：已經在跑就什麼都不做
+  // (以前每次都重做歌詞圖、重算大小，每一格都在重新上傳貼圖給顯示卡)
+  if (S && S.active) return Promise.resolve();
   clearInterval(timer); timer = setInterval(poll, 200);
+  if (loading && !S) return loading;
   if (S) { S.active = true; wrap.classList.add('deck-on'); coverBg(!!S.photo); resize(); setArt(S); syncPlaying(S); applyAccent(S); S.lyr.dirty = true; kick(); return Promise.resolve(); }
   if (loading) return loading;
   loading = build(wrap).then(s => {
@@ -1606,7 +1685,14 @@ export function start() {
     new MutationObserver(() => setArt(S)).observe(img, { attributes: true, attributeFilter: ['src'] });
     new ResizeObserver(resize).observe(wrap);
     wire(s);
-    document.addEventListener('visibilitychange', kick);
+    document.addEventListener('visibilitychange', () => kick());
+    let perfKey = '';
+    window.addEventListener('deckperf', () => {
+      const k = `${!!PERF().game}|${!!PERF().hidden}`; if (k === perfKey || !S) return;
+      const gameChanged = perfKey.split('|')[0] !== k.split('|')[0]; perfKey = k;
+      if (PERF().hidden) { if (S.raf) cancelAnimationFrame(S.raf); S.raf = 0; return; }
+      S.dispKey = ''; if (gameChanged) resize(); kick();
+    });
     S.active = want;
     if (want) { wrap.classList.add('deck-on'); coverBg(!!S.photo); }
     resize(); setArt(S); applyAccent(S); poll(); kick();

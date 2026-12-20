@@ -2243,6 +2243,7 @@ function connect(){
     if (m.type === 'viz'){ onViz(m); return; }
     if (m.type === 'queue'){ onQueue(m); return; }
     if (m.type === 'volume'){ onVolume(m); if (performance.now() - volDrag > 400) showVolOsd(); return; }
+    if (m.type === 'perf') { window.deckPerf = { game: !!m.game, hidden: !!m.hidden }; window.dispatchEvent(new Event('deckperf')); return; }
     if (m.type === 'state') onState(m);
     else if (m.type === 'aligned'){ if (m.track_id === track?.track_id) Align.msg(m); }
     else if (m.type === 'autoalign'){ aaListening = m.state === 'listening' ? m.track_id : (aaListening === m.track_id ? null : aaListening); aaShow(); }
