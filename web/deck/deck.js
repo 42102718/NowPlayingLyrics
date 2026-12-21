@@ -460,7 +460,7 @@ async function build(wrap) {
       prox(new THREE.BoxGeometry(1.9, 0.76, 0.6), [0, 0.04, -0.3]);                                   // 木櫃
       // 靠牆的封套：Blender 裡正面四個角的位置 (左上、右上、左下、右下)
       const sg = new THREE.BufferGeometry();
-      sg.setAttribute('position', new THREE.Float32BufferAttribute([0.4798, 0.4156, 0.2999, 0.7786, 0.3547, 0.3747, 0.5407, 0.3459, -0.0002, 0.8395, 0.285, 0.0746], 3));
+      sg.setAttribute('position', new THREE.Float32BufferAttribute([0.4798, 0.4061, 0.2999, 0.7786, 0.3452, 0.3747, 0.5407, 0.3364, -0.0002, 0.8395, 0.2755, 0.0746], 3));
       sg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0, 0, 1, 0], 2));
       sg.setIndex([0, 2, 1, 2, 3, 1]); sg.computeVertexNormals();
       const sl = prox(sg, [0, 0, 0]);
@@ -584,6 +584,12 @@ async function build(wrap) {
         const recN = record.getObjectByName('Record'), recM = recN?.userData.real || recN?.material;   // 平常是照片材質，真的材質收在 userData.real
         if (recM?.isMeshStandardMaterial) { recM.color.setHex(0x16110c); recM.roughness = 0.85; recM.clearcoat = 0.25;
           recM.envMap = scene.environment; recM.envMapRotation.set(0, Math.PI / 2, 0); recM.envMapIntensity = lidOpen ? 0.4 : 1.0; recM.userData.envFollow = true; }   // 關蓋的全景是在蓋子裡拍的，比較暗，要多一點
+        // 唱臂的金屬：Blender 裡是拉絲鋁 (各向異性反射)；粗糙度 0.28 在網頁上會把房間全景糊成一片白 (配重像塑膠) → 亮面一點、暗一點、拉絲
+        const armDone = new Set();
+        swing.traverse(n => { const m = n.isMesh && n.material; if (!m?.isMeshPhysicalMaterial || armDone.has(m)) return; armDone.add(m);
+          if (m.metalness === 1 && Math.abs(m.roughness - 0.28) < 1e-3) { m.roughness = 0.16; m.anisotropy = 0.85; m.color.setHex(0x9a9ba0); }
+          else if (n.name === 'Arm_Tube') { m.roughness = 0.1; m.color.setHex(0xb0b0b4); }
+          if (m.metalness === 1) m.envMapIntensity = 0.55; });   // 全景裡最亮的是燈照到的牆：整片映上去配重會白成一塊
         if (lidRefl) { lidRefl.envMap = scene.environment; lidRefl.envMapRotation.set(0, Math.PI / 2, 0); lidRefl.envMapIntensity = LID_REFL[lidOpen ? 1 : 0]; }
         scene.environmentRotation.set(0, Math.PI / 2, 0); scene.environmentIntensity = ROOM_ENV;
         sun.intensity = ROOM_SUN; hemi.intensity = 0; rim.intensity = 0;   // 燈都在全景裡了；不要主題色的光 (真的房間裡沒有紫光)
@@ -716,10 +722,12 @@ function setArt(s, force) {
   if (m.map) { m.map.dispose(); m.map = null; }
   if (key) {
     // 先畫到 canvas 再上傳：直接拿 <img> 上傳有時會失敗 (WebGL INVALID_OPERATION)，標籤變成一片黑
-    const cv = document.createElement('canvas'); cv.width = cv.height = 512;
-    cv.getContext('2d').drawImage(img, 0, 0, 512, 512);
+    // 封面也印在靠牆的封套上 (畫面上很大)：用原圖的解析度 (最多 1024)，不然封套上的圖是糊的
+    const N = Math.min(1024, Math.max(512, img.naturalWidth));
+    const cv = document.createElement('canvas'); cv.width = cv.height = N;
+    const g2 = cv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(img, 0, 0, N, N);
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     m.map = tex; m.color.set(0xffffff);
   } else m.color.set(0x4b3a8c);
   m.needsUpdate = true;
@@ -969,10 +977,13 @@ function drawVolume(s) {
   g.lineCap = 'round';
   for (let i = 0; i <= 20; i++) {
     const a = a0 + KNOB_SPAN * i / 20, on = v != null && i / 20 <= k + 1e-6;
-    g.strokeStyle = on ? accentHex(s) : 'rgba(255,255,255,0.18)'; g.lineWidth = N * 0.022;
-    g.shadowColor = accentHex(s); g.shadowBlur = on ? N * 0.03 : 0;
+    // 刻度本身照片裡就有 (印在面板上的白色刻度)：這裡只畫「亮著的」那幾格，像刻度底下透出來的小燈，不要再疊一圈發光的白點
+    if (!on) continue;
+    g.globalAlpha = 0.55; g.strokeStyle = accentHex(s); g.lineWidth = N * 0.016;
+    g.shadowColor = accentHex(s); g.shadowBlur = N * 0.012;
     g.beginPath(); g.moveTo(cx + Math.cos(a) * r * 0.86, cx + Math.sin(a) * r * 0.86); g.lineTo(cx + Math.cos(a) * r, cx + Math.sin(a) * r); g.stroke();
   }
+  g.globalAlpha = 1;
   t.needsUpdate = true;
   kick();
 }
@@ -1217,6 +1228,18 @@ window.hummiDeckStats = {
   _s: () => S,   // 除錯：查效能用
 };
 
+// 載入後先把「之後才會用到」的著色器編好 (第一次開關蓋子、第一次換唱片時，編譯會卡住畫面 0.2 秒)
+function warmUp(s) {
+  if (!s || !s.active) return;
+  const vis = [], tmp = [];
+  for (const o of [...(s.lidParts || []), ...(s.tints || [])]) { vis.push([o, o.visible]); o.visible = true; }
+  const nm = s.nrMeshes?.[0];
+  if (NRMAT && nm) { const m = new THREE.Mesh(nm.geometry, NRMAT); m.matrixAutoUpdate = false; nm.updateWorldMatrix(true, false); m.matrix.copy(nm.matrixWorld); s.scene.add(m); tmp.push(m); }
+  try { s.renderer.compile(s.scene, s.camera); } catch (e) { console.warn('[deck] warm-up', e); }
+  for (const [o, v] of vis) o.visible = v;
+  for (const m of tmp) m.removeFromParent();
+}
+
 function placeCamera(s) {
   const v = s.view, cam = s.camera, t = s.target;
   let dist;
@@ -1335,9 +1358,14 @@ function showPhotos(s, want, fN, next, lidE) {
   const P = s.photo, R = s.renderer, n = P.meta.frames.length;
   const fT = Math.max(0, Math.min(n - 1, P.center + s.view.taz / P.step)), sets = [...new Set(['none', P.lidSet, want, next].filter(Boolean))];
   pumpLo(R, P, sets);
+  // 停下來了沒：角度到了、而且滑鼠 0.15 秒沒再轉。轉動途中只用小圖，大圖一張 1~2 千萬像素，
+  // 邊轉邊載邊上傳 (以前 7 秒傳了 1.5 GB) 每一格都會卡住畫面 → 停下來才載、才上傳
+  const now = performance.now();
+  if (s.view.taz !== P.lastTaz) { P.lastTaz = s.view.taz; P.tazT = now; }
+  const settled = Math.abs(P.f - fT) < 1e-3 && now - (P.tazT || 0) > 150;
   // 排隊上傳大圖：先傳離要停下來的角度最近的那張
   P.upq = P.upq.filter(e => P.cache.get(e.set + e.i) === e);
-  if (P.upq.length) {
+  if (P.upq.length && settled) {
     const cost = e => Math.abs(e.i - fT) - (e.set === 'none' || e.set === want ? 0.5 : 0);
     let best = 0; for (let k = 1; k < P.upq.length; k++) if (cost(P.upq[k]) < cost(P.upq[best])) best = k;
     uploadPhoto(R, P, P.upq.splice(best, 1)[0]);
@@ -1354,9 +1382,8 @@ function showPhotos(s, want, fN, next, lidE) {
   }
   // 角度：下一個位置有照片 (小圖也可以) 就往前走
   if (ready('none', fN) && ready(P.lidSet, fN)) P.f = fN;
-  // 大圖：只載要停下來的角度 (和它兩邊)；快到了或已經停下來，現在這兩張也要
-  for (const set of sets) for (let j = Math.round(fT) - 1; j <= Math.round(fT) + 1; j++) needPhoto(R, P, set, j);
-  if (Math.abs(P.f - fT) < 1.5) for (const set of ['none', P.lidSet].filter(Boolean)) { needPhoto(R, P, set, Math.floor(P.f)); needPhoto(R, P, set, Math.ceil(P.f)); }
+  // 大圖：停下來之後才載，只載現在這個角度要用的 (沒蓋子的 + 現在這組蓋子)
+  if (settled) for (const set of ['none', P.lidSet || want].filter(Boolean)) { needPhoto(R, P, set, Math.floor(fT)); needPhoto(R, P, set, Math.ceil(fT)); }
   const i0 = Math.min(n - 2, Math.floor(P.f)), w = P.f - i0;
   const okB = !!T('none', i0 + 1) && (!P.lidSet || !!T(P.lidSet, i0 + 1));
   const ia = T('none', i0) ? i0 : i0 + 1, ib = okB ? i0 + 1 : i0;
@@ -1409,15 +1436,16 @@ function showPhotos(s, want, fN, next, lidE) {
     if (sh && lw > 0) { N.nla.value = nr(sh, ia); N.nlb.value = nr(sh, ib); }
     P.nrReady = !!(N.na.value && N.nb.value && (!(sh && lw > 0) || (N.nla.value && N.nlb.value)));
   }
-  // 另一組蓋子 (開 / 關) 也留要停下來的角度那幾張：按下開關蓋子，停下來時馬上就有照片接手
-  for (const set of ['open', 'closed']) for (let j = Math.round(fT) - 1; j <= Math.round(fT) + 1; j++) needPhoto(R, P, set, j);
+  // 另一組蓋子 (開 / 關)：現在這幾張大圖都好了、而且停著，才預先載同角度那張 (按下開關蓋子，停下來時馬上有照片接手)
+  if (settled && !P.upq.length && [...P.cache.values()].every(e => e.tex && !e.loading)) for (const set of ['open', 'closed']) needPhoto(R, P, set, Math.round(fT));
   // 大圖：離要停的角度、或現在的角度太遠的釋放 (小圖全部留著)
   for (const [k, e] of P.cache) {
     const near = Math.min(Math.abs(e.i - fT), Math.abs(e.i - P.f));
-    const keep = (sets.includes(e.set) || e.set === 'open' || e.set === 'closed') && near <= 2.5;
+    const keep = (sets.includes(e.set) || e.set === 'open' || e.set === 'closed') && near <= 1.5;
     if (!keep) { P.cache.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image.close?.(); } e.bmp?.close(); }
   }
-  return P.lidSet !== want || Math.abs(P.f - fT) > 1e-3 || P.upq.length > 0 || P.loq.length > 0 || P.loBusy > 0;
+  return P.lidSet !== want || Math.abs(P.f - fT) > 1e-3 || P.upq.length > 0 || P.loq.length > 0 || P.loBusy > 0
+    || !settled;   // 剛停下來、還在等那 0.15 秒：繼續跑，時間到才會開始載大圖
 }
 function toggleLid(s) {
   s.lid.open = !s.lid.open;
@@ -1697,6 +1725,7 @@ export function start() {
     if (want) { wrap.classList.add('deck-on'); coverBg(!!S.photo); }
     resize(); setArt(S); applyAccent(S); poll(); kick();
     if (want) showHint(S);
+    setTimeout(() => warmUp(S), 2500);   // 照片先載好、畫面穩了再編
   }).catch(e => {
     console.warn('[deck] 3D 唱盤載入失敗，改用一般版面', e);
     document.getElementById('deck-canvas')?.remove();
