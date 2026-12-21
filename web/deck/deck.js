@@ -13,7 +13,7 @@ import { RGBELoader } from '/vendor/three/RGBELoader.js';
 
 window.deckLoaded = true;
 const RPM = 100 / 3;
-const PARK = THREE.MathUtils.degToRad(22.5); // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少 (正上方看剛好落在架子的托槽上)
+let PARK = THREE.MathUtils.degToRad(26);   // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少 (載入模型後照托槽的位置重算)
 const LIFT = 0.016;                           // 唱臂抬起 (弧度，唱針離開唱片約 4 mm)
 const LABEL_R = 0.0498, REC_R = 0.1515;
 const R_OUT = 0.1445, R_IN = 0.062;           // 有溝紋的範圍：歌從外圈 R_OUT 播到內圈 R_IN
@@ -215,8 +215,42 @@ async function build(wrap) {
   const recTop = new THREE.Box3().setFromObject(record).max.y;
   const recWorld0 = recC.clone();
 
-  // 唱臂角度 ↔ 唱針離唱片中心多遠：從架上往內掃一遍建表 (只取一路變小的那段)
+  // 唱臂收在架上：用模型量 (不用猜角度) —— 唱臂管要剛好從托槽正上方經過，放下來時管底貼著托槽的墊子
   const setPivot = a => { pivot.quaternion.copy(pivotQ0).premultiply(new THREE.Quaternion().setFromAxisAngle(UP, a)); pivot.updateMatrixWorld(true); };
+  let restDrop = 0;
+  {
+    const tube = nodes['Arm Tube'], pad = nodes['Arm Rest Pad'];
+    if (tube?.isMesh && pad) {
+      scene.updateMatrixWorld(true);
+      const pw = new THREE.Vector3(); pivot.getWorldPosition(pw);
+      const padB = new THREE.Box3().setFromObject(pad), pc = padB.getCenter(new THREE.Vector3());
+      const pos = tube.geometry.attributes.position, v = new THREE.Vector3();
+      let fd = -1, ymin = 1e9, ymax = -1e9; const pts = [];
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(tube.matrixWorld); pts.push(v.clone());
+        fd = Math.max(fd, Math.hypot(v.x - pw.x, v.z - pw.z));
+        ymin = Math.min(ymin, v.y); ymax = Math.max(ymax, v.y);
+      }
+      // 管子尾端那一圈的中心 (取最遠的單一點會偏到管壁上，角度差 1 度)
+      const ring = pts.filter(q => Math.hypot(q.x - pw.x, q.z - pw.z) > fd - 0.006), far = new THREE.Vector3();
+      ring.forEach(q => far.add(q)); far.divideScalar(ring.length);
+      const angOf = q => Math.atan2(-(q.z - pw.z), q.x - pw.x);
+      let a = angOf(pc) - angOf(far); a = Math.atan2(Math.sin(a), Math.cos(a));
+      if (Math.abs(a) < 0.8) PARK = a;
+      // 抬起 / 放下是繞 Arm Swing 的 Z 軸轉：量轉一點點，托槽那一點會降多少，算出要放下的角度
+      setPivot(PARK); swing.updateMatrixWorld(true);
+      const r = Math.hypot(pc.x - pw.x, pc.z - pw.z), dir = Math.atan2(-(pc.z - pw.z), pc.x - pw.x);
+      const tp = new THREE.Vector3(pw.x + Math.cos(dir) * r, (ymin + ymax) / 2, pw.z - Math.sin(dir) * r);
+      const tl = swing.worldToLocal(tp.clone()), yAt = ang => {
+        swing.quaternion.copy(swingQ0).multiply(new THREE.Quaternion().setFromAxisAngle(Z, ang)); swing.updateMatrixWorld(true);
+        return swing.localToWorld(tl.clone()).y; };
+      const slope = (yAt(0) - yAt(-0.01)) / 0.01;
+      const gap = (ymin + ymax) / 2 - (ymax - ymin) / 2 - padB.max.y;   // 管底 - 墊子上緣
+      swing.quaternion.copy(swingQ0); swing.updateMatrixWorld(true);
+      if (slope > 1e-4 && gap > 0 && gap < 0.01) restDrop = gap / slope;
+    }
+  }
+  // 唱臂角度 ↔ 唱針離唱片中心多遠：從架上往內掃一遍建表 (只取一路變小的那段)
   const table = [], p = new THREE.Vector3();
   for (let a = PARK; a > -0.8; a -= 0.004) {
     setPivot(a); diamond.getWorldPosition(p);
@@ -236,7 +270,7 @@ async function build(wrap) {
   label.receiveShadow = true;
   record.add(label);
   // 唱片 (含標籤) 用自己的一份材質，換歌淡出時不會連帶別的零件一起變透明
-  const recMats = [];
+  const recMats = [], armMats = [];   // armMats：唱臂的材質 (自己帶全景，蓋子開 / 關時跟著換)
   record.traverse(n => { if (n.isMesh) { n.material = n.material.clone(); recMats.push(n.material); } });
 
   // ── 防塵蓋 (Blender 做的煙燻壓克力，後緣鉸鏈，打開 78 度)：歌詞印在蓋子內側 ──
@@ -585,13 +619,27 @@ async function build(wrap) {
         if (recM?.isMeshStandardMaterial) { recM.color.setHex(0x0c0a09); recM.roughness = 0.4; recM.clearcoat = 0.15; recM.specularIntensity = 0.3;
           recM.envMap = scene.environment; recM.envMapRotation.set(0, Math.PI / 2, 0); recM.envMapIntensity = lidOpen ? 0.4 : 1.0; recM.userData.envFollow = true; }   // 關蓋的全景是在蓋子裡拍的，比較暗，要多一點
         // 唱臂的金屬：Blender 裡是拉絲鋁 (各向異性反射)；粗糙度 0.28 在網頁上會把房間全景糊成一片白 (配重像塑膠) → 亮面一點、暗一點、拉絲
-        const armDone = new Set();
-        swing.traverse(n => { const m = n.isMesh && n.material; if (!m?.isMeshPhysicalMaterial || armDone.has(m)) return; armDone.add(m);
-          if (m.metalness === 1 && Math.abs(m.roughness - 0.28) < 1e-3) { m.roughness = 0.16; m.anisotropy = 0.85; m.color.setHex(0x9a9ba0); }
-          else if (n.name === 'Arm_Tube') { m.roughness = 0.1; m.color.setHex(0xb0b0b4); }
-          if (m.metalness === 1) m.envMapIntensity = 0.55;
-          // 唱頭的紅色外殼：原本是很飽和的番茄紅 (像玩具)；真的唱頭是深一點的酒紅、亮面烤漆
-          if (n.name === 'Stylus_Housing' || n.name === 'Stylus_Grip') { m.color.setHex(0x3a0508); m.roughness = 0.3; m.clearcoat = 0.25; m.clearcoatRoughness = 0.1; m.envMapIntensity = 0.35; m.specularIntensity = 0.5; } });   // 唱頭：反光太強會把紅色洗成粉紅
+        // 數值是跟 Blender 同角度、唱臂一起拍的參考圖逐項對出來的 (SHOW_LIVE=1)：
+        //  · Blender 用 AgX「Medium High Contrast」，網頁的 AgX 沒有這個 → 唱臂的材質在色調映射前自己加對比 (log 空間 ×1.4)，
+        //    不然反射一片灰白、像塑膠
+        //  · 配重的端面是拉絲鋁，Blender 裡反射被刷紋抹成均勻的灰；網頁做不出圓形刷紋 → 降一點金屬度、粗一點，得到同樣的灰
+        //  · 唱頭外殼：Blender 的顏色 (0.55, 0.02, 0.04 線性) 加上同樣的對比，就不會洗成粉紅
+        const armK = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <tonemapping_fragment>',
+          'gl_FragColor.rgb = 0.18 * pow(max(gl_FragColor.rgb, vec3(1e-6)) / 0.18, vec3(1.4));\n#include <tonemapping_fragment>'); };
+        const armDone = new Map(); armMats.length = 0;
+        swing.traverse(n => { if (!n.isMesh || !n.material?.isMeshPhysicalMaterial) return;
+          let m = n.material;
+          const cw = n.name === 'Counterweight' || n.name === 'Collar_Lock_Ring';
+          if (cw) { if (!armDone.has('cw')) armDone.set('cw', m.clone()); m = n.material = armDone.get('cw'); }
+          if (armDone.get(m.uuid)) return; armDone.set(m.uuid, true);
+          if (cw) { m.color.setRGB(0.8, 0.8, 0.82); m.metalness = 0.7; m.roughness = 0.3; m.anisotropy = 0; m.envMapIntensity = 0.18; }
+          else if (n.name === 'Arm_Tube') { m.color.setRGB(0.92, 0.92, 0.93); m.roughness = 0.06; m.envMapIntensity = 0.2; }
+          else if (m.metalness === 1 && m.anisotropy > 0 || Math.abs(m.roughness - 0.28) < 1e-3 && m.metalness === 1) { m.color.setRGB(0.8, 0.8, 0.82); m.roughness = 0.16; m.anisotropy = 0.85; m.envMapIntensity = 0.2; }
+          else if (n.name === 'Stylus_Housing' || n.name === 'Stylus_Grip') { m.color.setRGB(0.5, 0.015, 0.03); m.roughness = 0.35; m.clearcoat = 0.3; m.clearcoatRoughness = 0.05; m.envMapIntensity = 0.15; m.specularIntensity = 1; }
+          else if (n.name === 'Headshell' || n.name === 'Cartridge') m.envMapIntensity = 0.5;
+          else return;
+          m.envMap = scene.environment; m.envMapRotation.set(0, Math.PI / 2, 0); armMats.push(m);
+          m.onBeforeCompile = armK; m.customProgramCacheKey = () => 'armK'; m.needsUpdate = true; });
         if (lidRefl) { lidRefl.envMap = scene.environment; lidRefl.envMapRotation.set(0, Math.PI / 2, 0); lidRefl.envMapIntensity = LID_REFL[lidOpen ? 1 : 0]; }
         scene.environmentRotation.set(0, Math.PI / 2, 0); scene.environmentIntensity = ROOM_ENV;
         sun.intensity = ROOM_SUN; hemi.intensity = 0; rim.intensity = 0;   // 燈都在全景裡了；不要主題色的光 (真的房間裡沒有紫光)
@@ -681,9 +729,9 @@ async function build(wrap) {
   // 鏡頭繞著整台 (含打開的蓋子) 的中心轉
   const target = photo ? new THREE.Vector3(...photo.meta.target) : new THREE.Vector3(pc.x, pb.max.y + 0.134, pc.z - 0.03);
 
-  return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, label, box, hemi, rim, diamond,
+  return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, restDrop, label, box, hemi, rim, diamond,
            nrMeshes: spin.filter(x => x.o !== record).flatMap(x => { const a = []; x.o.traverse(n => { if (n.isMesh) a.push(n); }); return a; }),
-           record, recWorld0, recMats, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
+           record, recWorld0, recMats, armMats, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
            lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, tints, lidCtrl, roomEnvs, lidRefl,
            lid: { open: lidOpen, k: lidOpen ? 1 : 0 }, cue, wallLyric, wallCv, recShadow, mark, lyric, slipmat: nodes['Slipmat'], hover: null,
            ang: 0, vel: 0, armA: PARK, lift: 1, t: performance.now(), raf: 0, active: true, playing: false,
@@ -1032,7 +1080,7 @@ function frame(now) {
   let recK = 0;
   const sw = s.swap;
   if (sw) {
-    const clear = s.armA >= PARK - 0.01 && s.lift === 1 && Math.abs(s.vel) < 0.02;   // 唱臂收回架上、轉盤停了，才拿唱片
+    const clear = s.armA >= PARK - 0.01 && (s.lift === 1 || s.rest === 1) && Math.abs(s.vel) < 0.02;   // 唱臂收回架上、轉盤停了，才拿唱片
     sw.wt = (sw.wt || 0) + dt;
     const nrOk = !s.photo || s.photo.nrReady || sw.wt > 3;   // 沒有唱片的照片好了才拿 (最多等 3 秒)
     if (sw.phase === 'wait' && (clear || calm) && nrOk) sw.phase = 'out';
@@ -1058,22 +1106,25 @@ function frame(now) {
   else if (s.playing) { tgtA = tgtPlay; wantDown = true; }
   else { tgtA = PARK; wantDown = false; }
   const far = Math.abs(tgtA - s.armA) > 0.006;
-  const liftT = wantDown && !far ? 0 : 1;
+  // 回到架上：放下來靠在托槽上 (真的唱盤收好時唱臂是躺在托槽裡，不是懸在半空)
+  const parkHere = !s.drag && tgtA === PARK && !far;
+  const liftT = parkHere || (wantDown && !far) ? 0 : 1, restT = parkHere ? 1 : 0;
   const stepTo = (cur, tgt, sec) => calm ? tgt : (tgt > cur ? Math.min(tgt, cur + dt / sec) : Math.max(tgt, cur - dt / sec));
   s.lift = stepTo(s.lift, liftT, liftT ? 0.28 : 0.4);
+  s.rest = stepTo(s.rest || 0, restT, 0.4);
   if (s.drag) s.armA = approach(s.armA, tgtA, 0.05);
-  else if (!far || s.lift === 1) {
+  else if (!far || (s.lift === 1 && !s.rest)) {
     // 要移很遠就先抬起來再移 (等抬好了才動)；跟著進度的小移動直接走
     const d = tgtA - s.armA, v = Math.min(0.9, Math.abs(d) * 5 + 0.05) * dt;
     s.armA = calm || Math.abs(d) <= v ? tgtA : s.armA + Math.sign(d) * v;
   }
   // 真的唱盤唱針在溝裡會跟著唱片動：中心孔一點點偏心 → 唱臂每轉一圈左右擺一下；唱片微微翹 → 唱臂每轉一圈上下起伏兩下
   // (幅度很小，看得出來在動但不會晃眼)；唱針放下、轉速穩了才有
-  const ride = s.lift === 0 && !s.drag && !s.swap ? Math.min(1, Math.abs(s.vel) / (RPM / 60 * 2 * Math.PI)) : 0;
+  const ride = s.lift === 0 && !s.rest && !s.drag && !s.swap ? Math.min(1, Math.abs(s.vel) / (RPM / 60 * 2 * Math.PI)) : 0;
   s.ride = calm ? 0 : approach(s.ride || 0, ride, 0.4);
   const wob = s.ride * 0.003 * Math.sin(s.ang + 0.7), bob = s.ride * 0.0005 * (1 - Math.cos(2 * s.ang)) * (0.8 + 0.2 * Math.sin(3 * s.ang + 1.3));   // 只往上 (唱針不會陷進唱片)
   s.pivot.quaternion.copy(s.pivotQ0).premultiply(new THREE.Quaternion().setFromAxisAngle(UP, s.armA + wob));
-  s.swing.quaternion.copy(s.swingQ0).multiply(new THREE.Quaternion().setFromAxisAngle(Z, LIFT * smooth(s.lift) + bob));
+  s.swing.quaternion.copy(s.swingQ0).multiply(new THREE.Quaternion().setFromAxisAngle(Z, LIFT * smooth(s.lift) - s.restDrop * smooth(s.rest) + bob));
 
   // 按鍵按下去 / 彈回來
   let keysMoving = false;
@@ -1152,7 +1203,7 @@ function frame(now) {
   v.az = approach(v.az, v.taz, 0.12); v.el = approach(v.el, v.tel, 0.12); v.zoom = approach(v.zoom, v.tzoom, 0.15);
   placeCamera(s);
   if (P) {
-    const shKey = `${s.armA.toFixed(4)}|${s.lift.toFixed(3)}|${recK.toFixed(3)}|${ld.k.toFixed(3)}|${keysMoving ? s.t : 0}|${s.cue ? smooth(s.lift).toFixed(3) : ''}`;
+    const shKey = `${s.armA.toFixed(4)}|${s.lift.toFixed(3)}|${(s.rest || 0).toFixed(3)}|${recK.toFixed(3)}|${ld.k.toFixed(3)}|${keysMoving ? s.t : 0}|${s.cue ? smooth(s.lift).toFixed(3) : ''}`;
     const shChanged = shKey !== s.shKey;
     if (shChanged) { s.shKey = shKey; s.renderer.shadowMap.needsUpdate = true; }
     // 只剩唱片在轉 (平常播歌時)：畫面上會變的只有唱片和唱臂那一塊，其他地方留著上一格 → 顯示卡少畫八成以上的像素
@@ -1168,7 +1219,7 @@ function frame(now) {
     else { s.lastFull = now; s.dirty = dirtyRect(s); }
   } else { gpuBegin(s); s.renderer.render(s.scene, s.camera); gpuEnd(s, 1); }
 
-  const busy = s.armA !== tgtA || s.lift !== liftT || s.swap || s.drag || s.orbit || keysMoving
+  const busy = s.armA !== tgtA || s.lift !== liftT || (s.rest || 0) !== restT || s.swap || s.drag || s.orbit || keysMoving
     || L.pos !== tgtPos || Math.abs(led.emissiveIntensity - ledT) > 0.01 || ld.k !== lt
     || photoBusy
     || Math.abs(v.az - v.taz) > 1e-4 || Math.abs(v.el - v.tel) > 1e-4 || Math.abs(v.zoom - v.tzoom) > 1e-4;
@@ -1323,13 +1374,19 @@ function needPhoto(renderer, P, set, i) {
   else if (e.gen !== P.gen && !e.loading && !e.bmp) load(e);   // 視窗大小變了：背景重載，舊的照片先繼續用
   return e;
 }
-// 低解析度的照片：每個角度都先載一份小的 (75 張加起來不到 100 MB)
+// 轉動用的照片：每個角度都先載一份中等大小的
 // 照片每 1 度一張、左右轉每秒最多 30 度 = 每秒要換 30 張；大圖一格只能上傳一張，跟不上就會停下來等 → 卡頓
-// 所以轉動途中用小圖 (在動的時候看不出差別)，大圖只載要停下來的那個角度
-const LO_W = 800;
+// 所以轉動途中用這份，大圖只載要停下來的那個角度
+// 以前是 800 寬：視窗上被放大 2.7 倍，一轉就整片糊掉 → 1440 寬 (放大 1.5 倍左右)；
+// 只留「沒蓋子」和現在這組蓋子 (50 張約 290 MB 顯示記憶體)，另一組蓋子的用到才載
+const LO_W = 1440;
 function pumpLo(R, P, sets) {
   const n = P.meta.frames.length;
-  for (let k = 0; k < 4 && P.loq.length; k++) {   // 小圖上傳很快，一格可以傳好幾張
+  // 用不到的那組蓋子 (例如蓋子打開時「關上」那組)：釋放 (蓋子在動的時候兩組都要用，不釋放)
+  if (P.lidSet) for (const [k, e] of P.lo) if (!sets.some(set => k.startsWith(set) && /^\d+$/.test(k.slice(set.length)))) {
+    P.lo.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image?.close?.(); } e.bmp?.close?.();
+  }
+  for (let k = 0; k < 1 && P.loq.length; k++) {   // 一張約 6 MB：一格只傳一張 (一次傳好幾張會卡一下)
     const e = P.loq.shift(); if (P.lo.get(e.key) !== e) { e.bmp.close(); continue; }
     const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
     t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); e.tex = t; e.bmp = null;
@@ -1345,7 +1402,7 @@ function pumpLo(R, P, sets) {
     const [set, j] = best, key = set + j, e = { key, tex: null }; P.lo.set(key, e); P.loBusy++;
     const th = Math.round(LO_W * P.meta.h / P.meta.w);
     fetch(`/deck/room_${set}_${String(j).padStart(2, '0')}.webp`).then(r => r.blob())
-      .then(b => createImageBitmap(b, { imageOrientation: 'flipY', resizeWidth: LO_W, resizeHeight: th, resizeQuality: 'medium' }))
+      .then(b => createImageBitmap(b, { imageOrientation: 'flipY', resizeWidth: LO_W, resizeHeight: th, resizeQuality: 'high' }))
       .then(bmp => { P.loBusy--; e.bmp = bmp; P.loq.push(e); kick(); })
       .catch(() => { P.loBusy--; setTimeout(() => { if (P.lo.get(key) === e) { P.lo.delete(key); kick(); } }, 1000); });
   }
@@ -1380,7 +1437,7 @@ function showPhotos(s, want, fN, next, lidE) {
   if (P.lidSet !== want && (!want || ready(want, P.f))) {
     P.lidSet = want;
     const env = want && s.roomEnvs?.[want];
-    if (env) { s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env; for (const m of s.recMats) if (m.userData.envFollow) { m.envMap = env; m.envMapIntensity = want === 'open' ? 0.4 : 1.0; } }   // 金屬反射：蓋子開 / 關的那張全景
+    if (env) { s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env; for (const m of s.recMats) if (m.userData.envFollow) { m.envMap = env; m.envMapIntensity = want === 'open' ? 0.4 : 1.0; } for (const m of s.armMats) m.envMap = env; }   // 金屬反射：蓋子開 / 關的那張全景
   }
   // 角度：下一個位置有照片 (小圖也可以) 就往前走
   if (ready('none', fN) && ready(P.lidSet, fN)) P.f = fN;
@@ -1708,7 +1765,7 @@ export function start() {
     syncPlaying(s);
     s.songKey = host()?.key() || '';
     s.armA = s.playing ? angForR(s, rForProgress(progress())) : PARK;
-    s.lift = s.playing ? 0 : 1;
+    s.lift = 0; s.rest = s.playing ? 0 : 1;   // 沒在播：唱臂躺在托槽上
     new MutationObserver(() => syncPlaying(S)).observe(wrap, { attributes: true, attributeFilter: ['class'] });
     const img = document.getElementById('cover');
     img.addEventListener('load', () => setArt(S));
