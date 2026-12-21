@@ -13,7 +13,8 @@ import { RGBELoader } from '/vendor/three/RGBELoader.js';
 
 window.deckLoaded = true;
 const RPM = 100 / 3;
-let PARK = THREE.MathUtils.degToRad(26);   // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少 (載入模型後照托槽的位置重算)
+let PARK = THREE.MathUtils.degToRad(26);
+const ARM_U = { dk: { value: 0.15 }, c: { value: 1.4 } };   // 唱臂：直射燈強度、對比 (見唱臂材質那段)   // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少 (載入模型後照托槽的位置重算)
 const LIFT = 0.016;                           // 唱臂抬起 (弧度，唱針離開唱片約 4 mm)
 const LABEL_R = 0.0498, REC_R = 0.1515;
 const R_OUT = 0.1445, R_IN = 0.062;           // 有溝紋的範圍：歌從外圈 R_OUT 播到內圈 R_IN
@@ -362,7 +363,7 @@ async function build(wrap) {
         vec2 uvOf(mat4 m, vec3 p){ vec4 c = m * vec4(p, 1.0); return c.xy / c.w * 0.5 + 0.5; }
         bool inside(vec2 u){ return u.x >= 0.0 && u.y >= 0.0 && u.x <= 1.0 && u.y <= 1.0; }
         uniform sampler2D xa, xb, xla, xlb; uniform vec4 xcrop; uniform float xK;
-        vec3 tx(sampler2D n, sampler2D x, vec2 u){ vec2 c = (u - xcrop.xy) / xcrop.zw; return xK > 0.5 && inside(c) ? texture2D(x, c).rgb : texture2D(n, u).rgb; }`;
+        vec3 tx(sampler2D n, sampler2D x, vec2 u){ vec2 c = (u - xcrop.xy) / xcrop.zw; vec3 p = texture2D(n, u).rgb; return xK > 0.0 && inside(c) ? mix(p, texture2D(x, c).rgb, xK) : p; }`;
       STATIC = new THREE.ShaderMaterial({
         uniforms: projU,
         // shift：按鍵按下去時，照片跟著按鍵一起往下移 (按下去的按鍵還是 Blender 照片本身，不會換成顏色對不上的即時材質)
@@ -626,24 +627,37 @@ async function build(wrap) {
         // 數值是跟 Blender 同角度、唱臂一起拍的參考圖逐項對出來的 (SHOW_LIVE=1)：
         //  · Blender 用 AgX「Medium High Contrast」，網頁的 AgX 沒有這個 → 唱臂的材質在色調映射前自己加對比 (log 空間 ×1.4)，
         //    不然反射一片灰白、像塑膠
-        //  · 配重的端面是拉絲鋁，Blender 裡反射被刷紋抹成均勻的灰；網頁做不出圓形刷紋 → 降一點金屬度、粗一點，得到同樣的灰
+        //  · 配重、萬向節蓋是拉絲鋁 (一圈一圈的刷紋)：切線照 Blender 算 (見下面)，才有一樣的放射狀反光
         //  · 唱頭外殼：Blender 的顏色 (0.55, 0.02, 0.04 線性) 加上同樣的對比，就不會洗成粉紅
-        const armK = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <tonemapping_fragment>',
-          'gl_FragColor.rgb = 0.18 * pow(max(gl_FragColor.rgb, vec3(1e-6)) / 0.18, vec3(1.4));\n#include <tonemapping_fragment>'); };
+        //  · 直射燈 (three.js 的平行光) 打在唱臂上要很弱：Blender 裡的燈是柔和的面光源，而且已經拍進全景裡了 → 再加一次平行光，
+        //    倒角邊緣會出現一條條刺眼的白邊 (一看就是 CG)
+        const armK = sh => { sh.uniforms.armDK = ARM_U.dk; sh.uniforms.armC = ARM_U.c;
+          sh.fragmentShader = 'uniform float armDK, armC;\n' + sh.fragmentShader
+            .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directDiffuse *= armDK; reflectedLight.directSpecular *= armDK;')
+            .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = 0.18 * pow(max(gl_FragColor.rgb, vec3(1e-6)) / 0.18, vec3(armC));\n#include <tonemapping_fragment>'); };
         const armDone = new Map(); armMats.length = 0;
         swing.traverse(n => { if (!n.isMesh || !n.material?.isMeshPhysicalMaterial) return;
           let m = n.material;
-          const cw = n.name === 'Counterweight' || n.name === 'Collar_Lock_Ring';
+          const cw = n.name === 'Counterweight' || n.name === 'Collar_Lock_Ring', cap = n.name === 'Gimbal_Cap';
           if (cw) { if (!armDone.has('cw')) armDone.set('cw', m.clone()); m = n.material = armDone.get('cw'); }
+          if (cap) m = n.material = m.clone();
           if (armDone.get(m.uuid)) return; armDone.set(m.uuid, true);
-          if (cw) { m.color.setRGB(0.8, 0.8, 0.82); m.metalness = 0.7; m.roughness = 0.3; m.anisotropy = 0; m.envMapIntensity = 0.18; }
-          else if (n.name === 'Arm_Tube') { m.color.setRGB(0.92, 0.92, 0.93); m.roughness = 0.06; m.envMapIntensity = 0.2; }
-          else if (m.metalness === 1 && m.anisotropy > 0 || Math.abs(m.roughness - 0.28) < 1e-3 && m.metalness === 1) { m.color.setRGB(0.8, 0.8, 0.82); m.roughness = 0.16; m.anisotropy = 0.85; m.envMapIntensity = 0.2; }
-          else if (n.name === 'Stylus_Housing' || n.name === 'Stylus_Grip') { m.color.setRGB(0.5, 0.015, 0.03); m.roughness = 0.35; m.clearcoat = 0.3; m.clearcoatRoughness = 0.05; m.envMapIntensity = 0.15; m.specularIntensity = 1; }
-          else if (n.name === 'Headshell' || n.name === 'Cartridge') m.envMapIntensity = 0.5;
-          else return;
+          if (cw) { m.color.setRGB(0.8, 0.8, 0.82); m.metalness = 1; m.roughness = 0.2; m.anisotropy = 0.85; m.envMapIntensity = 0.3; }
+          else if (cap) { m.color.setRGB(0.8, 0.8, 0.82); m.metalness = 1; m.roughness = 0.22; m.anisotropy = 0.85; m.envMapIntensity = 0.3; }
+          else if (n.name === 'Arm_Tube') { m.color.setRGB(0.92, 0.92, 0.93); m.roughness = 0.05; m.envMapIntensity = 0.22; }
+          else if (m.metalness === 1 && m.anisotropy > 0 || Math.abs(m.roughness - 0.28) < 1e-3 && m.metalness === 1) { m.color.setRGB(0.8, 0.8, 0.82); m.roughness = 0.16; m.anisotropy = 0.85; m.envMapIntensity = 0.3; }
+          else if (n.name === 'Stylus_Housing' || n.name === 'Stylus_Grip') { m.color.setRGB(0.55, 0.02, 0.04); m.roughness = 0.42; m.clearcoat = 0.5; m.clearcoatRoughness = 0.03; m.envMapIntensity = 0.15; m.specularIntensity = 1; }
+          else if (n.name === 'Headshell' || n.name === 'Cartridge') { m.color.setRGB(0.018, 0.018, 0.02); m.roughness = 0.4; m.clearcoat = 0.3; m.clearcoatRoughness = 0.03; m.envMapIntensity = 0.2; }   // Blender：亮面黑塑膠
+          else m.envMapIntensity = ROOM_ENV;      // 其他 (黑色霧面、橡膠、針腳…)：跟場景一樣，只是也套上面的直射燈 / 對比
           m.envMap = scene.environment; m.envMapRotation.set(0, Math.PI / 2, 0); armMats.push(m);
           m.onBeforeCompile = armK; m.customProgramCacheKey = () => 'armK'; m.needsUpdate = true; });
+        // 拉絲鋁：Blender 用「繞零件自己的 Z 軸一圈一圈」的刷紋 (切線 = 徑向)；three.js 預設從 UV 推方向，平的端面會映出一整片怪顏色
+        // → 照 Blender 算每個頂點的切線 (Blender 的 Z = glTF 的 Y)
+        swing.traverse(o => { if (!o.isMesh || !(o.material?.anisotropy > 0) || o.geometry.attributes.tangent) return;
+          const pa = o.geometry.attributes.position, t = new Float32Array(pa.count * 4);
+          for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), z = pa.getZ(i), l = Math.hypot(x, z);
+            t.set(l > 1e-7 ? [z / l, 0, -x / l, 1] : [1, 0, 0, 1], i * 4); }
+          o.geometry.setAttribute('tangent', new THREE.BufferAttribute(t, 4)); });
         if (lidRefl) { lidRefl.envMap = scene.environment; lidRefl.envMapRotation.set(0, Math.PI / 2, 0); lidRefl.envMapIntensity = LID_REFL[lidOpen ? 1 : 0]; }
         scene.environmentRotation.set(0, Math.PI / 2, 0); scene.environmentIntensity = ROOM_ENV;
         sun.intensity = ROOM_SUN; hemi.intensity = 0; rim.intensity = 0;   // 燈都在全景裡了；不要主題色的光 (真的房間裡沒有紫光)
@@ -736,6 +750,11 @@ async function build(wrap) {
     const meshes = [];
     for (const r of [swing, nodes['Cue Lever'], nodes['Cue Knob']]) r?.traverse(n => { if (n.isMesh) meshes.push(n); });
     armBake = { meshes, real: meshes.map(n => n.material), on: false, ok: false, shadow: plateShadowRef };
+    // 圖層：0 = 一般，(1 = 只給滑鼠點的零件，鏡頭不畫)，3 = 即時畫的唱臂 (另外畫、加上鏡頭景深再疊回來)，4 = 蓋子 (要疊在唱臂上面)
+    for (const n of meshes) n.layers.set(3);
+    for (const o of [...lidParts, ...tints]) o.layers.set(4);
+    camera.layers.enable(3); camera.layers.enable(4);
+    scene.traverse(o => { if (o.isLight && o.shadow) o.shadow.camera.layers.enable(3); });
     fetch('/deck/noarm_meta.json').then(r => r.ok ? r.json() : null).then(m => {
       if (!m) return; const [x, y, w, h] = m.crop; photo.projU.xcrop.value.set(x, 1 - y - h, w, h); armBake.ok = true; kick(); }).catch(() => {});
   }
@@ -745,7 +764,7 @@ async function build(wrap) {
 
   return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, restDrop, label, box, hemi, rim, diamond,
            nrMeshes: spin.filter(x => x.o !== record).flatMap(x => { const a = []; x.o.traverse(n => { if (n.isMesh) a.push(n); }); return a; }),
-           record, recWorld0, recMats, armMats, armBake, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
+           record, recWorld0, recMats, armMats, armBake, armU: ARM_U, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
            lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, tints, lidCtrl, roomEnvs, lidRefl,
            lid: { open: lidOpen, k: lidOpen ? 1 : 0 }, cue, wallLyric, wallCv, recShadow, mark, lyric, slipmat: nodes['Slipmat'], hover: null,
            ang: 0, vel: 0, armA: PARK, lift: 1, t: performance.now(), raf: 0, active: true, playing: false,
@@ -1124,10 +1143,14 @@ function frame(now) {
   const parkHere = !s.drag && tgtA === PARK && !far;
   const liftT = parkHere || (wantDown && !far) ? 0 : 1, restT = parkHere ? 1 : 0;
   const stepTo = (cur, tgt, sec) => calm ? tgt : (tgt > cur ? Math.min(tgt, cur + dt / sec) : Math.max(tgt, cur - dt / sec));
-  s.lift = stepTo(s.lift, liftT, liftT ? 0.28 : 0.4);
-  s.rest = stepTo(s.rest || 0, restT, 0.4);
+  // 光追的唱臂 (照片) ↔ 即時畫的唱臂：0.25 秒交叉淡化；要動之前先淡成即時畫的 (淡完才抬起來)，躺回托槽後再淡回照片
+  const B = s.armBake?.ok ? s.armBake : null;
+  const bakeT = B ? (B.force != null ? (B.force ? 0 : 1) : (parkHere && s.rest === 1 && s.lift === 0 ? 0 : 1)) : 1;
+  if (B) { B.x = s.drag || calm ? bakeT : stepTo(B.x ?? 0, bakeT, 0.25); setArmBake(s, B.x); }
+  const hold = B && bakeT === 1 && B.x < 1;
+  if (!hold) { s.lift = stepTo(s.lift, liftT, liftT ? 0.28 : 0.4); s.rest = stepTo(s.rest || 0, restT, 0.4); }
   if (s.drag) s.armA = approach(s.armA, tgtA, 0.05);
-  else if (!far || (s.lift === 1 && !s.rest)) {
+  else if (!hold && (!far || (s.lift === 1 && !s.rest))) {
     // 要移很遠就先抬起來再移 (等抬好了才動)；跟著進度的小移動直接走
     const d = tgtA - s.armA, v = Math.min(0.9, Math.abs(d) * 5 + 0.05) * dt;
     s.armA = calm || Math.abs(d) <= v ? tgtA : s.armA + Math.sign(d) * v;
@@ -1139,10 +1162,6 @@ function frame(now) {
   const wob = s.ride * 0.003 * Math.sin(s.ang + 0.7), bob = s.ride * 0.0005 * (1 - Math.cos(2 * s.ang)) * (0.8 + 0.2 * Math.sin(3 * s.ang + 1.3));   // 只往上 (唱針不會陷進唱片)
   s.pivot.quaternion.copy(s.pivotQ0).premultiply(new THREE.Quaternion().setFromAxisAngle(UP, s.armA + wob));
   s.swing.quaternion.copy(s.swingQ0).multiply(new THREE.Quaternion().setFromAxisAngle(Z, LIFT * smooth(s.lift) - s.restDrop * smooth(s.rest) + bob));
-  if (s.armBake?.ok) {
-    const bake = s.armA === PARK && s.rest === 1 && s.lift === 0 && !s.drag;
-    if (bake !== s.armBake.on) setArmBake(s, bake);
-  }
 
   // 按鍵按下去 / 彈回來
   let keysMoving = false;
@@ -1231,13 +1250,13 @@ function frame(now) {
     if (quiet) { const d = s.dirty; R.setScissor(d.x, d.y, d.w, d.h); R.setScissorTest(true); }
     gpuBegin(s);
     R.clear(); R.render(P.bgScene, P.bgCam);
-    R.render(s.scene, s.camera);
+    if (s.armBake?.on || PERF().game || !armDof(s, P, R, quiet)) R.render(s.scene, s.camera);
     gpuEnd(s, quiet ? s.dirty.k : 1);
     if (quiet) R.setScissorTest(false);
     else { s.lastFull = now; s.dirty = dirtyRect(s); }
   } else { gpuBegin(s); s.renderer.render(s.scene, s.camera); gpuEnd(s, 1); }
 
-  const busy = s.armA !== tgtA || s.lift !== liftT || (s.rest || 0) !== restT || s.swap || s.drag || s.orbit || keysMoving
+  const busy = s.armA !== tgtA || s.lift !== liftT || (s.rest || 0) !== restT || (B && B.x !== bakeT) || s.swap || s.drag || s.orbit || keysMoving
     || L.pos !== tgtPos || Math.abs(led.emissiveIntensity - ledT) > 0.01 || ld.k !== lt
     || photoBusy
     || Math.abs(v.az - v.taz) > 1e-4 || Math.abs(v.el - v.tel) > 1e-4 || Math.abs(v.zoom - v.tzoom) > 1e-4;
@@ -1300,11 +1319,98 @@ window.hummiDeckStats = {
 };
 
 // 載入後先把「之後才會用到」的著色器編好 (第一次開關蓋子、第一次換唱片時，編譯會卡住畫面 0.2 秒)
-function setArmBake(s, on) {
-  const B = s.armBake; B.on = on;
-  B.meshes.forEach((n, i) => { n.material = on ? STATIC : B.real[i]; n.castShadow = !on; });
-  if (B.shadow) B.shadow.visible = !on;      // 照片裡已經有唱臂的影子
-  s.renderer.shadowMap.needsUpdate = true; s.shKey = null; s.full = true; kick();
+// 即時畫的唱臂加上鏡頭景深 (跟 Blender 拍照片的鏡頭一樣：60mm f/3.2，對焦在整台中心)：
+// 照片裡離對焦面遠一點的地方 (例如後面的配重) 本來就是糊的，即時畫的唱臂每個地方都銳利 → 一看就是貼上去的 CG
+// 作法：唱臂 (圖層 3) 另外畫到一張圖 (含深度)，每個像素照它的深度算模糊圈大小，從周圍取樣模糊後疊回畫面；蓋子 (圖層 4) 最後才畫
+const DOF_AP = 0.06 / 1.2 / 3.2;   // 光圈直徑 (公尺)：Blender 鏡頭 60mm ÷ 照片外擴 1.2 倍 ÷ f/3.2
+function armDof(s, P, R, quiet) {
+  let D = s.dof;
+  const W = R.domElement.width, H = R.domElement.height;
+  if (!D) {
+    const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(W, H) });
+    const mat = new THREE.ShaderMaterial({ extensions: { fragDepth: true },
+      uniforms: { tC: { value: rt.texture }, tD: { value: rt.depthTexture }, px: { value: new THREE.Vector2() }, near: { value: 0.1 }, far: { value: 10 },
+        focus: { value: 2 }, k: { value: 1 }, base: { value: 0.8 }, rmax: { value: 8 }, op: { value: 1 } },
+      vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `#include <packing>
+        uniform sampler2D tC, tD; uniform vec2 px; uniform float near, far, focus, k, base, rmax, op;
+        float coc(float d){ if (d >= 1.0) return 0.0; float z = -perspectiveDepthToViewZ(d, near, far);
+          return max(base, k * abs(z - focus) / z) * 0.5; }   // 半徑 (像素)
+        void main(){
+          vec2 uv = gl_FragCoord.xy * px;
+          vec4 c0 = texture2D(tC, uv); float d0 = texture2D(tD, uv).x, r0 = coc(d0);
+          // 先粗看附近最大的模糊圈 → 這個像素要取樣的範圍 (範圍跟著實際模糊大小，邊緣才不會一圈一圈)
+          float R = r0;
+          for (int i = 0; i < 12; i++) { float fi = float(i) + 0.5, rr = rmax * sqrt(fi / 12.0), th = fi * 2.39996;
+            float d = texture2D(tD, uv + vec2(cos(th), sin(th)) * rr * px).x; if (d < 1.0) { float r = coc(d); if (r + 1.0 >= rr) R = max(R, r); } }
+          if (R < 0.3) { if (c0.a < 0.004) discard; R = 0.3; }
+          vec4 acc = c0; float wsum = 1.0, dn = d0;
+          for (int i = 0; i < 32; i++) {
+            float fi = float(i) + 0.5, rr = R * sqrt(fi / 32.0), th = fi * 2.39996;
+            vec2 u = uv + vec2(cos(th), sin(th)) * rr * px; float d = texture2D(tD, u).x;
+            // 唱臂上的點：它自己的模糊圈蓋得到這裡才算；空白處：一律算 (邊緣自然變半透明)
+            float w = d >= 1.0 ? 1.0 : smoothstep(rr - 0.6, rr + 0.6, coc(d));
+            acc += texture2D(tC, u) * w; wsum += w; if (w > 0.5) dn = min(dn, d);
+          }
+          vec4 c = acc / wsum * op;     // op：跟照片裡的唱臂交叉淡化 (整支一起淡，不會看到裡面的零件)
+          if (c.a < 0.004) discard;
+          gl_FragDepthEXT = dn;     // 寫進深度：蓋子 (後面才畫) 才不會蓋到唱臂前面
+          gl_FragColor = vec4(c.rgb / c.a, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          gl_FragColor = vec4(gl_FragColor.rgb * c.a, c.a);
+        }`,
+      transparent: true, depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true, toneMapped: true, premultipliedAlpha: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); quad.frustumCulled = false;
+    const sc = new THREE.Scene(); sc.add(quad);
+    D = s.dof = { rt, mat, quad, sc, box: new THREE.Box3(), v: new THREE.Vector3(), cc: new THREE.Color() };
+  }
+  if (D.rt.width !== W || D.rt.height !== H) D.rt.setSize(W, H);
+  const cam = s.camera, U = D.mat.uniforms, pr = R.getPixelRatio();
+  U.px.value.set(1 / W, 1 / H); U.near.value = cam.near; U.far.value = cam.far;
+  U.focus.value = D.v.copy(s.target).applyMatrix4(cam.matrixWorldInverse).z * -1;
+  const full = cam.view && cam.view.enabled ? cam.view.fullHeight : H / pr;
+  U.k.value = DOF_AP / (U.focus.value - 0.05) * (full * pr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));   // 模糊圈直徑 = k·|z − 對焦距離| / z (像素)
+  U.base.value = (s.dofBase ?? 0.75) * pr;     // 照片本身的柔度 (Cycles 降噪 + 縮放)：即時畫的也要一樣柔
+  U.rmax.value = Math.max(2, Math.min(14, (s.dofR ?? 6) * pr)); U.op.value = s.armBake.x ?? 1;
+  // 1. 一般的東西 (不含唱臂、蓋子)
+  cam.layers.set(0); R.render(s.scene, cam);
+  // 2. 唱臂畫到另一張圖
+  R.getClearColor(D.cc); const ca = R.getClearAlpha();
+  R.setRenderTarget(D.rt); R.setClearColor(0x000000, 0); R.clear(true, true, false);
+  cam.layers.set(3); R.render(s.scene, cam);
+  R.setRenderTarget(null); R.setClearColor(D.cc, ca);
+  // 3. 模糊後疊回來 (只畫唱臂附近那一塊)
+  const P0 = P.bgQuad; D.quad.position.copy(P0.position); D.quad.scale.copy(P0.scale);
+  let sx = 0, sy = 0, sw = W / pr, sh = H / pr;
+  if (!quiet) {
+    D.box.makeEmpty(); for (const n of s.armBake.meshes) if (n.visible) D.box.expandByObject(n);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i < 8; i++) { D.v.set(i & 1 ? D.box.max.x : D.box.min.x, i & 2 ? D.box.max.y : D.box.min.y, i & 4 ? D.box.max.z : D.box.min.z).project(cam);
+      x0 = Math.min(x0, D.v.x); x1 = Math.max(x1, D.v.x); y0 = Math.min(y0, D.v.y); y1 = Math.max(y1, D.v.y); }
+    const m = U.rmax.value / pr + 2, cw = W / pr, ch = H / pr;
+    sx = Math.max(0, (x0 + 1) / 2 * cw - m); sy = Math.max(0, (y0 + 1) / 2 * ch - m);
+    sw = Math.min(cw, (x1 + 1) / 2 * cw + m) - sx; sh = Math.min(ch, (y1 + 1) / 2 * ch + m) - sy;
+    if (sw > 0 && sh > 0) { R.setScissor(sx, sy, sw, sh); R.setScissorTest(true); R.render(D.sc, P.bgCam); R.setScissorTest(false); }
+  } else R.render(D.sc, P.bgCam);
+  // 4. 蓋子
+  cam.layers.set(4); R.render(s.scene, cam);
+  cam.layers.set(0); cam.layers.enable(3); cam.layers.enable(4);
+  return true;
+}
+// x：0 = 照片裡光追的唱臂，1 = 即時畫的；中間 = 即時畫的半透明疊在照片上 (照片那邊同時換成沒有唱臂的，見 xK)
+function setArmBake(s, x) {
+  const B = s.armBake;
+  if (B.xs === x) return; B.xs = x;
+  const on = x === 0;
+  if (on !== B.on) { B.on = on; B.meshes.forEach((n, i) => { n.material = on ? STATIC : B.real[i]; n.castShadow = !on; }); s.renderer.shadowMap.needsUpdate = true; s.shKey = null; }
+  if (!B.mats) { B.mats = [...new Set(B.real)]; B.op = B.mats.map(m => [m.transparent, m.opacity]); }
+  const fade = x < 1 && PERF().game;   // 平常淡化在景深那一步整支一起做；打遊戲時沒有那一步 → 材質半透明
+  B.mats.forEach((m, i) => { const t = fade || B.op[i][0]; if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; } m.opacity = fade ? x * B.op[i][1] : B.op[i][1]; });
+  if (B.shadow) { B.shadow.visible = !on; B.shadow.material.opacity = 0.3 * x; }   // 照片裡已經有唱臂的影子
+  s.full = true; kick();
 }
 function warmUp(s) {
   if (!s || !s.active) return;
@@ -1535,7 +1641,7 @@ function showPhotos(s, want, fN, next, lidE) {
     U.xa.value = naT('none', ia); U.xb.value = naT('none', ib);
     if (shl) { U.xla.value = naT(shl, ia); U.xlb.value = naT(shl, ib); }
     const naReady = !!(U.xa.value && U.xb.value && (!shl || (U.xla.value && U.xlb.value)));
-    U.xK.value = !s.armBake.on && naReady ? 1 : 0;
+    U.xK.value = naReady ? s.armBake.x ?? 0 : 0;
     for (const [k, t] of P.na) { const i = +k.replace(/\D+/g, ''), set = k.replace(/\d+/g, '');
       if (Math.abs(i - P.f) > 2.5 || !(set === 'none' || set === shl || set === P.lidSet)) { P.na.delete(k); t?.dispose(); t?.image?.close?.(); } }
   }
@@ -1622,7 +1728,7 @@ function setHover(s, objs) {
   s.hoverGlow = [];
   for (const o of objs || []) o.traverse(n => {
     if (!n.isMesh || n.userData.isGlow || n.material?.blending === THREE.AdditiveBlending) return;
-    const g = new THREE.Mesh(n.geometry, glowMat); g.userData.isGlow = true; g.renderOrder = 7; n.add(g); s.hoverGlow.push(g);
+    const g = new THREE.Mesh(n.geometry, glowMat); g.userData.isGlow = true; g.renderOrder = 7; if (n.layers.isEnabled(3)) g.layers.set(3); n.add(g); s.hoverGlow.push(g);
   });
   kick();
 }
