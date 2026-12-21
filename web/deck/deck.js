@@ -341,7 +341,7 @@ async function build(wrap) {
   //    (照片裡的材質比即時畫的真實很多，能用照片就用照片)。
   let photo = null;
   const tints = [];
-  let wallLyric = null, wallCv = null, recShadow = null, mark = null, lidRefl = null;
+  let wallLyric = null, wallCv = null, recShadow = null, mark = null, lidRefl = null, plateShadowRef = null;
   let roomEnvs = null;
   if (MODE !== 'live') {
     const meta = await fetch('/deck/room_open_meta.json').then(r => r.ok ? r.json() : null).catch(() => null);
@@ -354,11 +354,15 @@ async function build(wrap) {
         // 蓋子每一面的透光色：用 Blender 照片量出來的 (開 / 關兩組都是 紅 0.9、綠 0.82、藍 0.71 倍於原本的 LID_T，偏暖的煙燻棕)
         // 照片裡的蓋子不受這個影響 (反光那層會補回來)，只影響即時畫的蓋子和透過蓋子看到的零件
         tmax: { value: new THREE.Vector3(0.523, 0.470, 0.413) },
-        edge: { value: new THREE.Color(0x1a1512) }, fade: { value: new THREE.Vector4() }, rect: { value: new THREE.Vector4(0, 0, 1, 1) } };
+        edge: { value: new THREE.Color(0x1a1512) }, fade: { value: new THREE.Vector4() }, rect: { value: new THREE.Vector4(0, 0, 1, 1) },
+        // 唱臂動起來 (改成即時畫) 時：照片裡那支收好的唱臂換成「沒有唱臂」的小塊 (xK = 1)
+        xa: { value: null }, xb: { value: null }, xla: { value: null }, xlb: { value: null }, xcrop: { value: new THREE.Vector4(0, 0, 1, 1) }, xK: { value: 0 } };
       // 照片像素 → 0..1 的 sRGB 編碼值 (蓋子那兩層用編碼後的值算：畫面緩衝區裡存的就是編碼後的值)
       const ENC = `vec3 enc(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
         vec2 uvOf(mat4 m, vec3 p){ vec4 c = m * vec4(p, 1.0); return c.xy / c.w * 0.5 + 0.5; }
-        bool inside(vec2 u){ return u.x >= 0.0 && u.y >= 0.0 && u.x <= 1.0 && u.y <= 1.0; }`;
+        bool inside(vec2 u){ return u.x >= 0.0 && u.y >= 0.0 && u.x <= 1.0 && u.y <= 1.0; }
+        uniform sampler2D xa, xb, xla, xlb; uniform vec4 xcrop; uniform float xK;
+        vec3 tx(sampler2D n, sampler2D x, vec2 u){ vec2 c = (u - xcrop.xy) / xcrop.zw; return xK > 0.5 && inside(c) ? texture2D(x, c).rgb : texture2D(n, u).rgb; }`;
       STATIC = new THREE.ShaderMaterial({
         uniforms: projU,
         // shift：按鍵按下去時，照片跟著按鍵一起往下移 (按下去的按鍵還是 Blender 照片本身，不會換成顏色對不上的即時材質)
@@ -385,16 +389,16 @@ async function build(wrap) {
           // 遮罩存的是蓋子離拍照相機多遠 (÷10 m)，跟這個點自己的距離比：蓋子立在唱片後面時唱片照樣用有蓋子的照片，邊緣也準
           float lz(mat4 m, vec3 p){ return (m * vec4(p, 1.0)).w / 10.0; }
           bool lidFront(sampler2D k, vec2 u, float z){ return texture2D(k, u).r < z - 0.0004; }
-          vec3 pick(sampler2D n, sampler2D l, sampler2D k, vec2 u, float z){
-            vec3 c = texture2D(n, u).rgb;
+          vec3 pick(sampler2D n, sampler2D l, sampler2D k, sampler2D xn, sampler2D xl, vec2 u, float z){
+            vec3 c = tx(n, xn, u);
             // useLid = 權重：照片模式 1；蓋子在動時照角度從 0 慢慢到 1 (光影跟著蓋子位置漸變，不會一下子跳)
-            if (useLid > 0.0 && (exact > 0.5 || !lidFront(k, u, z))) c = mix(c, texture2D(l, u).rgb, useLid);
+            if (useLid > 0.0 && (exact > 0.5 || !lidFront(k, u, z))) c = mix(c, tx(l, xl, u), useLid);
             return c;
           }
           void main(){
             vec2 ua = uvOf(mA, vW), ub = uvOf(mB, vW);
             bool ia = inside(ua), ib = inside(ub);
-            vec3 ca = pick(a, la, ka, clamp(ua, 0.0, 1.0), lz(mA, vW)), cb = pick(b, lb, kb, clamp(ub, 0.0, 1.0), lz(mB, vW));
+            vec3 ca = pick(a, la, ka, xa, xla, clamp(ua, 0.0, 1.0), lz(mA, vW)), cb = pick(b, lb, kb, xb, xlb, clamp(ub, 0.0, 1.0), lz(mB, vW));
             float k = ia && ib ? w : ia ? 0.0 : ib ? 1.0 : -1.0;
             vec3 c = k < 0.0 ? edge : mix(ca, cb, k);
             vec2 v = (gl_FragCoord.xy - rect.xy) / rect.zw;   // 照片外面：跟背景一樣往外延伸
@@ -417,16 +421,16 @@ async function build(wrap) {
             float rs = (ci - e * ct) / (ci + e * ct), rp = (e * ci - ct) / (e * ci + ct); return 0.5 * (rs * rs + rp * rp); }
           vec3 Tlid(){ float ci = clamp(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 0.0, 1.0);
             return pow((1.0 - fresnel(ci)) * tmax * tmax, vec3(1.0 / 2.2)); }   // 用編碼後的值算，所以取 1/2.2 次方
-          void layer(sampler2D n, sampler2D l, vec2 u, vec3 T, out vec3 R){
-            vec3 nc = enc(texture2D(n, u).rgb), lc = enc(texture2D(l, u).rgb);
+          void layer(sampler2D n, sampler2D l, sampler2D xn, sampler2D xl, vec2 u, vec3 T, out vec3 R){
+            vec3 nc = enc(tx(n, xn, u)), lc = enc(tx(l, xl, u));
             R = lc - T * nc;
           }
           void main(){
             vec2 ua = uvOf(mA, vW), ub = uvOf(mB, vW);
             bool ia = inside(ua), ib = inside(ub);
             vec3 T = (ia || ib) ? Tlid() : vec3(1.0), Ra = vec3(0.0), Rb = vec3(0.0);
-            if (ia) layer(a, la, ua, T, Ra);
-            if (ib) layer(b, lb, ub, T, Rb);
+            if (ia) layer(a, la, xa, xla, ua, T, Ra);
+            if (ib) layer(b, lb, xb, xlb, ub, T, Rb);
             float k = ia && ib ? w : ia ? 0.0 : ib ? 1.0 : 0.0;
             vec3 R = mix(Ra, Rb, k);
             // alpha：乘的那層乘 1、加 / 減的那層加減 0，畫布才不會被扣成透明 (不然會透出後面網頁的底色)
@@ -585,7 +589,7 @@ async function build(wrap) {
       // 面板上緣在 8.0 cm (Blender 量的)；比唱片、轉盤低，被它們擋住的地方自然不會畫
       const plateShadow = new THREE.Mesh(new THREE.PlaneGeometry(ps.x * 0.97, ps.z * 0.97),
         new THREE.ShadowMaterial({ opacity: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-      plateShadow.rotation.x = -Math.PI / 2; plateShadow.position.set(pc.x, 0.0801, pc.z); plateShadow.receiveShadow = true; scene.add(plateShadow);
+      plateShadow.rotation.x = -Math.PI / 2; plateShadow.position.set(pc.x, 0.0801, pc.z); plateShadow.receiveShadow = true; scene.add(plateShadow); plateShadowRef = plateShadow;
       dispMesh.material.blending = THREE.AdditiveBlending; dispMesh.material.transparent = true;
       ringMesh.material.blending = THREE.AdditiveBlending;
       ground.visible = false;
@@ -682,7 +686,7 @@ async function build(wrap) {
       const bgCam = new THREE.OrthographicCamera(0, 1, 0, -1, -1, 1);
       renderer.autoClear = false;
       const F = meta.frames, c = (F.length - 1) / 2;
-      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), lo: new Map(), loq: [], loBusy: 0, nr: new Map(), projU, vp: [], cams: [], masks, upq: [] };
+      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), lo: new Map(), loq: [], loBusy: 0, nr: new Map(), na: new Map(), projU, vp: [], cams: [], masks, upq: [] };
       // 照片的解析度：照視窗實際顯示的大小 (視窗改大小時 resize 會再調)；原圖 3072 px，視窗不大時解碼、上傳都省很多，左右轉才跟得上
       const vw = Math.max(innerWidth || 0, 800) * (devicePixelRatio || 1);
       photo.texW = Math.min(meta.w, Math.max(1280, Math.ceil(vw / (meta.core?.[0] || 1) / 160) * 160)); photo.gen = 0;
@@ -725,13 +729,23 @@ async function build(wrap) {
     scene.add(hub); hub.updateMatrixWorld(true); hub.attach(lv); if (kb) hub.attach(kb);
     cue = { o: hub, q0: hub.quaternion.clone(), ax: new THREE.Vector3(1, 0, 0), ang: -0.38 };
   }
+  // 唱臂收好、躺在托槽上 (暫停時大部分時間都是這樣)：用照片裡 Blender 光線追蹤渲的唱臂 —— 即時畫的金屬再怎麼調都看得出是 CG；
+  // 唱臂一動 (抬起、拖曳、播放) 才換成即時畫，同時照片裡那一塊換成「沒有唱臂」的版本 (noarm_*.webp)
+  let armBake = null;
+  if (photo) {
+    const meshes = [];
+    for (const r of [swing, nodes['Cue Lever'], nodes['Cue Knob']]) r?.traverse(n => { if (n.isMesh) meshes.push(n); });
+    armBake = { meshes, real: meshes.map(n => n.material), on: false, ok: false, shadow: plateShadowRef };
+    fetch('/deck/noarm_meta.json').then(r => r.ok ? r.json() : null).then(m => {
+      if (!m) return; const [x, y, w, h] = m.crop; photo.projU.xcrop.value.set(x, 1 - y - h, w, h); armBake.ok = true; kick(); }).catch(() => {});
+  }
 
   // 鏡頭繞著整台 (含打開的蓋子) 的中心轉
   const target = photo ? new THREE.Vector3(...photo.meta.target) : new THREE.Vector3(pc.x, pb.max.y + 0.134, pc.z - 0.03);
 
   return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, restDrop, label, box, hemi, rim, diamond,
            nrMeshes: spin.filter(x => x.o !== record).flatMap(x => { const a = []; x.o.traverse(n => { if (n.isMesh) a.push(n); }); return a; }),
-           record, recWorld0, recMats, armMats, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
+           record, recWorld0, recMats, armMats, armBake, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
            lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, tints, lidCtrl, roomEnvs, lidRefl,
            lid: { open: lidOpen, k: lidOpen ? 1 : 0 }, cue, wallLyric, wallCv, recShadow, mark, lyric, slipmat: nodes['Slipmat'], hover: null,
            ang: 0, vel: 0, armA: PARK, lift: 1, t: performance.now(), raf: 0, active: true, playing: false,
@@ -1125,6 +1139,10 @@ function frame(now) {
   const wob = s.ride * 0.003 * Math.sin(s.ang + 0.7), bob = s.ride * 0.0005 * (1 - Math.cos(2 * s.ang)) * (0.8 + 0.2 * Math.sin(3 * s.ang + 1.3));   // 只往上 (唱針不會陷進唱片)
   s.pivot.quaternion.copy(s.pivotQ0).premultiply(new THREE.Quaternion().setFromAxisAngle(UP, s.armA + wob));
   s.swing.quaternion.copy(s.swingQ0).multiply(new THREE.Quaternion().setFromAxisAngle(Z, LIFT * smooth(s.lift) - s.restDrop * smooth(s.rest) + bob));
+  if (s.armBake?.ok) {
+    const bake = s.armA === PARK && s.rest === 1 && s.lift === 0 && !s.drag;
+    if (bake !== s.armBake.on) setArmBake(s, bake);
+  }
 
   // 按鍵按下去 / 彈回來
   let keysMoving = false;
@@ -1282,10 +1300,18 @@ window.hummiDeckStats = {
 };
 
 // 載入後先把「之後才會用到」的著色器編好 (第一次開關蓋子、第一次換唱片時，編譯會卡住畫面 0.2 秒)
+function setArmBake(s, on) {
+  const B = s.armBake; B.on = on;
+  B.meshes.forEach((n, i) => { n.material = on ? STATIC : B.real[i]; n.castShadow = !on; });
+  if (B.shadow) B.shadow.visible = !on;      // 照片裡已經有唱臂的影子
+  s.renderer.shadowMap.needsUpdate = true; s.shKey = null; s.full = true; kick();
+}
 function warmUp(s) {
   if (!s || !s.active) return;
   const vis = [], tmp = [];
   for (const o of [...(s.lidParts || []), ...(s.tints || [])]) { vis.push([o, o.visible]); o.visible = true; }
+  // 唱臂現在用照片的話，即時畫的材質還沒編過：先編好 (按播放時才不會卡一下)
+  if (s.armBake?.on) for (const [i, n] of s.armBake.meshes.entries()) { const m = new THREE.Mesh(n.geometry, s.armBake.real[i]); m.matrixAutoUpdate = false; n.updateWorldMatrix(true, false); m.matrix.copy(n.matrixWorld); s.scene.add(m); tmp.push(m); }
   const nm = s.nrMeshes?.[0];
   if (NRMAT && nm) { const m = new THREE.Mesh(nm.geometry, NRMAT); m.matrixAutoUpdate = false; nm.updateWorldMatrix(true, false); m.matrix.copy(nm.matrixWorld); s.scene.add(m); tmp.push(m); }
   try { s.renderer.compile(s.scene, s.camera); } catch (e) { console.warn('[deck] warm-up', e); }
@@ -1320,7 +1346,8 @@ function resize() {
   const s = S; if (!s) return;
   const w = s.canvas.clientWidth, h = s.canvas.clientHeight;
   if (!w || !h) return;
-  s.renderer.setPixelRatio(PERF().game ? 1 : Math.min(devicePixelRatio || 1, 2));   // 打遊戲時 1 倍解析度 (少畫一半以上的像素)
+  // 平常多畫 1.5 倍再縮小 (超取樣)：即時畫的唱臂、標籤邊緣才不會一格一格的鋸齒；打遊戲時 1 倍解析度 (少畫一半以上的像素)
+  s.renderer.setPixelRatio(PERF().game ? 1 : Math.min((devicePixelRatio || 1) * 1.5, 3));
   s.renderer.setSize(w, h, false);
   if (s.photo) {
     // 照片等比例放進視窗 (不裁切)，鏡頭的畫面範圍對齊照片：即時畫的零件才會剛好疊在照片上
@@ -1337,7 +1364,7 @@ function resize() {
     P.bgMat.uniforms.fade.value.set(ox > 0.5 ? 0.06 : 0, oy > 0.5 ? 0.06 : 0, 0, 0);
     const pr = s.renderer.getPixelRatio();
     // 照片解析度跟著顯示大小 (差很多才換；拖拉視窗時停下來 0.35 秒後才重載)
-    const need = Math.min(m.w, Math.max(1280, Math.ceil(dw * pr / 160) * 160));
+    const need = Math.min(m.w, Math.max(1280, Math.ceil(dw * Math.min(devicePixelRatio || 1, 2) / 160) * 160));   // 照片大小照螢幕的像素算 (超取樣那 1.5 倍不用)
     if (!P.cache.size) P.texW = need;   // 還沒載任何照片：直接用
     else if (need > P.texW * 1.08 || need < P.texW * 0.7) { clearTimeout(P.texT); P.texT = setTimeout(() => { P.texW = need; P.gen++; kick(); }, 350); }
     P.projU.fade.value.copy(P.bgMat.uniforms.fade.value); P.projU.rect.value.set(ox * pr, (h - oy - dh) * pr, dw * pr, dh * pr);
@@ -1494,6 +1521,23 @@ function showPhotos(s, want, fN, next, lidE) {
     N.na.value = nr('none', ia); N.nb.value = nr('none', ib);
     if (sh && lw > 0) { N.nla.value = nr(sh, ia); N.nlb.value = nr(sh, ib); }
     P.nrReady = !!(N.na.value && N.nb.value && (!(sh && lw > 0) || (N.nla.value && N.nlb.value)));
+  }
+  // 「沒有唱臂」的小塊：現在這兩個角度 (沒蓋子 + 現在這組蓋子) 一直先載好，按播放時唱臂馬上能動
+  if (s.armBake?.ok) {
+    const naT = (set, i) => { const key = set + i; let t = P.na.get(key);
+      if (t === undefined) { P.na.set(key, null);
+        fetch(`/deck/noarm_${set}_${String(i).padStart(2, '0')}.webp`).then(r => r.blob()).then(b => createImageBitmap(b, { imageOrientation: 'flipY' })).then(bmp => {
+          if (!P.na.has(key)) { bmp.close(); return; }
+          const tx = new THREE.Texture(bmp); tx.flipY = false; tx.colorSpace = THREE.SRGBColorSpace; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
+          R.initTexture(tx); P.na.set(key, tx); kick(); }).catch(() => P.na.delete(key)); }
+      return t || null; };
+    const shl = sh && lw > 0 ? sh : null;
+    U.xa.value = naT('none', ia); U.xb.value = naT('none', ib);
+    if (shl) { U.xla.value = naT(shl, ia); U.xlb.value = naT(shl, ib); }
+    const naReady = !!(U.xa.value && U.xb.value && (!shl || (U.xla.value && U.xlb.value)));
+    U.xK.value = !s.armBake.on && naReady ? 1 : 0;
+    for (const [k, t] of P.na) { const i = +k.replace(/\D+/g, ''), set = k.replace(/\d+/g, '');
+      if (Math.abs(i - P.f) > 2.5 || !(set === 'none' || set === shl || set === P.lidSet)) { P.na.delete(k); t?.dispose(); t?.image?.close?.(); } }
   }
   // 另一組蓋子 (開 / 關)：現在這幾張大圖都好了、而且停著，才預先載同角度那張 (按下開關蓋子，停下來時馬上有照片接手)
   if (settled && !P.upq.length && [...P.cache.values()].every(e => e.tex && !e.loading)) for (const set of ['open', 'closed']) needPhoto(R, P, set, Math.round(fT));
