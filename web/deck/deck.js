@@ -13,8 +13,14 @@ import { RGBELoader } from '/vendor/three/RGBELoader.js';
 
 window.deckLoaded = true;
 const RPM = 100 / 3;
-let PARK = THREE.MathUtils.degToRad(26);
-const ARM_U = { dk: { value: 0.15 }, c: { value: 1.4 } };   // 唱臂：直射燈強度、對比 (見唱臂材質那段)   // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少 (載入模型後照托槽的位置重算)
+let PARK = THREE.MathUtils.degToRad(26);   // 唱臂收在架上時，相對 Blender 擺放角度往外擺多少 (載入模型後照托槽的位置重算)
+// 唱臂的漫反射照度 (球諧 9 項 × RGB，three.js 世界座標，已乘餘弦卷積：E(n) = Σ c_i·Y_i(n))：Blender 在唱臂位置拍的「只拍漫反射看得到的燈」全景算的
+// (反射用的全景裡有幾盞只打反光的燈，拿它算漫反射 → 黑色唱頭被照成灰的；Blender 裡那幾盞燈根本不照亮東西)
+const ARM_SH = { open: [36.3732, 34.4802, 32.5469, 13.2432, 12.6788, 12.053, 11.7223, 10.6415, 9.2924, -24.9375, -24.0286, -22.9358, -8.0002, -7.7137, -7.4117, 2.9831, 2.6888, 2.3253, -5.2582, -5.2521, -5.2648, -5.9713, -5.3435, -4.5534, 8.9636, 8.6026, 8.2318],
+  closed: [36.1335, 34.149, 32.1666, 14.8748, 14.1683, 13.3906, 10.2628, 9.4334, 8.3269, -24.3777, -23.4486, -22.3848, -8.698, -8.3903, -8.0418, 2.9283, 2.6598, 2.3096, -4.9697, -5.03, -5.0987, -5.5232, -4.9572, -4.2414, 8.6319, 8.2916, 7.9498] };
+const ARM_U = { dk: { value: 0 }, c: { value: 1 }, sh: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) } };
+const setArmSH = k => { const c = ARM_SH[k] || ARM_SH.open; ARM_U.sh.value.forEach((v, i) => v.set(c[i * 3], c[i * 3 + 1], c[i * 3 + 2])); };
+setArmSH('open');   // ARM_U：three.js 直射燈的倍數、色調前的對比 (見唱臂材質那段；照 Blender 的物理設定 = 0、1)、漫反射照度
 const LIFT = 0.016;                           // 唱臂抬起 (弧度，唱針離開唱片約 4 mm)
 const LABEL_R = 0.0498, REC_R = 0.1515;
 const R_OUT = 0.1445, R_IN = 0.062;           // 有溝紋的範圍：歌從外圈 R_OUT 播到內圈 R_IN
@@ -28,6 +34,20 @@ let S = null;
 // 照片模式：即時畫零件的環境反射 / 主燈強度 (跟 Blender 的真實照片比對調出來的)
 // 封套：照片裡是白紙的光影，乘上封面編碼後的顏色 / SLEEVE_ALB (跟 Blender 直接拍封面比對過，AgX 色調下這樣最接近)
 const ROOM_ENV = 0.6, ROOM_SUN = 1.0, SLEEVE_ALB = 1.0;
+// Blender 的顯示轉換 (AgX + 「Medium High Contrast」) 整條匯出成 33³ 的 3D LUT (agx_lut.json，由 Blender 自己算)：
+// 即時畫的唱臂用這條，色調就跟照片一模一樣 (three.js 內建的 AgX 只是近似，而且沒有 Medium High Contrast)
+const AGX = { lut: { value: null }, on: { value: 0 } };
+const AGX_GLSL = `uniform highp sampler3D agxLut; uniform float agxOn;
+  vec3 agxBlender(vec3 c){ vec3 u = clamp((log2(max(c, vec3(1e-10))) + 12.47393) / 25.0, 0.0, 1.0); return texture(agxLut, u * (32.0 / 33.0) + 0.5 / 33.0).rgb; }
+  vec3 agxDec(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }`;
+function loadAgx() {
+  fetch('/deck/agx_lut.json').then(r => r.ok ? r.json() : null).then(d => { if (!d) return;
+    const b = Uint8Array.from(atob(d.rgb), c => c.charCodeAt(0)), N = d.n, a = new Uint8Array(N * N * N * 4);
+    for (let i = 0; i < N * N * N; i++) { a[i * 4] = b[i * 3]; a[i * 4 + 1] = b[i * 3 + 1]; a[i * 4 + 2] = b[i * 3 + 2]; a[i * 4 + 3] = 255; }
+    const t = new THREE.Data3DTexture(a, N, N, N); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
+    t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
+    AGX.lut.value = t; AGX.on.value = 1; ARM_U.c.value = 1; if (S) { S.full = true; kick(); } }).catch(() => {});
+}
 let sleeveU = null, sleeveFront = null;
 const DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false });
 let STATIC = DEPTH, NRMAT = null;
@@ -145,6 +165,7 @@ async function build(wrap) {
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  loadAgx();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 16 / 10, 0.02, 20);
 
@@ -607,34 +628,38 @@ async function build(wrap) {
       scene.add(shadowLight);
       rim.intensity = 0.5; scene.environmentIntensity = 0.45;
       // 金屬零件的反射：Blender 在唱臂位置拍的 360 度房間全景 (映出牆、檯燈、木櫃、燈箱)，蓋子開 / 關各一張
-      // Blender 的全景跟 three.js 左右相反、差 90 度 (用同一個位置的鏡面球對過)
+      // Blender 的全景跟 three.js 差 90 度 (材質的 envMapRotation 轉回來)；不要左右翻：在拍全景的位置放鏡面球，Blender 跟網頁逐格比對過
+      // (以前左右翻了 → 金屬映出房間另一邊 (亮的窗、燈)，唱臂一片白、像塑膠)
       const pm2 = new THREE.PMREMGenerator(renderer);
       const loadEnv = url => new RGBELoader().loadAsync(url).then(t => {
-        const { width: w, height: h, data } = t.image, ch = data.length / (w * h), out = new data.constructor(data.length);
-        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < ch; k++) out[(y * w + x) * ch + k] = data[(y * w + w - 1 - x) * ch + k];
-        t.image.data = out; t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
+        t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
         const r = pm2.fromEquirectangular(t).texture; t.dispose(); return r;
       }).catch(() => null);
       roomEnvs = { open: await loadEnv('/deck/room_env_open.hdr'), closed: await loadEnv('/deck/room_env_closed.hdr') };
       pm2.dispose();
       if (roomEnvs.open) {
         scene.environment = roomEnvs[lidOpen ? 'open' : 'closed'] || roomEnvs.open;
+        setArmSH(lidOpen ? 'open' : 'closed');
         // 即時畫的黑膠 (換唱片時) 跟照片裡的黑膠對過：照片裡是半亮面、反射壓低 (Blender: 粗糙度 0.3、反射 0.3、沿溝紋的各向異性)
         const recN = record.getObjectByName('Record'), recM = recN?.userData.real || recN?.material;   // 平常是照片材質，真的材質收在 userData.real
         if (recM?.isMeshStandardMaterial) { recM.color.setHex(0x0c0a09); recM.roughness = 0.4; recM.clearcoat = 0.15; recM.specularIntensity = 0.3;
           recM.envMap = scene.environment; recM.envMapRotation.set(0, Math.PI / 2, 0); recM.envMapIntensity = lidOpen ? 0.4 : 1.0; recM.userData.envFollow = true; }   // 關蓋的全景是在蓋子裡拍的，比較暗，要多一點
-        // 唱臂的金屬：Blender 裡是拉絲鋁 (各向異性反射)；粗糙度 0.28 在網頁上會把房間全景糊成一片白 (配重像塑膠) → 亮面一點、暗一點、拉絲
-        // 數值是跟 Blender 同角度、唱臂一起拍的參考圖逐項對出來的 (SHOW_LIVE=1)：
-        //  · Blender 用 AgX「Medium High Contrast」，網頁的 AgX 沒有這個 → 唱臂的材質在色調映射前自己加對比 (log 空間 ×1.4)，
-        //    不然反射一片灰白、像塑膠
-        //  · 配重、萬向節蓋是拉絲鋁 (一圈一圈的刷紋)：切線照 Blender 算 (見下面)，才有一樣的放射狀反光
-        //  · 唱頭外殼：Blender 的顏色 (0.55, 0.02, 0.04 線性) 加上同樣的對比，就不會洗成粉紅
-        //  · 直射燈 (three.js 的平行光) 打在唱臂上要很弱：Blender 裡的燈是柔和的面光源，而且已經拍進全景裡了 → 再加一次平行光，
-        //    倒角邊緣會出現一條條刺眼的白邊 (一看就是 CG)
-        const armK = sh => { sh.uniforms.armDK = ARM_U.dk; sh.uniforms.armC = ARM_U.c;
-          sh.fragmentShader = 'uniform float armDK, armC;\n' + sh.fragmentShader
+        // 唱臂：照 Blender 的物理設定畫 (光、色調都跟照片同一套)，每一項都跟 Blender 同角度、同姿勢光追的參考圖逐點對過：
+        //  · 光：只用 Blender 在唱臂位置拍的 360 度房間全景 (含「反射看得到」的燈)，強度 1；three.js 自己的平行光不加 (armDK = 0)
+        //  · 色調：Blender 的 AgX + Medium High Contrast 整條 LUT (AGX)
+        //  · 材質：Blender 的數值 (粗糙度取 Blender 雜訊範圍的平均)；各向異性換算：Cycles alpha_x = a/√(1-0.9k)、alpha_y = a·√(1-0.9k)
+        //    → three.js 粗糙度 = √alpha_y、各向異性 = √((alpha_x - alpha_y)/(1 - alpha_y))  (直接填 0.85 會把反射拉成一大片白)
+        //  · three.js 的「金屬多重散射補償」拿整個全景的平均亮度均勻加上去：這個房間有幾盞很亮的燈 → 整支唱臂蒙一層灰 (暗處 73 vs Blender 7)；
+        //    Cycles 是照方向算的，不會這樣 → 唱臂拿掉這一項
+        const cyc = (r, k) => { const a = r * r, q = Math.sqrt(1 - 0.9 * k), ax = a / q, ay = a * q; return [Math.sqrt(ay), Math.sqrt(Math.max(0, (ax - ay) / (1 - ay)))]; };
+        const [alR, alK] = cyc(0.45, 0.5);   // TT Brushed Aluminium：粗糙度平均約 0.25，但還疊了 3000 倍的細凹凸 (比一個像素還細 = 等於更粗糙)；跟 Blender 對過，配重正面 0.45 / 0.5 最像
+        const msChunk = THREE.ShaderChunk.lights_physical_pars_fragment.replace('reflectedLight.indirectSpecular += multiScattering * cosineWeightedIrradiance;', '');
+        const armK = sh => { sh.uniforms.armDK = ARM_U.dk; sh.uniforms.armC = ARM_U.c; sh.uniforms.armSH = ARM_U.sh; sh.uniforms.agxLut = AGX.lut; sh.uniforms.agxOn = AGX.on;
+          sh.fragmentShader = 'uniform float armDK, armC; uniform vec3 armSH[9];\n' + AGX_GLSL + '\nvec3 armIrr(vec3 n){ return max(vec3(0.0), armSH[0]*0.282095 + armSH[1]*(0.488603*n.y) + armSH[2]*(0.488603*n.z) + armSH[3]*(0.488603*n.x) + armSH[4]*(1.092548*n.x*n.y) + armSH[5]*(1.092548*n.y*n.z) + armSH[6]*(0.315392*(3.0*n.z*n.z-1.0)) + armSH[7]*(1.092548*n.x*n.z) + armSH[8]*(0.546274*(n.x*n.x-n.y*n.y))); }' + '\n' + sh.fragmentShader
+            .replace('#include <lights_physical_pars_fragment>', msChunk)
+            .replace('#include <lights_fragment_end>', 'iblIrradiance = armIrr(inverseTransformDirection(geometryNormal, viewMatrix));\n#include <lights_fragment_end>')
             .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directDiffuse *= armDK; reflectedLight.directSpecular *= armDK;')
-            .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = 0.18 * pow(max(gl_FragColor.rgb, vec3(1e-6)) / 0.18, vec3(armC));\n#include <tonemapping_fragment>'); };
+            .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = 0.18 * pow(max(gl_FragColor.rgb, vec3(1e-6)) / 0.18, vec3(armC));\n#if defined( TONE_MAPPING )\ngl_FragColor.rgb = agxOn > 0.5 ? agxDec(agxBlender(gl_FragColor.rgb)) : toneMapping(gl_FragColor.rgb);\n#endif'); };
         const armDone = new Map(); armMats.length = 0;
         swing.traverse(n => { if (!n.isMesh || !n.material?.isMeshPhysicalMaterial) return;
           let m = n.material;
@@ -642,13 +667,14 @@ async function build(wrap) {
           if (cw) { if (!armDone.has('cw')) armDone.set('cw', m.clone()); m = n.material = armDone.get('cw'); }
           if (cap) m = n.material = m.clone();
           if (armDone.get(m.uuid)) return; armDone.set(m.uuid, true);
-          if (cw) { m.color.setRGB(0.8, 0.8, 0.82); m.metalness = 1; m.roughness = 0.2; m.anisotropy = 0.85; m.envMapIntensity = 0.3; }
-          else if (cap) { m.color.setRGB(0.8, 0.8, 0.82); m.metalness = 1; m.roughness = 0.22; m.anisotropy = 0.85; m.envMapIntensity = 0.3; }
-          else if (n.name === 'Arm_Tube') { m.color.setRGB(0.92, 0.92, 0.93); m.roughness = 0.05; m.envMapIntensity = 0.22; }
-          else if (m.metalness === 1 && m.anisotropy > 0 || Math.abs(m.roughness - 0.28) < 1e-3 && m.metalness === 1) { m.color.setRGB(0.8, 0.8, 0.82); m.roughness = 0.16; m.anisotropy = 0.85; m.envMapIntensity = 0.3; }
-          else if (n.name === 'Stylus_Housing' || n.name === 'Stylus_Grip') { m.color.setRGB(0.55, 0.02, 0.04); m.roughness = 0.42; m.clearcoat = 0.5; m.clearcoatRoughness = 0.03; m.envMapIntensity = 0.15; m.specularIntensity = 1; }
-          else if (n.name === 'Headshell' || n.name === 'Cartridge') { m.color.setRGB(0.018, 0.018, 0.02); m.roughness = 0.4; m.clearcoat = 0.3; m.clearcoatRoughness = 0.03; m.envMapIntensity = 0.2; }   // Blender：亮面黑塑膠
-          else m.envMapIntensity = ROOM_ENV;      // 其他 (黑色霧面、橡膠、針腳…)：跟場景一樣，只是也套上面的直射燈 / 對比
+          const al = cw || cap || m.metalness === 1 && m.anisotropy > 0 || Math.abs(m.roughness - 0.28) < 1e-3 && m.metalness === 1;
+          if (al) { m.color.setRGB(0.8, 0.8, 0.82); m.metalness = 1; m.roughness = alR; m.anisotropy = alK; }   // 拉絲鋁 (配重、萬向節蓋、唱頭上蓋…)
+          else if (n.name === 'Arm_Tube' || /^Cart_Screw_\d$/.test(n.name) || n.name === 'Cue_Lever') { m.color.setRGB(0.92, 0.92, 0.93); m.metalness = 1; m.roughness = 0.1; m.anisotropy = 0; }   // TT Chrome：0.03 + 0~0.14
+          else if (n.name === 'Stylus_Housing' || n.name === 'Stylus_Grip') { m.color.setRGB(0.55, 0.02, 0.04); m.metalness = 0; m.roughness = 0.345; m.clearcoat = 0.5; m.clearcoatRoughness = 0.03; m.specularIntensity = 1; }
+          else if (n.name === 'Headshell' || n.name === 'Cartridge') { m.color.setRGB(0.018, 0.018, 0.02); m.metalness = 0; m.roughness = 0.345; m.clearcoat = 0.3; m.clearcoatRoughness = 0.03; m.specularIntensity = 1; }   // 亮面黑塑膠：0.22 + 0~0.25
+          else if (/^(Counterweight_Band|Headshell_Slot_\d)$/.test(n.name)) { m.color.setRGB(0.02, 0.02, 0.02); m.metalness = 0; m.roughness = 0.85; }   // 橡膠
+          else if (m.color.r < 0.06 && m.metalness < 0.5 && !/^Cart_Wire/.test(n.name)) { m.color.setRGB(0.03, 0.03, 0.032); m.metalness = 0.2; m.roughness = 0.56; m.anisotropy = 0; m.clearcoat = 0; }   // TT Black Matte
+          m.envMapIntensity = 1;
           m.envMap = scene.environment; m.envMapRotation.set(0, Math.PI / 2, 0); armMats.push(m);
           m.onBeforeCompile = armK; m.customProgramCacheKey = () => 'armK'; m.needsUpdate = true; });
         // 拉絲鋁：Blender 用「繞零件自己的 Z 軸一圈一圈」的刷紋 (切線 = 徑向)；three.js 預設從 UV 推方向，平的端面會映出一整片怪顏色
@@ -700,7 +726,7 @@ async function build(wrap) {
       const bgCam = new THREE.OrthographicCamera(0, 1, 0, -1, -1, 1);
       renderer.autoClear = false;
       const F = meta.frames, c = (F.length - 1) / 2;
-      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), lo: new Map(), loq: [], loBusy: 0, nr: new Map(), na: new Map(), projU, vp: [], cams: [], masks, upq: [] };
+      photo = { meta, center: c, step: F[1].az - F[0].az, f: c, lidSet: lidOpen ? 'open' : 'closed', bgMat, bgQuad, bgScene, bgCam, cache: new Map(), lo: new Map(), loq: [], loBusy: 0, nr: new Map(), na: new Map(), naLo: new Map(), naLoBusy: 0, projU, vp: [], cams: [], masks, upq: [] };
       // 照片的解析度：照視窗實際顯示的大小 (視窗改大小時 resize 會再調)；原圖 3072 px，視窗不大時解碼、上傳都省很多，左右轉才跟得上
       const vw = Math.max(innerWidth || 0, 800) * (devicePixelRatio || 1);
       photo.texW = Math.min(meta.w, Math.max(1280, Math.ceil(vw / (meta.core?.[0] || 1) / 160) * 160)); photo.gen = 0;
@@ -764,7 +790,7 @@ async function build(wrap) {
 
   return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, restDrop, label, box, hemi, rim, diamond,
            nrMeshes: spin.filter(x => x.o !== record).flatMap(x => { const a = []; x.o.traverse(n => { if (n.isMesh) a.push(n); }); return a; }),
-           record, recWorld0, recMats, armMats, armBake, armU: ARM_U, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
+           record, recWorld0, recMats, armMats, armBake, armU: ARM_U, agx: AGX, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
            lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, tints, lidCtrl, roomEnvs, lidRefl,
            lid: { open: lidOpen, k: lidOpen ? 1 : 0 }, cue, wallLyric, wallCv, recShadow, mark, lyric, slipmat: nodes['Slipmat'], hover: null,
            ang: 0, vel: 0, armA: PARK, lift: 1, t: performance.now(), raf: 0, active: true, playing: false,
@@ -1146,8 +1172,9 @@ function frame(now) {
   // 光追的唱臂 (照片) ↔ 即時畫的唱臂：0.25 秒交叉淡化；要動之前先淡成即時畫的 (淡完才抬起來)，躺回托槽後再淡回照片
   const B = s.armBake?.ok ? s.armBake : null;
   const bakeT = B ? (B.force != null ? (B.force ? 0 : 1) : (parkHere && s.rest === 1 && s.lift === 0 ? 0 : 1)) : 1;
-  if (B) { B.x = s.drag || calm ? bakeT : stepTo(B.x ?? 0, bakeT, 0.25); setArmBake(s, B.x); }
-  const hold = B && bakeT === 1 && B.x < 1;
+  const naWait = !!s.photo && s.photo.naReady !== true;   // 「沒有唱臂」的小塊還沒好 (剛開)：先照舊用照片，好了再淡成即時畫的
+  if (B) { const xT = naWait ? 0 : bakeT; B.x = (s.drag || calm) && !naWait ? xT : stepTo(B.x ?? 0, xT, 0.25); setArmBake(s, B.x); }
+  const hold = B && bakeT === 1 && (B.x < 1 || naWait);   // 「沒有唱臂」的小塊還沒好：唱臂先別離開托架 (不然照片裡那支會露出來)
   if (!hold) { s.lift = stepTo(s.lift, liftT, liftT ? 0.28 : 0.4); s.rest = stepTo(s.rest || 0, restT, 0.4); }
   if (s.drag) s.armA = approach(s.armA, tgtA, 0.05);
   else if (!hold && (!far || (s.lift === 1 && !s.rest))) {
@@ -1330,10 +1357,11 @@ function armDof(s, P, R, quiet) {
     const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(W, H) });
     const mat = new THREE.ShaderMaterial({ extensions: { fragDepth: true },
       uniforms: { tC: { value: rt.texture }, tD: { value: rt.depthTexture }, px: { value: new THREE.Vector2() }, near: { value: 0.1 }, far: { value: 10 },
-        focus: { value: 2 }, k: { value: 1 }, base: { value: 0.8 }, rmax: { value: 8 }, op: { value: 1 } },
+        focus: { value: 2 }, k: { value: 1 }, base: { value: 0.8 }, rmax: { value: 8 }, op: { value: 1 }, agxLut: AGX.lut, agxOn: AGX.on },
       vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `#include <packing>
         uniform sampler2D tC, tD; uniform vec2 px; uniform float near, far, focus, k, base, rmax, op;
+        ${AGX_GLSL}
         float coc(float d){ if (d >= 1.0) return 0.0; float z = -perspectiveDepthToViewZ(d, near, far);
           return max(base, k * abs(z - focus) / z) * 0.5; }   // 半徑 (像素)
         void main(){
@@ -1356,8 +1384,11 @@ function armDof(s, P, R, quiet) {
           if (c.a < 0.004) discard;
           gl_FragDepthEXT = dn;     // 寫進深度：蓋子 (後面才畫) 才不會蓋到唱臂前面
           gl_FragColor = vec4(c.rgb / c.a, 1.0);
+          if (agxOn > 0.5) gl_FragColor.rgb = agxBlender(gl_FragColor.rgb);   // Blender 的顯示轉換 (輸出就是螢幕用的 sRGB)
+          else {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          }
           gl_FragColor = vec4(gl_FragColor.rgb * c.a, c.a);
         }`,
       transparent: true, depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true, toneMapped: true, premultipliedAlpha: true,
@@ -1372,7 +1403,8 @@ function armDof(s, P, R, quiet) {
   U.px.value.set(1 / W, 1 / H); U.near.value = cam.near; U.far.value = cam.far;
   U.focus.value = D.v.copy(s.target).applyMatrix4(cam.matrixWorldInverse).z * -1;
   const full = cam.view && cam.view.enabled ? cam.view.fullHeight : H / pr;
-  U.k.value = DOF_AP / (U.focus.value - 0.05) * (full * pr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));   // 模糊圈直徑 = k·|z − 對焦距離| / z (像素)
+  U.k.value = (s.dofK ?? 2) * DOF_AP / (U.focus.value - 0.05) * (full * pr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));   // 模糊圈直徑 = k·|z − 對焦距離| / z (像素)
+  // ×2：理論值 (同光圈、同焦距) 算出來比 Blender 照片清楚一倍 (Cycles 的景深雜訊被降噪抹得更糊)；跟 Blender 同角度的配重、唱頭逐格比過，2 倍最像，3 倍以上邊緣會出黑弧
   U.base.value = (s.dofBase ?? 0.75) * pr;     // 照片本身的柔度 (Cycles 降噪 + 縮放)：即時畫的也要一樣柔
   U.rmax.value = Math.max(2, Math.min(14, (s.dofR ?? 6) * pr)); U.op.value = s.armBake.x ?? 1;
   // 1. 一般的東西 (不含唱臂、蓋子)
@@ -1540,6 +1572,28 @@ function pumpLo(R, P, sets) {
       .catch(() => { P.loBusy--; setTimeout(() => { if (P.lo.get(key) === e) { P.lo.delete(key); kick(); } }, 1000); });
   }
 }
+// 「沒有唱臂」的小塊 (小的)：三組 × 每個角度，先載離目前角度近的；一格最多上傳一張
+function pumpNaLo(R, P) {
+  const n = P.meta.frames.length, sc = LO_W / P.meta.w;
+  for (const [k, e] of P.naLo) if (e.bmp) {
+    const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter;
+    t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); e.tex = t; e.bmp = null; break;
+  }
+  while (P.naLoBusy < 3) {
+    let best = null, bd = 1e9;
+    for (const set of ['none', P.lidSet || 'open', P.lidSet === 'closed' ? 'open' : 'closed']) for (let j = 0; j < n; j++) {
+      if (P.naLo.has(set + j)) continue;
+      const d = Math.abs(j - P.f) + (set === 'none' ? 0 : set === P.lidSet ? 0.5 : 30); if (d < bd) { bd = d; best = [set, j]; }
+    }
+    if (!best) break;
+    const [set, j] = best, key = set + j, e = { tex: null, bmp: null }; P.naLo.set(key, e); P.naLoBusy++;
+    const c = P.projU.xcrop.value, w = Math.max(8, Math.round(c.z * P.meta.w * sc)), h = Math.max(8, Math.round(c.w * P.meta.h * sc));
+    fetch(`/deck/noarm_${set}_${String(j).padStart(2, '0')}.webp`).then(r => r.blob())
+      .then(b => createImageBitmap(b, { imageOrientation: 'flipY', resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }))
+      .then(bmp => { P.naLoBusy--; e.bmp = bmp; kick(); })
+      .catch(() => { P.naLoBusy--; setTimeout(() => { if (P.naLo.get(key) === e) { P.naLo.delete(key); kick(); } }, 1000); });
+  }
+}
 function uploadPhoto(R, P, e) {
   const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
   t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
@@ -1564,13 +1618,17 @@ function showPhotos(s, want, fN, next, lidE) {
   }
   const clampI = i => Math.max(0, Math.min(n - 1, i));
   const T = (set, i) => { i = clampI(i); return P.cache.get(set + i)?.tex || P.lo.get(set + i)?.tex || null; };
+  // 唱臂在即時畫的時候，照片裡的唱臂要用「沒有唱臂」的小塊蓋掉：那個角度的小塊還沒好就先不轉過去 (不然會看到兩支唱臂)
+  const naHas = (set, i) => { i = clampI(i); return !!(P.na.get(set + i) || P.naLo.get(set + i)?.tex); };
+  const armLive = !!s.armBake?.ok && (s.armBake.x ?? 0) > 0;
   const ready = (set, f) => { if (!set) return true; const i0 = Math.floor(f), w = f - i0;
-    return !!T(set, i0) && (w < 1e-3 || !!T(set, i0 + 1)); };
+    return !!T(set, i0) && (w < 1e-3 || !!T(set, i0 + 1))
+      && (!armLive || (naHas(set, i0) && (w < 1e-3 || naHas(set, i0 + 1)))); };
   // 蓋子開始動：馬上改成即時畫的蓋子；停下來：那組照片好了才換回照片
   if (P.lidSet !== want && (!want || ready(want, P.f))) {
     P.lidSet = want;
     const env = want && s.roomEnvs?.[want];
-    if (env) { s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env; for (const m of s.recMats) if (m.userData.envFollow) { m.envMap = env; m.envMapIntensity = want === 'open' ? 0.4 : 1.0; } for (const m of s.armMats) m.envMap = env; }   // 金屬反射：蓋子開 / 關的那張全景
+    if (env) { s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env; for (const m of s.recMats) if (m.userData.envFollow) { m.envMap = env; m.envMapIntensity = want === 'open' ? 0.4 : 1.0; } for (const m of s.armMats) m.envMap = env; setArmSH(want); }   // 金屬反射：蓋子開 / 關的那張全景
   }
   // 角度：下一個位置有照片 (小圖也可以) 就往前走
   if (ready('none', fN) && ready(P.lidSet, fN)) P.f = fN;
@@ -1628,22 +1686,24 @@ function showPhotos(s, want, fN, next, lidE) {
     if (sh && lw > 0) { N.nla.value = nr(sh, ia); N.nlb.value = nr(sh, ib); }
     P.nrReady = !!(N.na.value && N.nb.value && (!(sh && lw > 0) || (N.nla.value && N.nlb.value)));
   }
-  // 「沒有唱臂」的小塊：現在這兩個角度 (沒蓋子 + 現在這組蓋子) 一直先載好，按播放時唱臂馬上能動
+  // 「沒有唱臂」的小塊：每個角度、三組都先載一份小的 (全部才 2 MB，轉動時用)；停下來再換現在這兩個角度的大的
   if (s.armBake?.ok) {
-    const naT = (set, i) => { const key = set + i; let t = P.na.get(key);
-      if (t === undefined) { P.na.set(key, null);
+    pumpNaLo(R, P);
+    const hi = (set, i) => { const key = set + i; let t = P.na.get(key);
+      if (t === undefined && settled) { P.na.set(key, null);
         fetch(`/deck/noarm_${set}_${String(i).padStart(2, '0')}.webp`).then(r => r.blob()).then(b => createImageBitmap(b, { imageOrientation: 'flipY' })).then(bmp => {
           if (!P.na.has(key)) { bmp.close(); return; }
           const tx = new THREE.Texture(bmp); tx.flipY = false; tx.colorSpace = THREE.SRGBColorSpace; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
           R.initTexture(tx); P.na.set(key, tx); kick(); }).catch(() => P.na.delete(key)); }
       return t || null; };
+    const naT = (set, i) => hi(set, i) || P.naLo.get(set + i)?.tex || null;
     const shl = sh && lw > 0 ? sh : null;
     U.xa.value = naT('none', ia); U.xb.value = naT('none', ib);
     if (shl) { U.xla.value = naT(shl, ia); U.xlb.value = naT(shl, ib); }
-    const naReady = !!(U.xa.value && U.xb.value && (!shl || (U.xla.value && U.xlb.value)));
-    U.xK.value = naReady ? s.armBake.x ?? 0 : 0;
-    for (const [k, t] of P.na) { const i = +k.replace(/\D+/g, ''), set = k.replace(/\d+/g, '');
-      if (Math.abs(i - P.f) > 2.5 || !(set === 'none' || set === shl || set === P.lidSet)) { P.na.delete(k); t?.dispose(); t?.image?.close?.(); } }
+    P.naReady = !!(U.xa.value && U.xb.value && (!shl || (U.xla.value && U.xlb.value)));
+    U.xK.value = P.naReady ? s.armBake.x ?? 0 : 0;
+    for (const [k, t] of P.na) { const i = +k.replace(/\D+/g, '');
+      if (Math.abs(i - P.f) > 1.5 && Math.abs(i - fT) > 1.5) { P.na.delete(k); t?.dispose(); t?.image?.close?.(); } }
   }
   // 另一組蓋子 (開 / 關)：現在這幾張大圖都好了、而且停著，才預先載同角度那張 (按下開關蓋子，停下來時馬上有照片接手)
   if (settled && !P.upq.length && [...P.cache.values()].every(e => e.tex && !e.loading)) for (const set of ['open', 'closed']) needPhoto(R, P, set, Math.round(fT));
