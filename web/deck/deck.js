@@ -580,16 +580,18 @@ async function build(wrap) {
       pm2.dispose();
       if (roomEnvs.open) {
         scene.environment = roomEnvs[lidOpen ? 'open' : 'closed'] || roomEnvs.open;
-        // 即時畫的黑膠 (換唱片時) 跟照片裡的黑膠對過：照片裡的比較霧、偏暖 (原本太黑太亮，換唱片時一下子變色)
+        // 即時畫的黑膠 (換唱片時) 跟照片裡的黑膠對過：照片裡是半亮面、反射壓低 (Blender: 粗糙度 0.3、反射 0.3、沿溝紋的各向異性)
         const recN = record.getObjectByName('Record'), recM = recN?.userData.real || recN?.material;   // 平常是照片材質，真的材質收在 userData.real
-        if (recM?.isMeshStandardMaterial) { recM.color.setHex(0x16110c); recM.roughness = 0.85; recM.clearcoat = 0.25;
+        if (recM?.isMeshStandardMaterial) { recM.color.setHex(0x0c0a09); recM.roughness = 0.4; recM.clearcoat = 0.15; recM.specularIntensity = 0.3;
           recM.envMap = scene.environment; recM.envMapRotation.set(0, Math.PI / 2, 0); recM.envMapIntensity = lidOpen ? 0.4 : 1.0; recM.userData.envFollow = true; }   // 關蓋的全景是在蓋子裡拍的，比較暗，要多一點
         // 唱臂的金屬：Blender 裡是拉絲鋁 (各向異性反射)；粗糙度 0.28 在網頁上會把房間全景糊成一片白 (配重像塑膠) → 亮面一點、暗一點、拉絲
         const armDone = new Set();
         swing.traverse(n => { const m = n.isMesh && n.material; if (!m?.isMeshPhysicalMaterial || armDone.has(m)) return; armDone.add(m);
           if (m.metalness === 1 && Math.abs(m.roughness - 0.28) < 1e-3) { m.roughness = 0.16; m.anisotropy = 0.85; m.color.setHex(0x9a9ba0); }
           else if (n.name === 'Arm_Tube') { m.roughness = 0.1; m.color.setHex(0xb0b0b4); }
-          if (m.metalness === 1) m.envMapIntensity = 0.55; });   // 全景裡最亮的是燈照到的牆：整片映上去配重會白成一塊
+          if (m.metalness === 1) m.envMapIntensity = 0.55;
+          // 唱頭的紅色外殼：原本是很飽和的番茄紅 (像玩具)；真的唱頭是深一點的酒紅、亮面烤漆
+          if (n.name === 'Stylus_Housing' || n.name === 'Stylus_Grip') { m.color.setHex(0x3a0508); m.roughness = 0.3; m.clearcoat = 0.25; m.clearcoatRoughness = 0.1; m.envMapIntensity = 0.35; m.specularIntensity = 0.5; } });   // 唱頭：反光太強會把紅色洗成粉紅
         if (lidRefl) { lidRefl.envMap = scene.environment; lidRefl.envMapRotation.set(0, Math.PI / 2, 0); lidRefl.envMapIntensity = LID_REFL[lidOpen ? 1 : 0]; }
         scene.environmentRotation.set(0, Math.PI / 2, 0); scene.environmentIntensity = ROOM_ENV;
         sun.intensity = ROOM_SUN; hemi.intensity = 0; rim.intensity = 0;   // 燈都在全景裡了；不要主題色的光 (真的房間裡沒有紫光)
