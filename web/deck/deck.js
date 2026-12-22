@@ -581,7 +581,8 @@ async function build(wrap) {
       // 換唱片：唱片拿掉之後，底下 (轉盤、止滑墊、轉軸) 用 Blender 拍的「沒有唱片」照片 (只拍轉盤那一塊)
       // 原本是用有唱片的照片硬投影到轉盤上 → 唱片擋住的地方沒有資料，會借到唱片邊緣、蓋子的顏色 (後面那道淺色弧)
       {
-        const fs = STATIC.fragmentShader
+        // 顯示卡一個材質最多 16 張貼圖：這裡多了 4 張「沒有唱片」的照片，要把唱臂光影那 4 張拿掉 (換唱片時唱臂已經收好)，不然整個編不過、轉盤畫不出來
+        const fs = STATIC.fragmentShader.replace(FX_GLSL, '').replace(/if \(fK > 0\.0\) \{ vec3 f = [\s\S]*?c = dec\(fxMix\(enc\(c\), f\)\); \}/, '')
           .replace('uniform sampler2D a, b, la, lb, ka, kb;', 'uniform sampler2D a, b, la, lb, ka, kb, na, nb, nla, nlb; uniform vec4 crop; uniform float nrK;')
           .replace('          void main(){', `          vec2 cuv(vec2 u){ return (u - crop.xy) / crop.zw; }
           vec3 pickN(sampler2D n, sampler2D l, sampler2D k, vec2 u, float z){
@@ -592,7 +593,7 @@ async function build(wrap) {
           void main(){`)
           .replace('vec3 c = k < 0.0 ? edge : mix(ca, cb, k);', `vec3 c = k < 0.0 ? edge : mix(ca, cb, k);
             if (nrK > 0.0 && k >= 0.0 && inside(cuv(ua)) && inside(cuv(ub))) c = mix(c, mix(pickN(na, nla, ka, ua, lz(mA, vW)), pickN(nb, nlb, kb, ub, lz(mB, vW)), k), nrK);`);
-        NRMAT = new THREE.ShaderMaterial({ uniforms: { ...projU, na: { value: null }, nb: { value: null }, nla: { value: null }, nlb: { value: null },
+        NRMAT = new THREE.ShaderMaterial({ uniforms: { ...projU, ...LB, na: { value: null }, nb: { value: null }, nla: { value: null }, nlb: { value: null },
           crop: { value: new THREE.Vector4(0, 0, 1, 1) }, nrK: { value: 0 } }, vertexShader: STATIC.vertexShader, fragmentShader: fs, toneMapped: false });
         fetch('/deck/norec_meta.json').then(r => r.ok ? r.json() : null).then(m => {
           if (!m) return; const [x, y, w, h] = m.crop; NRMAT.uniforms.crop.value.set(x, 1 - y - h, w, h); NRMAT.userData.ok = true; }).catch(() => {});
@@ -803,7 +804,7 @@ async function build(wrap) {
     armBake = { meshes, real: meshes.map(n => n.material), on: false, ok: false, shadow: plateShadowRef };
     // 圖層：0 = 一般，(1 = 只給滑鼠點的零件，鏡頭不畫)，3 = 即時畫的唱臂 (另外畫、加上鏡頭景深再疊回來)，4 = 蓋子 (要疊在唱臂上面)
     for (const n of meshes) n.layers.set(3);
-    for (const o of [...lidParts, ...tints]) o.layers.set(4);
+    for (const o of [...lidParts, ...tints, lyric]) o.layers.set(4);   // 蓋子上的歌詞跟蓋子同一層：留在圖層 0 會先畫、再被蓋子的煙燻色蓋掉 → 一轉動歌詞就幾乎看不見
     for (const t of tints) if (t.userData.mode === 'bake') t.layers.enable(6);
     camera.layers.enable(3); camera.layers.enable(4);
     scene.traverse(o => { if (o.isLight && o.shadow) o.shadow.camera.layers.enable(3); });
@@ -933,7 +934,7 @@ function drawLyrics(s, cv, style) {
     g.shadowBlur = 0; g.fillStyle = wall ? 'rgba(255,240,225,0.5)' : 'rgba(255,255,255,0.42)';
     const head = L.artist ? `${L.title}  ·  ${L.artist}` : L.title;
     fit(head, H * (wall ? 0.06 : 0.045), 600, W - pad * 2);
-    g.fillText(head, W / 2, H * (wall ? 0.1 : 0.07));
+    g.fillText(head, W / 2, H * (wall ? 0.1 : 0.115));   // 蓋子：再往上會被蓋子前緣的折線切過去
   }
   if (!L.synced || !L.lines.length) {
     const big = L.title || '等待播放…';
@@ -1013,7 +1014,7 @@ function updateLines(s, st, parent) {
       const mk = cur => { const { t, h, size } = lineTex(s, st, text, cur);
         const m = new THREE.Mesh(new THREE.PlaneGeometry(P.pw, P.pw * h / P.W), new THREE.MeshBasicMaterial({ map: t, color: wall ? WALL_TINT : 0xffffff, transparent: true, blending: THREE.AdditiveBlending,
           depthWrite: false, toneMapped: false, side: parent.material.side }));
-        m.renderOrder = parent.renderOrder; m.userData.size = size; m.raycast = () => {};   // 滑鼠穿過去，點到的是蓋子
+        m.renderOrder = parent.renderOrder; m.layers.mask = parent.layers.mask; m.userData.size = size; m.raycast = () => {};   // 滑鼠穿過去，點到的是蓋子
         parent.add(m); return m; };
       e = { cur: mk(true), norm: mk(false) }; pool.set(i, e);
     }
