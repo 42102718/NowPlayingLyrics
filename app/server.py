@@ -5258,7 +5258,7 @@ def make_app():
 
     # 3D 唱盤版面：three.js (web/vendor/three) 和唱盤模型、環境光 (web/deck)
     types = {".js": "text/javascript; charset=utf-8", ".glb": "model/gltf-binary", ".hdr": "application/octet-stream",
-             ".webp": "image/webp", ".json": "application/json"}   # 照片模式：Blender 拍好的唱盤照片和鏡頭資料
+             ".webp": "image/webp", ".avif": "image/avif", ".json": "application/json"}   # 照片模式：Blender 拍好的唱盤照片和鏡頭資料
 
     def static_dir(folder):
         async def handler(request):
