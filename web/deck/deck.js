@@ -298,7 +298,7 @@ async function build(wrap) {
   // ── 防塵蓋 (Blender 做的煙燻壓克力，後緣鉸鏈，打開 78 度)：歌詞印在蓋子內側 ──
   const acrylic = new THREE.MeshPhysicalMaterial({ color: 0x15151a, transparent: true, opacity: 0.32, roughness: 0.07, metalness: 0,
     clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.4, depthWrite: false, side: THREE.DoubleSide });
-  const lidParts = [];
+  const lidParts = []; let lidRefl0 = null;
   nodes['Lid Hinge'].traverse(o => { if (o.isMesh) { o.material = acrylic; o.castShadow = false; o.renderOrder = 3; lidParts.push(o); } });
   const lidCv = canvasTex(2048, Math.round(2048 * 0.344 / 0.444));
   const lyric = new THREE.Mesh(new THREE.PlaneGeometry(0.444, 0.344),
@@ -458,7 +458,7 @@ async function build(wrap) {
             // 螢幕顏色先換回光的強度 (hi) 再加：亮點才不會被霧光壓掉。係數是拿 Blender 的標準答案擬合的
             R = lc - T * nc;
             vec4 am = armOn > 0.0 ? texture2D(armT, gl_FragCoord.xy * armPx) : vec4(0.0);
-            if (am.a > 0.01) { vec3 aq = min(am.rgb / am.a, vec3(1.0)), ac = enc(aq), lq = min(tx(l, xl, u), vec3(1.0)), nq = min(tx(n, xn, u), vec3(1.0)), hk = vec3(1.2);
+            if (am.a > 0.01) { vec3 aL = am.rgb / am.a, aq = min(1.02 * aL / (1.0 + aL), vec3(1.0)), ac = enc(aq), lq = min(tx(l, xl, u), vec3(1.0)), nq = min(tx(n, xn, u), vec3(1.0)), hk = vec3(1.2);
               vec3 L = lq / (hk - lq), y = vec3(0.2154, 0.2323, 0.2512) * aq / (hk - aq) + max(L - vec3(0.0748, 0.0776, 0.0878) * nq / (hk - nq), 0.45 * L);   // 反光不會是負的 (後面很亮時別扣過頭)
               vec3 F = enc(min(hk * y / (1.0 + y), vec3(1.0)));
               if (armOn < 1.5) { if (am.a >= 0.5) R = mix(lc, F, am.a) - T * ac; } else R = mix(R, F - T * ac, am.a); }   // 輪廓上只蓋到一半的格子：成品 = 照片和唱臂照比例混 (先扣掉亮牆再混會變一圈黑點)；armOn 2 = 兩個角度之間，後面的照片還沒有蓋子，照原本的混
@@ -522,11 +522,15 @@ async function build(wrap) {
         t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale);
         t.renderOrder = ro; t.visible = false; t.userData.lidLayer = true; t.userData.mode = 'live'; o.parent.add(t); tints.push(t);
       }
-      for (const o of lidParts) for (const [m, ro] of lidBakeMats()) {
-        const t = new THREE.Mesh(o.geometry, m);
+      const lidPanels = [];   // 每一面自己的資料：倒影要知道自己是哪一面、有多大
+      for (const [i, o] of lidParts.entries()) { const { P, list } = lidBakeMats()(i), ar = []; o.geometry.computeBoundingBox(); P.pLo.value.copy(o.geometry.boundingBox.min); P.pHi.value.copy(o.geometry.boundingBox.max);
+        o.updateMatrix(); const hb = o.geometry.boundingBox.clone().applyMatrix4(o.matrix); LB.bLo.value[i].copy(hb.min); LB.bHi.value[i].copy(hb.max); lidPanels.push({ o, P, ar, on: false, hb });
+        for (const [m, ro] of list) {
+        const t = new THREE.Mesh(o.geometry, m); if (m.userData.armR) ar.push(t); t.layers.enable(6);
         t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale);
         t.renderOrder = ro; t.visible = false; t.userData.lidLayer = true; t.userData.mode = 'bake'; o.parent.add(t); tints.push(t);
-      }
+      } }
+      lidRefl0 = lidPanels;
       // 每張照片裡蓋子在哪、離相機多遠 (從拍那張照片的角度畫蓋子，存距離 ÷10 m；沒蓋子的地方 = 1 = 10 m)
       const maskScene = new THREE.Scene(), maskMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide,
         vertexShader: 'varying float vz; void main(){ vec4 c = projectionMatrix * modelViewMatrix * vec4(position, 1.0); vz = c.w; gl_Position = c; }',
@@ -800,6 +804,7 @@ async function build(wrap) {
     // 圖層：0 = 一般，(1 = 只給滑鼠點的零件，鏡頭不畫)，3 = 即時畫的唱臂 (另外畫、加上鏡頭景深再疊回來)，4 = 蓋子 (要疊在唱臂上面)
     for (const n of meshes) n.layers.set(3);
     for (const o of [...lidParts, ...tints]) o.layers.set(4);
+    for (const t of tints) if (t.userData.mode === 'bake') t.layers.enable(6);
     camera.layers.enable(3); camera.layers.enable(4);
     scene.traverse(o => { if (o.isLight && o.shadow) o.shadow.camera.layers.enable(3); });
     fetch('/deck/noarm_meta.json').then(r => r.ok ? r.json() : null).then(m => {
@@ -812,7 +817,7 @@ async function build(wrap) {
   return { wrap, canvas, tip, renderer, scene, camera, spin, pivot, swing, pivotQ0, swingQ0, restDrop, label, box, hemi, rim, diamond,
            nrMeshes: spin.filter(x => x.o !== record).flatMap(x => { const a = []; x.o.traverse(n => { if (n.isMesh) a.push(n); }); return a; }),
            record, recWorld0, recMats, armMats, armBake, armU: ARM_U, agx: AGX, recO: 1, recC, recTop, table, pivotW, armY, mats, photo,
-           lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, tints, lidCtrl, roomEnvs, lidRefl,
+           lidCv, dispCv, ringCv, knob, knobCtrl, ctrls, target, hinge, hingeQ0, lidParts, lidPanels: lidRefl0, tints, lidCtrl, roomEnvs, lidRefl,
            lid: { open: lidOpen, k: lidOpen ? 1 : 0 }, cue, wallLyric, wallCv, recShadow, mark, lyric, slipmat: nodes['Slipmat'], hover: null,
            ang: 0, vel: 0, armA: PARK, lift: 1, t: performance.now(), raf: 0, active: true, playing: false,
            drag: null, press: null, orbit: null, knobDrag: null, swap: null, songKey: '', accent: '', accentColor: null,
@@ -1273,7 +1278,7 @@ function frame(now) {
     s.recShadow.visible = !swapping;
     // 蓋子：照片裡有 → 照片拆出來的透光 + 反光；在動 → 透光一樣、反光改即時算 (原本的灰色塑膠材質不再用)
     for (const o of s.lidParts) o.visible = false;
-    for (const t of s.tints) t.visible = P.lidSet ? typeof t.userData.mode === 'number' : t.userData.mode === (LB.lbOn.value ? 'bake' : 'live');
+    for (const t of s.tints) t.visible = P.lidSet ? typeof t.userData.mode === 'number' : t.userData.mode === (LB.lbOn.value ? 'bake' : 'live') && !t.material.userData.armR;
     // 停在照片角度上：照片本身已經有蓋子，蓋子那幾層只疊在照片裡沒有的即時 3D 東西上 (唱臂、標籤…，它們畫的時候在 stencil 記 1)
     if (P.lidSet && P.exact !== s.exactOn) { s.exactOn = P.exact;
       for (const t of s.tints) if (t.userData.mode === 0) { const m = t.material;
@@ -1286,7 +1291,7 @@ function frame(now) {
 
   // 唱臂：光追貼圖好了就用，還沒好先用即時算的
   if (B) {
-    const bk = !PERF().liveArm && updateArmBake(s, s.armA + wob, e), use = bk ? s.armBake.bk.mats : null;
+    const bk = !PERF().liveArm && updateArmBake(s, s.armA + wob, s.armE ? s.armE(e) : e), use = bk ? s.armBake.bk.mats : null;
     if (B.use !== use) { B.use = use; if (!B.on) B.meshes.forEach((n, i) => { n.material = use?.[i] || B.real[i]; }); if (B.shadow) B.shadow.visible = !B.on && !use; fullFrame = true; }
     if (use) s.recShadow.visible = false; else FX.fK.value = 0;
   }
@@ -1411,30 +1416,70 @@ window.hummiDeckStats = {
 // 蓋子開關途中：蓋子是真的在轉的 3D，光影是 Blender 在 25 個開合角度拍好的 (render: lid_bake.py，打包: lid_pack.py)
 //   lidr = 壓克力表面的反光，貼在蓋子上跟著轉；lidq = 蓋子讓底下、周圍變暗多少 (比例)
 const LB = { lbOn: { value: 0 }, lbW: { value: 0 }, lqT: { value: null }, lrA: { value: null }, lrB: { value: null }, lbM: { value: new THREE.Matrix4() }, lbBox: { value: new THREE.Vector4() },
-  lqA: { value: new THREE.Vector4() }, lqB: { value: new THREE.Vector4() }, lbP: { value: [new THREE.Matrix4(), new THREE.Matrix4()] } };
+  lqA: { value: new THREE.Vector4() }, lqB: { value: new THREE.Vector4() }, lbP: { value: [new THREE.Matrix4(), new THREE.Matrix4()] },
+  lbC: { value: new THREE.Vector3() }, lpOn: { value: 0 }, lpC: { value: null }, lpD: { value: null }, lpPx: { value: new THREE.Vector2(1, 1) },
+  raT: { value: null }, raG: { value: 1 }, raL: { value: 0.14 }, raE: { value: new THREE.Vector3(0.03, 0.025, 0.02) }, raW: { value: new THREE.Vector3(0.55, 0.45, 0.36) }, hInv: { value: new THREE.Matrix4() },
+  bLo: { value: [0, 1, 2, 3, 4].map(() => new THREE.Vector3()) }, bHi: { value: [0, 1, 2, 3, 4].map(() => new THREE.Vector3()) } };
+// 唱臂蓋到的範圍 (含模糊的邊)：蓋子在唱臂「後面」的那幾面要先畫、再疊唱臂；在前面的最後畫。兩邊用同一個範圍、同一個深度分，每一面剛好染一次
+const ARM_AREA = `float armZ(sampler2D c, sampler2D d, vec2 px){ vec2 uv = gl_FragCoord.xy * px; float z = 2.0;
+    // 取樣一定要落在格子正中央：落在兩格交界，兩次畫會各選一邊 → 零星幾顆亮點
+    for (int i = 0; i < 18; i++) { int k = i - (i / 9) * 9; vec2 u = uv + vec2(float(k - (k / 3) * 3 - 1), float(k / 3 - 1)) * (i < 9 ? 1.0 : 2.0) * px; float q = texture2D(d, u).x; if (q < 1.0 && texture2D(c, u).a > 0.004) z = min(z, q); } return z; }`;
+const LID_PRE = `uniform float lpOn; uniform sampler2D lpC, lpD; uniform vec2 lpPx; ${ARM_AREA}
+  void pre(bool z){ if (lpOn < 0.5) return; float a = armZ(lpC, lpD, lpPx); if (a > 1.5 || (!z && gl_FragCoord.z <= a)) discard; }`;
 const LQ_GLSL = `uniform sampler2D lqT; uniform float lbOn, lbW; uniform mat4 lbM; uniform vec4 lbBox, lqA, lqB;
   vec3 lqAt(vec3 p){ vec4 c = lbM * vec4(p, 1.0); vec2 u = (c.xy / c.w * 0.5 + 0.5 - lbBox.xy) / lbBox.zw, q = clamp(u, 0.0, 1.0), d = abs(u - q);
     vec3 v = mix(texture2D(lqT, lqA.xy + q * lqA.zw).rgb, texture2D(lqT, lqB.xy + q * lqB.zw).rgb, lbW) * 2.0;
     return mix(v, vec3(1.0), smoothstep(0.0, 0.15, max(d.x, d.y))); }`;
+LB.t1 = new THREE.Matrix4();
 let LIDBAKE_MATS = null;
 function lidBakeMats() {
   if (LIDBAKE_MATS) return LIDBAKE_MATS;
   const vs = 'varying vec3 vW, vN; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }';
   // 透光：跟 Blender 的蓋子一樣，朝外的面反射掉 F、每穿過一面染一次色
-  const T = new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: `varying vec3 vW, vN;
-      void main(){ float ci = clamp(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 0.0, 1.0), e = 1.49, s2 = (1.0 - ci * ci) / (e * e), ct = sqrt(max(0.0, 1.0 - s2));
+  const T = new THREE.ShaderMaterial({ uniforms: LB, vertexShader: vs, fragmentShader: `varying vec3 vW, vN; ${LID_PRE}
+      void main(){ pre(false); float ci = clamp(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 0.0, 1.0), e = 1.49, s2 = (1.0 - ci * ci) / (e * e), ct = sqrt(max(0.0, 1.0 - s2));
         float rs = (ci - e * ct) / (ci + e * ct), rp = (e * ci - ct) / (e * ci + ct), F = gl_FrontFacing ? 0.5 * (rs * rs + rp * rp) : 0.0;
         gl_FragColor = vec4(pow((1.0 - F) * vec3(0.523, 0.470, 0.413), vec3(1.0 / 2.2)), 1.0); }`,
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor });
   // 反光只畫在最前面那一面：先只寫深度，再畫剛好在那個深度的
-  const Z = new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }', colorWrite: false, depthWrite: true, transparent: true, side: THREE.DoubleSide, toneMapped: false });
-  const refl = neg => new THREE.ShaderMaterial({ uniforms: LB, vertexShader: vs, fragmentShader: `uniform sampler2D lrA, lrB; uniform float lbW; uniform mat4 lbM, lbP[2]; uniform vec4 lbBox; varying vec3 vW, vN;
-      vec3 rd(sampler2D t, mat4 m){ vec4 c = lbM * (m * vec4(vW, 1.0)); vec2 u = clamp((c.xy / c.w * 0.5 + 0.5 - lbBox.xy) / lbBox.zw, 0.0, 1.0);
-        vec3 v = (texture2D(t, u).rgb * 255.0 - 128.0) / 127.0; v *= step(vec3(0.006), abs(v)); return sign(v) * pow(abs(v), vec3(1.0 / 0.7)); }
-      void main(){ vec3 r = mix(rd(lrA, lbP[0]), rd(lrB, lbP[1]), lbW); gl_FragColor = vec4(max(${neg ? '-r' : 'r'}, 0.0), 0.0); }`,
+  const Z = new THREE.ShaderMaterial({ vertexShader: vs, uniforms: LB, fragmentShader: `${LID_PRE} void main(){ pre(true); gl_FragColor = vec4(0.0); }`, colorWrite: false, depthWrite: true, transparent: true, side: THREE.DoubleSide, toneMapped: false });
+  // 反光分兩種跟法：刮痕、指紋、邊邊黏在蓋子上；窗戶、燈是鏡子裡的倒影，蓋子轉的時候會在表面上滑過去
+  // 兩格之間：黏著蓋子對不起來、照鏡子的規則對得起來 → 用鏡子的 (不然燈會變成兩道淡淡的)
+  const refl = (neg, P) => new THREE.ShaderMaterial({ uniforms: { ...LB, ...P }, vertexShader: vs, fragmentShader: `uniform sampler2D lrA, lrB; uniform float lbW; uniform mat4 lbM, lbP[2], wl[2]; uniform vec4 lbBox; uniform vec3 lbC, pLo, pHi; varying vec3 vW, vN; ${LID_PRE}
+      vec3 at(sampler2D t, vec2 u){ vec3 v = (texture2D(t, clamp(u, 0.0, 1.0)).rgb * 255.0 - 128.0) / 127.0; v *= step(vec3(0.006), abs(v)); return sign(v) * pow(abs(v), vec3(1.0 / 0.7)); }
+      vec2 uvAt(vec3 p){ vec4 c = lbM * vec4(p, 1.0); return (c.xy / c.w * 0.5 + 0.5 - lbBox.xy) / lbBox.zw; }
+      // 倒影裡的東西 X 在第 i 格出現在哪：對那一格的面做鏡像，再投影到拍照的鏡頭；落在這一面外面就不算
+      vec2 mir(int i, vec3 X, mat4 P, mat4 L, out float ok){ vec3 p = (P * vec4(vW, 1.0)).xyz, n = normalize(mat3(P) * vN), Y = X - 2.0 * dot(X - p, n) * n, d = Y - lbC;
+        vec3 q = (L * vec4(lbC + d * (dot(p - lbC, n) / dot(d, n)), 1.0)).xyz, m = max(pLo - q, q - pHi) - 9.0 * step(pHi - pLo, vec3(0.01)); ok = 1.0 - smoothstep(-0.006, -0.003, max(m.x, max(m.y, m.z))); return uvAt(Y); }
+      void main(){ pre(false); vec3 a = at(lrA, uvAt((lbP[0] * vec4(vW, 1.0)).xyz)), b = at(lrB, uvAt((lbP[1] * vec4(vW, 1.0)).xyz)), r = mix(a, b, lbW), d = normalize(vW - cameraPosition), v = reflect(d, normalize(vN));
+        const vec3 wp = vec3(-0.35, 0.75, -0.3), wn = vec3(0.312, -0.541, 0.781);   // 蓋子上那塊亮的 = Blender 的長條柔光燈 (TT Softbox)
+        float t = dot(wp - vW, wn) / dot(v, wn); if (t < 0.1) t = 2.0; vec3 X = vW + v * min(t, 6.0);
+        float oa, ob; vec3 ma = at(lrA, mir(0, X, lbP[0], wl[0], oa)), mb = at(lrB, mir(1, X, lbP[1], wl[1], ob));
+        // 有一格剛好滑出這一面 → 只用還在的那格
+        float wa = (1.0 - lbW) * oa, wb = lbW * ob, ws = wa + wb; vec3 e0 = abs(a - b), e1 = abs(ma - mb) * oa * ob;
+        float g = smoothstep(0.04, 0.14, max(e0.r, max(e0.g, e0.b)) - max(e1.r, max(e1.g, e1.b))) * smoothstep(0.0, 0.1, max(oa, ob));
+        r = mix(r, (ma * wa + mb * wb) / max(ws, 1e-4), ws > 1e-3 ? g : 0.0); gl_FragColor = vec4(max(${neg ? '-r' : 'r'}, 0.0), 0.0); }`,
     transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: neg ? THREE.ReverseSubtractEquation : THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
-  return LIDBAKE_MATS = [[T, 20], [Z, 24], [refl(false), 25], [refl(true), 26]];
+  // 唱臂、配重在蓋子裡的倒影：拍蓋子的時候沒有唱臂 (唱臂會動)，所以從鏡子裡的鏡頭把立體唱臂再畫一次，照角度反射多少光加上去，順便擋掉它後面原本映出來的牆
+  const armR = (neg, P) => new THREE.ShaderMaterial({ uniforms: { ...LB, ...P }, vertexShader: vs, fragmentShader: `uniform sampler2D raT; uniform float raG, raL; uniform vec3 raE, raW, bLo[5], bHi[5]; uniform mat4 raM, hInv; uniform vec4 raB; uniform int self; varying vec3 vW, vN; ${LID_PRE}
+      float fr(float ci){ float e = 1.49, s2 = (1.0 - ci * ci) / (e * e), ct = sqrt(max(0.0, 1.0 - s2)), rs = (ci - e * ct) / (ci + e * ct), rp = (e * ci - ct) / (e * ci + ct); return 0.5 * (rs * rs + rp * rp); }
+      vec3 tone(vec3 y){ vec3 c = 1.2 * y / (1.0 + y); return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+      void main(){ pre(false); vec4 c = raM * vec4(vW, 1.0); vec2 u = c.xy / c.w * 0.5 + 0.5; if (c.w <= 0.0 || u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) discard;
+        vec4 A = texture2D(raT, raB.xy + u * raB.zw); if (A.a < 0.01) discard;
+        // 前面還隔著幾片壓克力
+        vec3 o = (hInv * vec4(cameraPosition, 1.0)).xyz, d = (hInv * vec4(vW, 1.0)).xyz - o; float n = 0.0;
+        for (int i = 0; i < 5; i++) { if (i == self) continue; vec3 a = (bLo[i] - o) / d, b = (bHi[i] - o) / d, lo = min(a, b), hi = max(a, b); float t0 = max(lo.x, max(lo.y, lo.z)), t1 = min(hi.x, min(hi.y, hi.z)); if (t1 > t0 && t0 > 0.0 && t0 < 0.999) n += 1.0; }
+        const vec3 tm = vec3(0.523, 0.470, 0.413); vec3 k = pow(tm, vec3(2.0 * n)); float ci = abs(dot(normalize(vN), normalize(cameraPosition - vW)));
+        vec3 q = min(A.rgb / A.a, vec3(1.0)), bg = raW * pow(tm, vec3(2.0 * n + 2.0)), L = bg / (1.2 - bg);
+        vec3 y = max(L + k * (fr(ci) * raG * A.a) * ((raL > 0.0 ? A.rgb / A.a * raL * vec3(0.9, 1.0, 1.15) : q / (1.2 - q)) - raE / (1.2 - raE)), vec3(0.0)), r = tone(y) - tone(L); gl_FragColor = vec4(max(${neg ? '-r' : 'r'}, 0.0), 0.0); }`,
+    transparent: true, depthWrite: false, toneMapped: false, side: THREE.FrontSide,
+    blending: THREE.CustomBlending, blendEquation: neg ? THREE.ReverseSubtractEquation : THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+  LIDBAKE_MATS = i => { const P = { pLo: { value: new THREE.Vector3() }, pHi: { value: new THREE.Vector3() }, wl: { value: [new THREE.Matrix4(), new THREE.Matrix4()] },
+      raM: { value: new THREE.Matrix4() }, raB: { value: new THREE.Vector4() }, self: { value: i }, bLo: LB.bLo, bHi: LB.bHi, hInv: LB.hInv };
+    const a = [armR(false, P), armR(true, P)]; a.forEach(m => { m.userData.armR = true; });
+    return { P, list: [[T, 20], [a[0], 22], [a[1], 23], [Z, 24], [refl(false, P), 25], [refl(true, P), 26]] }; };
+  return LIDBAKE_MATS;
 }
 // 停下來的時候先把最近那個左右角度的 25 格載好 (每格畫面上傳一張)；打遊戲時不載，開關蓋子用即時畫的
 function updateLidBake(s, moving, e) {
@@ -1446,6 +1491,7 @@ function updateLidBake(s, moving, e) {
     s.renderer.initTexture(t); bmp.close?.(); if (j < 0) N.q = t; else N.r[j] = t;
     if (++N.n === m.k.length + 1) { const old = K.set; K.set = N; K.next = null; if (old) { old.q.dispose(); old.r.forEach(x => x.dispose()); } }
     kick(); }
+  if (K.set && !K.warm && !moving && s.armBake?.use && !PERF().game) { K.warm = true; armMirror(s, s.renderer); }   // 倒影用的材質先編好，第一次開關蓋子才不會卡一下
   const settled = !moving && naAll(P) && performance.now() - (P.tazT || 0) > 500 && Math.abs(P.f - P.center - s.view.taz / P.step) < 1e-2;
   if (settled && !PERF().game && !K.next && K.set?.ai !== ai) {
     const N = K.next = { ai, r: [], q: null, n: 0 }, g = m.gap, fail = () => { K.up = K.up.filter(u => u[0] !== N); setTimeout(() => { if (K.next === N) { K.next = null; kick(); } }, 3000); };
@@ -1460,9 +1506,12 @@ function updateLidBake(s, moving, e) {
   LB.lqT.value = S0.q; LB.lrA.value = S0.r[j]; LB.lrB.value = S0.r[j + 1]; LB.lbM.value.copy(P.vp[Math.round(P.center + m.az[S0.ai] * Math.PI / 180 / P.step)]); LB.lbBox.value.set(...m.crop);
   const [qw, qh] = m.qcell, [QW, QH] = m.qsize, g = m.gap; [LB.lqA, LB.lqB].forEach((u, i) => { const c = j + i; u.value.set(((c % m.cols) * (qw + 2 * g) + g) / QW, 1 - (Math.floor(c / m.cols) * (qh + 2 * g) + g + qh) / QH, qw / QW, qh / QH); });
   // 現在蓋子上的點 → 拍那張的時候它在哪
-  const hq = s.hinge.quaternion.clone(); s.hinge.updateWorldMatrix(true, false); const inv = s.hinge.matrixWorld.clone().invert();
+  const hq = s.hinge.quaternion.clone(); s.hinge.updateWorldMatrix(true, false); const inv = s.hinge.matrixWorld.clone().invert(); s.hingeNow = s.hinge.matrixWorld.clone(); LB.hInv.value.copy(inv);
   [0, 1].forEach(i => { s.hinge.quaternion.copy(s.hingeQ0).multiply(new THREE.Quaternion().setFromAxisAngle(X, LID_OPEN * (1 - m.k[j + i]))); s.hinge.updateWorldMatrix(false, false); LB.lbP.value[i].multiplyMatrices(s.hinge.matrixWorld, inv); });
+  // 每一面在那兩格的位置 (反過來：世界 → 那一面自己的座標)
+  [0, 1].forEach(i => { for (const L of s.lidPanels) { L.o.updateWorldMatrix(false, false); L.P.wl.value[i].multiplyMatrices(LB.lbP.value[i], LB.t1.multiplyMatrices(s.hingeNow, L.o.matrix)).invert(); } });
   s.hinge.quaternion.copy(hq); s.hinge.updateWorldMatrix(false, true);
+  const T = P.meta.target, D = P.meta.dist, el = P.meta.el, a = m.az[S0.ai] * Math.PI / 180; LB.lbC.value.set(T[0] + D * Math.cos(el) * Math.sin(a), T[1] + D * Math.sin(el), T[2] + D * Math.cos(el) * Math.cos(a));
 }
 const FX = { fA: { value: null }, fB: { value: null }, fC: { value: null }, fD: { value: null }, fK: { value: 0 }, fL: { value: 0 }, fW: { value: new THREE.Vector4() },
   fM: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, fR: { value: [new THREE.Vector2(1, 0), new THREE.Vector2(1, 0)] }, fP: { value: new THREE.Vector4() },
@@ -1489,13 +1538,15 @@ const FX_GLSL = `uniform sampler2D fA, fB, fC, fD; uniform float fK, fL; uniform
 function armBakeMat(U, cue) {
   return new THREE.ShaderMaterial({ uniforms: { ...U, un: { value: new THREE.Matrix4() }, cue: { value: cue ? 1 : 0 }, op: { value: 1 } },
     vertexShader: 'uniform mat4 un; varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = (un * w).xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform sampler2D aA, aB, aC, aD; uniform float aL, op, cue; uniform vec4 aW; uniform mat4 aM[4], aM0[2]; uniform vec4 aBox[4], aCell[4]; varying vec3 vP;
+    fragmentShader: `uniform sampler2D aA, aB, aC, aD; uniform float aL, op, cue, lit, hk; uniform vec4 aW; uniform mat4 aM[4], aM0[2]; uniform vec4 aBox[4], aCell[4]; varying vec3 vP;
       vec3 sm(sampler2D t, sampler2D u, int i, mat4 m){ vec4 c = m * vec4(vP, 1.0); vec2 q = clamp((c.xy / c.w * 0.5 + 0.5 - aBox[i].xy) / aBox[i].zw, 0.0, 1.0);
-        vec2 e = aCell[i].xy + q * aCell[i].zw; return mix(texture2D(t, e).rgb, texture2D(u, e).rgb, aL); }
+        vec2 e = aCell[i].xy + q * aCell[i].zw; if (lit < 0.5) return mix(texture2D(t, e).rgb, texture2D(u, e).rgb, aL);
+        // 先換回光的強度，後面的混合、抗鋸齒、景深都用光的強度算 (直接平均螢幕顏色，細細的亮點會被沖淡)
+        vec3 a = aL < 1.0 ? texture2D(t, e).rgb : vec3(0.0), b = aL > 0.0 ? texture2D(u, e).rgb : vec3(0.0); return mix(a / (hk - a), b / (hk - b), aL); }
       void main(){ vec3 c = vec3(0.0);
         if (aW.x > 0.0) c += aW.x * sm(aA, aC, 0, cue > 0.5 ? aM0[0] : aM[0]); if (aW.y > 0.0) c += aW.y * sm(aA, aC, 1, cue > 0.5 ? aM0[0] : aM[1]);
         if (aW.z > 0.0) c += aW.z * sm(aB, aD, 2, cue > 0.5 ? aM0[1] : aM[2]); if (aW.w > 0.0) c += aW.w * sm(aB, aD, 3, cue > 0.5 ? aM0[1] : aM[3]);
-        gl_FragColor = vec4(c, op);
+        gl_FragColor = vec4(c, op); if (lit > 0.5) return;
         #include <colorspace_fragment>
       }`, toneMapped: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
 }
@@ -1504,7 +1555,7 @@ function loadArmBake(s) {
   fetch('/deck/arm_meta.json').then(r => r.ok ? r.json() : null).then(m => {
     if (!m) return;
     const V = () => [0, 1, 2, 3].map(() => new THREE.Vector4()), t = s.photo.meta;
-    const U = { aA: { value: null }, aB: { value: null }, aC: { value: null }, aD: { value: null }, aL: { value: 0 }, aW: { value: new THREE.Vector4() },
+    const U = { aA: { value: null }, aB: { value: null }, aC: { value: null }, aD: { value: null }, aL: { value: 0 }, lit: { value: 0 }, hk: { value: 1.02 }, aW: { value: new THREE.Vector4() },
       aM: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, aM0: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, aBox: { value: V() }, aCell: { value: V() } };
     const inSwing = new Set(); s.swing.traverse(n => inSwing.add(n));
     const M = armBakeMat(U, false), C = armBakeMat(U, true), T = new THREE.Vector3(...t.target);
@@ -1545,8 +1596,10 @@ function pumpArmBake(s) {
   const want = new Set(); if (K.near && (s.lid.k === 0 || s.lid.k === 1)) for (const i of K.near) for (const f of ['arm', 'armfx']) want.add(`${f}_${cur}_${String(i).padStart(2, '0')}`);
   if (s.lid.k > 0 && s.lid.k < 1) K.mv = performance.now();   // 蓋子停好、淡入結束 (0.4 秒) 後才上傳大圖
   const still = performance.now() - (s.photo.tazT || 0) > 300 && performance.now() - (K.mv || 0) > 700 && Math.abs(s.photo.f - s.photo.center - s.view.taz / s.photo.step) < 1e-2;
+  const lidMv = s.lid.k > 0 && s.lid.k < 1;   // 蓋子在動：手上的大圖先留著 (不然唱臂會突然變糊)
+  if (still && !PERF().game && K.near) for (const i of K.near) want.add(`arm_${cur === 'open' ? 'closed' : 'open'}_${String(i).padStart(2, '0')}`);   // 另一種蓋子狀態的唱臂也先載好
   if (still && !PERF().game) for (const k of want) if (!(k in K.hi) && (K.busy || 0) < 3) put(K.hi, k, true);
-  for (const k in K.hi) if (!want.has(k)) { const t = K.hi[k]; delete K.hi[k]; if (t) { t.dispose(); t.image?.close?.(); } }
+  if (!lidMv) for (const k in K.hi) if (!want.has(k)) { const t = K.hi[k]; delete K.hi[k]; if (t) { t.dispose(); t.image?.close?.(); } }
 }
 const rotY = (o, a, c) => { const x = Math.cos(a), z = Math.sin(a); return o.set(x, 0, z, c.x - x * c.x - z * c.z, 0, 1, 0, 0, -z, 0, x, c.z + z * c.x - x * c.z, 0, 0, 0, 1); };
 // 每格：選最接近的角度 × 位置 (各兩個)，算混合比例；圖還沒好就先用即時算的唱臂
@@ -1577,6 +1630,30 @@ function updateArmBake(s, ang, lidE) {
   FX.fK.value = B.x ?? 0;
   return true;
 }
+// 唱臂在蓋子每一面裡的倒影：鏡頭對那一面做鏡像，對準唱臂拍一小張 (一張大圖分 6 格)
+const RA = 640;
+function armMirror(s, R) {
+  s.LB = LB; const M = s.armMir ||= { rt: new THREE.WebGLRenderTarget(RA * 3, RA * 2, { type: THREE.HalfFloatType, samples: 4 }), cam: new THREE.PerspectiveCamera(20, 1, 0.1, 10), box: new THREE.Box3(), c: new THREE.Vector3(), n: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Vector3(), sz: new THREE.Vector3(), cc: new THREE.Color() };
+  if (s.noArmMir || !s.armBake.use) { for (const L of s.lidPanels) L.ar.forEach(t => { t.visible = false; }); return; }
+  const keep = s.armBake.meshes.map(n => n.material); if (LB.raL.value) s.armBake.meshes.forEach((n, i) => { n.material = s.armBake.real[i]; });
+  M.box.makeEmpty(); for (const n of s.armBake.meshes) if (n.visible) M.box.expandByObject(n);
+  M.box.getCenter(M.c); const rad = M.box.getSize(M.sz).length() / 2; R.getClearColor(M.cc); const ca = R.getClearAlpha(), ac = R.autoClear; R.autoClear = false; 
+  s.lidPanels.forEach((L, i) => {
+    const h = L.hb, d = M.sz.copy(h.max).sub(h.min), ax = d.x < d.y && d.x < d.z ? 0 : d.y < d.z ? 1 : 2;
+    M.n.set(0, 0, 0).setComponent(ax, 1).transformDirection(s.hinge.matrixWorld); h.getCenter(M.p).applyMatrix4(s.hinge.matrixWorld);
+    let sc = M.q.copy(s.camera.position).sub(M.p).dot(M.n); if (sc < 0) { sc = -sc; M.n.negate(); }
+    M.p.addScaledVector(M.n, d.getComponent(ax) / 2); sc -= d.getComponent(ax) / 2;
+    L.on = sc > 0.02 && M.q.copy(M.c).sub(M.p).dot(M.n) > 0;   // 鏡頭和唱臂在這一面的同一側才看得到倒影
+    L.ar.forEach(t => { t.visible = L.on; }); if (!L.on) return;
+    const c = M.cam; c.position.copy(s.camera.position).addScaledVector(M.n, -2 * sc); const dist = c.position.distanceTo(M.c);
+    c.fov = 2 * THREE.MathUtils.radToDeg(Math.asin(Math.min(0.9, rad / dist))); c.near = Math.max(0.05, dist - rad * 1.2); c.far = dist + rad * 1.2; c.up.set(0, 1, 0); c.lookAt(M.c); c.updateProjectionMatrix(); c.updateMatrixWorld(); c.layers.set(3);
+    const x = i % 3, y = i > 2 ? 1 : 0; M.rt.viewport.set(x * RA, y * RA, RA, RA); M.rt.scissor.set(x * RA, y * RA, RA, RA); M.rt.scissorTest = true; R.setRenderTarget(M.rt);
+    R.setClearColor(0x000000, 0); R.clear(true, true, false); R.render(s.scene, c);
+    L.P.raM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); L.P.raB.value.set(x / 3, y / 2, 1 / 3, 1 / 2);
+  });
+  if (LB.raL.value) s.armBake.meshes.forEach((n, i) => { n.material = keep[i]; });
+  LB.raT.value = M.rt.texture; R.setRenderTarget(null); R.setClearColor(M.cc, ca); R.autoClear = ac;
+}
 const DOF_AP = 0.06 / 1.2 / 3.2;   // 光圈直徑 (公尺)：Blender 鏡頭 60mm ÷ 照片外擴 1.2 倍 ÷ f/3.2
 function armDof(s, P, R, quiet) {
   let D = s.dof;
@@ -1584,15 +1661,27 @@ function armDof(s, P, R, quiet) {
   if (!D) {
     const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: PERF().noMsaa ? 0 : 4, depthTexture: new THREE.DepthTexture(W, H) });
     const mat = new THREE.ShaderMaterial({ extensions: { fragDepth: true },
-      uniforms: { tC: { value: rt.texture }, tD: { value: rt.depthTexture }, px: { value: new THREE.Vector2() }, near: { value: 0.1 }, far: { value: 10 },
-        raw: { value: 0 }, hk: { value: 1.04 }, soft: { value: new THREE.Vector3(1, 1, 1) }, focus: { value: 2 }, k: { value: 1 }, base: { value: 0.8 }, rmax: { value: 8 }, op: { value: 1 }, agxLut: AGX.lut, agxOn: AGX.on },
+      uniforms: { fin: { value: 0 }, ipv: { value: new THREE.Matrix4() }, camP: { value: new THREE.Vector3() }, haze: { value: 0.003 }, gain: { value: new THREE.Vector3(0.75, 0.98, 1.36) }, hInv: LB.hInv, bLo: LB.bLo, bHi: LB.bHi, lrA: LB.lrA, lrB: LB.lrB, lbW: LB.lbW, lbM: LB.lbM, lbP: LB.lbP, lbBox: LB.lbBox, tC: { value: rt.texture }, tD: { value: rt.depthTexture }, px: { value: new THREE.Vector2() }, near: { value: 0.1 }, far: { value: 10 },
+        raw: { value: 0 }, wide: { value: 0 }, hk: { value: 1.02 }, soft: { value: new THREE.Vector3(1, 1, 1) }, focus: { value: 2 }, k: { value: 1 }, base: { value: 0.8 }, rmax: { value: 8 }, op: { value: 1 }, agxLut: AGX.lut, agxOn: AGX.on },
       vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `#include <packing>
         uniform sampler2D tC, tD; uniform vec2 px; uniform float near, far, focus, k, base, rmax, op, raw, hk; uniform vec3 soft;
+        uniform float fin, haze, lbW; uniform mat4 ipv, hInv, lbM, lbP[2]; uniform vec3 camP, gain, bLo[5], bHi[5]; uniform sampler2D lrA, lrB; uniform vec4 lbBox;
+        // 蓋子在動、唱臂在壓克力後面：用光的強度算「穿過幾片 + 前面那片的反光」。直接拿螢幕顏色去乘，暗的地方會霧、亮點會不見
+        vec3 lrAt(sampler2D t, vec3 p){ vec4 c = lbM * vec4(p, 1.0); vec3 v = (texture2D(t, clamp((c.xy / c.w * 0.5 + 0.5 - lbBox.xy) / lbBox.zw, 0.0, 1.0)).rgb * 255.0 - 128.0) / 127.0; return pow(max(v, vec3(0.0)), vec3(1.0 / 0.7)); }
+        vec4 lidOver(vec4 c, vec2 uv){
+          float z = 1.0; for (int i = 0; i < 9; i++) { vec2 u = uv + vec2(float(i - (i / 3) * 3 - 1), float(i / 3 - 1)) * px; if (texture2D(tC, u).a > 0.5) z = min(z, texture2D(tD, u).x); }
+          if (z >= 1.0) return vec4(0.0);
+          vec4 w = ipv * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); vec3 W = w.xyz / w.w, o = (hInv * vec4(camP, 1.0)).xyz, d = (hInv * vec4(W, 1.0)).xyz - o; float n = 0.0, t = 9.0;
+          for (int i = 0; i < 5; i++) { vec3 a = (bLo[i] - o) / d, b = (bHi[i] - o) / d, lo = min(a, b), hi = max(a, b); float t0 = max(lo.x, max(lo.y, lo.z)), t1 = min(hi.x, min(hi.y, hi.z)); if (t1 > t0 && t0 > 0.0 && t0 < 1.0) { n += 1.0; t = min(t, t0); } }
+          if (n < 0.5) return vec4(0.0);
+          vec3 F = camP + (W - camP) * t, r = max(mix(lrAt(lrA, (lbP[0] * vec4(F, 1.0)).xyz), lrAt(lrB, (lbP[1] * vec4(F, 1.0)).xyz), lbW) - 0.12, vec3(0.0)); r = pow(r, vec3(2.2));
+          vec3 q = clamp(c.rgb, 0.0, 1.0), y = q / (1.2 - q) * pow(vec3(0.523, 0.470, 0.413) * 0.98, vec3(2.0 * n)) * gain + haze + r / (1.2 - min(r, vec3(1.0)));
+          y = 1.2 * y / (1.0 + y); return vec4(mix(y * 12.92, 1.055 * pow(y, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), y)), smoothstep(0.6, 1.0, c.a)); }
         // 唱臂圖的深度裡也有擋在前面的底座 (顏色是空的)：那些點當成空白
         float dz(vec2 u){ return texture2D(tC, u).a < 0.004 ? 1.0 : texture2D(tD, u).x; }
         // 光追貼圖存的是「螢幕顏色」：先換回光的強度再糊 (真的鏡頭是先糊光線、底片才壓縮亮度，小亮點糊開還是亮的)
-        vec4 tk(vec2 u){ vec4 s = texture2D(tC, u); if (raw > 0.5 && s.a > 0.004) { vec3 q = min(s.rgb / s.a, vec3(1.0)); s.rgb = q / (hk - q) * s.a; } return s; }
+        vec4 tk(vec2 u){ return texture2D(tC, u); }   // 光追貼圖畫進來的時候就已經換成光的強度
         ${AGX_GLSL}
         float coc(float d){ if (d >= 1.0) return 0.0; float z = -perspectiveDepthToViewZ(d, near, far);
           return max(base, k * abs(z - focus) / z) * 0.5; }   // 半徑 (像素)
@@ -1615,6 +1704,7 @@ function armDof(s, P, R, quiet) {
           vec4 c = acc / wsum * op;     // op：跟照片裡的唱臂交叉淡化 (整支一起淡，不會看到裡面的零件)
           if (c.a < 0.004) discard;
           gl_FragColor = vec4(c.rgb / c.a, 1.0); if (raw > 0.5) gl_FragColor.rgb *= hk / (1.0 + gl_FragColor.rgb);
+          if (fin > 0.5) { vec4 f = lidOver(vec4(gl_FragColor.rgb, c.a), uv); if (f.a <= 0.0) discard; gl_FragColor = vec4(f.rgb * f.a, f.a); return; }
           if (raw > 0.5) { vec3 q = max(gl_FragColor.rgb, vec3(0.0)); gl_FragColor.rgb = mix(q * 12.92, 1.055 * pow(q, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), q)); }   // 光追貼圖：已經是成品顏色
           else if (agxOn > 0.5) gl_FragColor.rgb = agxBlender(gl_FragColor.rgb);   // Blender 的顯示轉換 (輸出就是螢幕用的 sRGB)
           else {
@@ -1633,7 +1723,7 @@ function armDof(s, P, R, quiet) {
     // 深度、「這裡是即時畫的東西」的記號 (蓋子要疊在上面)：只寫在唱臂真的蓋到的地方，不寫在模糊的邊上
     // (寫在邊上 → 照片裡已經有蓋子的地方又被染一次，唱臂外圍一圈黑點)
     const mark = new THREE.ShaderMaterial({ extensions: { fragDepth: true }, uniforms: mat.uniforms, vertexShader: mat.vertexShader,
-      fragmentShader: 'uniform sampler2D tC, tD; uniform vec2 px; void main(){ vec2 uv = gl_FragCoord.xy * px; if (texture2D(tC, uv).a < 0.5) discard; float d = 1.0; for (int i = 0; i < 9; i++) { vec2 u = uv + vec2(float(i - (i / 3) * 3 - 1), float(i / 3 - 1)) * px; if (texture2D(tC, u).a > 0.5) d = min(d, texture2D(tD, u).x); } gl_FragDepthEXT = d; gl_FragColor = vec4(0.0); }',
+      fragmentShader: 'uniform float wide; ' + ARM_AREA + 'uniform sampler2D tC, tD; uniform vec2 px; void main(){ gl_FragColor = vec4(0.0); if (wide > 0.5) { float a = armZ(tC, tD, px); if (a > 1.5) discard; gl_FragDepthEXT = a; return; } vec2 uv = gl_FragCoord.xy * px; if (texture2D(tC, uv).a < 0.5) discard; float d = 1.0; for (int i = 0; i < 9; i++) { vec2 u = uv + vec2(float(i - (i / 3) * 3 - 1), float(i / 3 - 1)) * px; if (texture2D(tC, u).a > 0.5) d = min(d, texture2D(tD, u).x); } gl_FragDepthEXT = d; gl_FragColor = vec4(0.0); }',
       colorWrite: false, depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true, toneMapped: false,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); quad.frustumCulled = false;
@@ -1649,7 +1739,8 @@ function armDof(s, P, R, quiet) {
   U.k.value = (s.dofK ?? (s.armBake.use ? 0.7 : 2)) * DOF_AP / (U.focus.value - 0.05) * (full * pr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));   // 模糊圈直徑 = k·|z − 對焦距離| / z (像素)
   // ×2：理論值 (同光圈、同焦距) 算出來比 Blender 照片清楚一倍 (Cycles 的景深雜訊被降噪抹得更糊)；跟 Blender 同角度的配重、唱頭逐格比過，2 倍最像，3 倍以上邊緣會出黑弧
   U.base.value = (s.dofBase ?? (s.armBake.use ? 0 : 0.75)) * pr;     // 照片本身的柔度 (Cycles 降噪 + 縮放)：即時畫的也要一樣柔
-  U.rmax.value = Math.max(2, Math.min(14, (s.dofR ?? 6) * pr)); U.op.value = s.armBake.x ?? 1; U.raw.value = s.armBake.use ? 1 : 0; U.hk.value = s.dofH ?? 1.04; U.soft.value.set(1, 1, 1); if (P.exact && P.lidSet === 'closed') U.soft.value.set(0.53, 0.48, 0.43);
+  U.rmax.value = Math.max(2, Math.min(14, (s.dofR ?? 6) * pr)); U.op.value = s.armBake.x ?? 1; U.raw.value = s.armBake.use ? 1 : 0; U.hk.value = s.dofH ?? 1.02; U.soft.value.set(1, 1, 1); if (P.exact && P.lidSet === 'closed') U.soft.value.set(0.53, 0.48, 0.43);
+  if (LB.lbOn.value) armMirror(s, R);
   // 1. 一般的東西 (不含唱臂、蓋子)
   cam.layers.set(0); R.render(s.scene, cam);
   // 2. 唱臂畫到另一張圖
@@ -1657,11 +1748,13 @@ function armDof(s, P, R, quiet) {
   R.setRenderTarget(D.rt); R.setClearColor(0x000000, 0); R.clear(true, true, false);
   // 先把擋在前面的東西 (萬向節、升降桿…) 的深度畫進去：唱臂穿過底座的那段才會被擋住
   if (!s.noOcc) { const ov = s.scene.overrideMaterial; s.scene.overrideMaterial = D.occ ||= new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }); cam.layers.set(5); R.render(s.scene, cam); s.scene.overrideMaterial = ov; }
-  cam.layers.set(3); const ac = R.autoClear; R.autoClear = false; R.render(s.scene, cam); R.autoClear = ac;
+  const bu = s.armBake.bk?.U; if (bu) { bu.lit.value = 1; bu.hk.value = U.hk.value; }
+  cam.layers.set(3); const ac = R.autoClear; R.autoClear = false; R.render(s.scene, cam); R.autoClear = ac; if (bu) bu.lit.value = 0;
   R.setRenderTarget(null); R.setClearColor(D.cc, ca);
   // 蓋子完全打開：蓋子整片在唱臂後面 → 先畫蓋子再疊唱臂 (唱臂邊緣半透明的地方才會透出染過色的背景，不會一圈亮點)；其他時候蓋子在唱臂前面，最後才畫
   const lidBack = s.lid.k === 1; D.mk.visible = !lidBack;
   if (lidBack) { cam.layers.set(4); R.render(s.scene, cam); }
+  U.wide.value = LB.lbOn.value; if (LB.lbOn.value) { LB.lpC.value = D.rt.texture; LB.lpD.value = D.rt.depthTexture; LB.lpPx.value.set(1 / W, 1 / H); LB.lpOn.value = 1; cam.layers.set(6); R.render(s.scene, cam); LB.lpOn.value = 0; LB.lpC.value = LB.lpD.value = null; }   // 蓋子在唱臂後面的那幾面先畫
   // 3. 模糊後疊回來 (只畫唱臂附近那一塊)
   const P0 = P.bgQuad; D.quad.position.copy(P0.position); D.quad.scale.copy(P0.scale);
   let sx = 0, sy = 0, sw = W / pr, sh = H / pr;
@@ -1677,7 +1770,10 @@ function armDof(s, P, R, quiet) {
   } else R.render(D.sc, P.bgCam);
   // 4. 蓋子
   if (!lidBack) { const L = P.projU; L.armT.value = D.rt.texture; L.armPx.value.set(1 / W, 1 / H); L.armOn.value = s.armBake.use && P.lidSet === 'closed' ? (P.exact ? 1 : 2) : 0;
-    cam.layers.set(4); R.render(s.scene, cam); L.armOn.value = 0; L.armT.value = null; }
+    cam.layers.set(4); R.render(s.scene, cam); L.armOn.value = 0; L.armT.value = null;
+    if (LB.lbOn.value && U.raw.value && !s.noFin && sw > 0 && sh > 0) {   // 蓋子後面的唱臂：最後用光的強度重算一次
+      U.fin.value = 1; U.ipv.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert(); U.camP.value.copy(cam.position); D.mk.visible = false;
+      R.setScissor(sx, sy, sw, sh); R.setScissorTest(true); R.render(D.sc, P.bgCam); R.setScissorTest(false); U.fin.value = 0; D.mk.visible = true; } }
   cam.layers.set(0); cam.layers.enable(3); cam.layers.enable(4);
   return true;
 }
