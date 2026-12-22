@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/three/GLTFLoader.js';
 import { RGBELoader } from '/vendor/three/RGBELoader.js';
+import { mood, DAY, MODES, makeSpec, lampFromCover, route, WORKER_SRC } from '/deck/relight.js';
 
 window.deckLoaded = true;
 const RPM = 100 / 3;
@@ -19,6 +20,7 @@ let PARK = THREE.MathUtils.degToRad(26);   // 唱臂收在架上時，相對 Ble
 const ARM_SH = { open: [36.3732, 34.4802, 32.5469, 13.2432, 12.6788, 12.053, 11.7223, 10.6415, 9.2924, -24.9375, -24.0286, -22.9358, -8.0002, -7.7137, -7.4117, 2.9831, 2.6888, 2.3253, -5.2582, -5.2521, -5.2648, -5.9713, -5.3435, -4.5534, 8.9636, 8.6026, 8.2318],
   closed: [36.1335, 34.149, 32.1666, 14.8748, 14.1683, 13.3906, 10.2628, 9.4334, 8.3269, -24.3777, -23.4486, -22.3848, -8.698, -8.3903, -8.0418, 2.9283, 2.6598, 2.3096, -4.9697, -5.03, -5.0987, -5.5232, -4.9572, -4.2414, 8.6319, 8.2916, 7.9498] };
 const ARM_U = { dk: { value: 0 }, c: { value: 1 }, sh: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) } };
+const ARM_SH0 = { open: ARM_SH.open, closed: ARM_SH.closed };   // 原本 (白天) 的
 const setArmSH = k => { const c = ARM_SH[k] || ARM_SH.open; ARM_U.sh.value.forEach((v, i) => v.set(c[i * 3], c[i * 3 + 1], c[i * 3 + 2])); };
 setArmSH('open');   // ARM_U：three.js 直射燈的倍數、色調前的對比 (見唱臂材質那段；照 Blender 的物理設定 = 0、1)、漫反射照度
 const LIFT = 0.016;                           // 唱臂抬起 (弧度，唱針離開唱片約 4 mm)
@@ -368,6 +370,9 @@ async function build(wrap) {
   if (MODE !== 'live') {
     const meta = await fetch('/deck/room_open_meta.json').then(r => r.ok ? r.json() : null).catch(() => null);
     if (meta) {
+      // 換光用的資料：一開始就用現在時間的光 (封面的顏色等封面載好再換)
+      mood.meta = await fetch('/deck/mood.json').then(r => r.ok ? r.json() : null).catch(() => null);
+      if (mood.meta) { mood.spec = moodWant(); moodLive(null); }
       // 左右轉的時候不能直接把相鄰兩張照片疊在一起 (近的唱盤跟遠的牆位移不一樣 → 虛影)：
       // 把兩張照片各自從「拍它的那個角度」投影回 3D 形狀上 (唱盤模型 + 簡單的牆、木櫃、封套)，
       // 再從現在的角度看 → 兩張的東西都落在同一個位置，再混合就不會有虛影
@@ -661,7 +666,8 @@ async function build(wrap) {
         t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
         const r = pm2.fromEquirectangular(t).texture; t.dispose(); return r;
       }).catch(() => null);
-      roomEnvs = { open: await loadEnv('/deck/room_env_open.hdr'), closed: await loadEnv('/deck/room_env_closed.hdr') };
+      const envOf = async L => mood.spec.mix.length ? pm2.fromEquirectangular(await moodEnv(mood.spec, L)).texture : loadEnv(`/deck/room_env_${L}.hdr`);
+      roomEnvs = { open: await envOf('open').catch(() => null), closed: await envOf('closed').catch(() => null) };
       pm2.dispose();
       if (roomEnvs.open) {
         scene.environment = roomEnvs[lidOpen ? 'open' : 'closed'] || roomEnvs.open;
@@ -864,8 +870,9 @@ function setArt(s, force) {
     const g2 = cv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(img, 0, 0, N, N);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    m.map = tex; m.color.set(0xffffff);
-  } else m.color.set(0x4b3a8c);
+    m.map = tex; MS.cover = lampFromCover(cv);
+  } else MS.cover = null;
+  labelTint(s);
   m.needsUpdate = true;
   if (sleeveU) { sleeveU.cover.value = m.map; const on = m.map ? 'true' : 'false'; if (sleeveFront.defines.COVER_ON !== on) { sleeveFront.defines.COVER_ON = on; sleeveFront.needsUpdate = true; } }
   kick();
@@ -914,7 +921,7 @@ function drawLyrics(s, cv, style) {
     // 投影機：黑色也不是全黑，牆上看得到投出來的那一塊長方形 (很淡)；投影機放得比較低 → 上寬下窄 (梯形)
     // 中間亮、四角暗一點；邊緣有一點點失焦
     const tw = W * 0.86, bw = W * 0.8, y0 = H * 0.06, y1 = H * 0.94;
-    g.save(); g.filter = 'blur(3px)';
+    g.save(); g.filter = 'blur(36px)';   // 邊緣要軟：晚上牆暗，硬邊看起來像破圖
     g.beginPath(); g.moveTo((W - tw) / 2, y0); g.lineTo((W + tw) / 2, y0); g.lineTo((W + bw) / 2, y1); g.lineTo((W - bw) / 2, y1); g.closePath();
     const sy = H / W, rg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.5);
     rg.addColorStop(0, 'rgba(235,240,255,0.032)'); rg.addColorStop(1, 'rgba(235,240,255,0.014)');
@@ -1274,7 +1281,7 @@ function frame(now) {
       const keep = new Set(); s.label.traverse(n => keep.add(n));
       s.record.traverse(n => { if (!n.isMesh || keep.has(n)) return;
         if (swapping) { n.userData.preNR = n.material; n.material = NOTHING; } else if (n.userData.preNR) { n.material = n.userData.preNR; n.userData.preNR = null; } });
-      if (!swapping) for (const [k, t] of s.photo.nr) { t.dispose(); s.photo.nr.delete(k); }   // 換完就釋放
+      if (!swapping) for (const [k, t] of s.photo.nr) { t?.dispose(); s.photo.nr.delete(k); }   // 換完就釋放
     }
     s.recShadow.visible = !swapping;
     // 蓋子：照片裡有 → 照片拆出來的透光 + 反光；在動 → 透光一樣、反光改即時算 (原本的灰色塑膠材質不再用)
@@ -1327,25 +1334,26 @@ function frame(now) {
   // 下一格：有在動 → 最多 60 fps (不跟著 144 / 240Hz 螢幕跑)；只剩唱片在轉 → 30 fps；什麼都沒動 → 不畫
   // 打遊戲時 (後端偵測到全螢幕遊戲)：45 / 20 fps，把顯示卡讓給遊戲
   const game = PERF().game;
-  if (busy || s.vel !== vt) { s.interval = 1000 / (game ? 45 : 60); s.raf = requestAnimationFrame(frame); }
-  else if (s.vel !== 0) { s.interval = 1000 / (game ? 20 : 30); s.raf = requestAnimationFrame(frame); }
+  // ||=：這一格途中 kick() 可能已經排過下一格了；再排一次的話每格都會翻倍 (一瞬間重畫幾十次 → 卡 0.1 秒)
+  if (busy || s.vel !== vt) { s.interval = 1000 / (game ? 45 : 60); s.raf ||= requestAnimationFrame(frame); }
+  else if (s.vel !== 0) { s.interval = 1000 / (game ? 20 : 30); s.raf ||= requestAnimationFrame(frame); }
   else s.interval = 0;
 }
 
 // 蓋子即時畫的 ↔ 照片裡的：兩種的顏色、反光差一點，直接換會整片跳一下 → 換的那一刻留住上一格畫面，0.4 秒內淡掉
 const LID_FADE = 400;
-function lidFadeGrab(s, P, R, now) {
+function lidFadeGrab(s, P, R, now, ms) {   // ms：換光時指定淡多久 (蓋子狀態沒變也要留)
   const F = s.lidFade ||= { set: P.lidSet, t: 0 }, c = s.canvas;
   if (F.t && F.tex && (F.tex.image.width !== c.width || F.tex.image.height !== c.height || Math.abs(s.view.az - F.az) > 0.02)) F.t = 0;   // 視窗大小變了、轉了角度：舊畫面對不上，直接換
-  if (F.set === P.lidSet) return;
-  F.set = P.lidSet;
+  if (F.set === P.lidSet && !ms) return;
+  F.set = P.lidSet; F.ms = ms || LID_FADE;
   if (!s.lastFull || s.orbit) return;
   if (!F.tex || F.tex.image.width !== c.width || F.tex.image.height !== c.height) { F.tex?.dispose(); F.tex = new THREE.FramebufferTexture(c.width, c.height); F.tex.minFilter = F.tex.magFilter = THREE.NearestFilter; }
   R.copyFramebufferToTexture(F.tex); F.t = now; F.az = s.view.az;
 }
 function lidFadeDraw(s, P, R, now) {
   const F = s.lidFade; if (!F?.t) return;
-  const x = (now - F.t) / LID_FADE; if (x >= 1) { F.t = 0; return; }
+  const x = (now - F.t) / (F.ms || LID_FADE); if (x >= 1) { F.t = 0; return; }
   if (!F.sc) {
     F.mat = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, px: { value: new THREE.Vector2() } }, vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: 'uniform sampler2D t; uniform vec2 px; void main(){ gl_FragColor = texture2D(t, gl_FragCoord.xy * px); }', depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
@@ -1395,6 +1403,8 @@ function gpuEnd(s, k) {
   });
 }
 window.hummiDeckStats = {
+  mood: () => { const P = S?.photo, K = S?.armBake?.bk, st = m => [...m.values()].filter(e => e.mv !== mood.v).length;   // 換光的狀態 (測試用)
+    return { key: mood.spec.key, dom: mood.spec.dom, v: mood.v, on: !!mood.meta, sw: MS.sw ? [MS.sw.left, MS.sw.got.length] : null, bad: MS.bad, cover: MS.cover, stale: P ? [st(P.lo), P.lo.size, st(P.naLo), P.naLo.size, K ? Object.keys(K.tex).filter(k => K.tv[k] !== mood.v).length : -1, S.lidBake?.set?.mv === mood.v] : null }; },
   start() { Object.assign(STATS, { on: true, t0: performance.now(), frames: 0, partial: 0, area: 0, gpu: 0, gpuN: 0, pending: [], cur: null,
     ext: S?.renderer.getContext().getExtension('EXT_disjoint_timer_query_webgl2') || null }); kick(); return 'started'; },
   read() { const sec = (performance.now() - STATS.t0) / 1000;
@@ -1432,6 +1442,7 @@ const LQ_GLSL = `uniform sampler2D lqT; uniform float lbOn, lbW; uniform mat4 lb
     vec3 v = mix(texture2D(lqT, lqA.xy + q * lqA.zw).rgb, texture2D(lqT, lqB.xy + q * lqB.zw).rgb, lbW) * 2.0;
     return mix(v, vec3(1.0), smoothstep(0.0, 0.15, max(d.x, d.y))); }`;
 LB.t1 = new THREE.Matrix4();
+const RAW0 = LB.raW.value.toArray();
 let LIDBAKE_MATS = null;
 function lidBakeMats() {
   if (LIDBAKE_MATS) return LIDBAKE_MATS;
@@ -1494,10 +1505,10 @@ function updateLidBake(s, moving, e) {
     kick(); }
   if (K.set && !K.warm && !moving && s.armBake?.use && !PERF().game) { K.warm = true; armMirror(s, s.renderer); }   // 倒影用的材質先編好，第一次開關蓋子才不會卡一下
   const settled = !moving && naAll(P) && performance.now() - (P.tazT || 0) > 500 && Math.abs(P.f - P.center - s.view.taz / P.step) < 1e-2;
-  if (settled && !PERF().game && !K.next && K.set?.ai !== ai) {
-    const N = K.next = { ai, r: [], q: null, n: 0 }, g = m.gap, fail = () => { K.up = K.up.filter(u => u[0] !== N); setTimeout(() => { if (K.next === N) { K.next = null; kick(); } }, 3000); };
+  if (settled && !PERF().game && !K.next && !MS.sw && (K.set?.ai !== ai || K.set.mv !== mood.v)) {
+    const N = K.next = { ai, mv: mood.v, r: [], q: null, n: 0 }, g = m.gap, fail = () => { K.up = K.up.filter(u => u[0] !== N); setTimeout(() => { if (K.next === N) { K.next = null; kick(); } }, 3000); };
     loadBmp(`/deck/lidq_${ai}.avif`, { imageOrientation: 'flipY' }).then(b => { K.up.push([N, -1, b]); kick(); }).catch(fail);
-    const [w, h] = m.rcell;
+    const [w, h] = mood.spec.dom !== 'day' && mood.meta?.rcell || m.rcell;
     loadBmp(`/deck/lidr_${ai}.avif`, { imageOrientation: 'flipY' }, m.k.map((_, j) => [(j % m.cols) * (w + 2 * g) + g, Math.floor(j / m.cols) * (h + 2 * g) + g, w, h])).then(bs => { bs.forEach((b, j) => K.up.push([N, j, b])); kick(); }).catch(fail);
   }
   if (moving && !LB.lbOn.value && K.on == null) K.on = !!K.set && !s.swap;   // 開始動的那一刻決定，途中不換。剛轉過來、這個角度的還沒載好 → 先用手上那組 (反光位置差一點，還是比即時畫的像得多)
@@ -1575,21 +1586,24 @@ function loadArmBake(s) {
   }).catch(() => {});
 }
 // 小圖 (三分之一大)：每個角度 × 兩組蓋子全部載好放著 → 左右轉、開關蓋子、唱臂走到哪裡都不用等；停下來才換現在這兩個角度的大圖
+const armSrc = (K, k, full) => [`/deck/${k}.avif`, { imageOrientation: 'flipY', ...(full ? { strip: 1 } : { resizeWidth: Math.round(K.m.size[k.split('_')[0]][0] / 3), resizeQuality: 'high' }) }];
+function armTex(k, bmp) { const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = k.startsWith('armfx') ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; }
 function pumpArmBake(s) {
   const K = s.armBake?.bk; if (!K) return;
   const cur = s.lid.open ? 'open' : 'closed', az = (s.photo.f - s.photo.center) * s.photo.step * 180 / Math.PI;
+  K.tv ||= {};   // 小圖是哪一次換光載的 (舊了就在背景重載，好了才換掉)
   const put = (map, k, full) => {
-    map[k] = null; K.busy = (K.busy || 0) + 1;
-    loadBmp(`/deck/${k}.avif`, { imageOrientation: 'flipY', ...(full ? {} : { resizeWidth: Math.round(K.m.size[k.split('_')[0]][0] / 3), resizeQuality: 'high' }) }).then(bmp => {
-        K.busy--; if (!(k in map)) { bmp.close(); return; }
-        const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = k.startsWith('armfx') ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-        t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; K.up.push([map, k, t]); kick();
-      }).catch(() => { K.busy--; setTimeout(() => { if (map[k] === null) delete map[k]; kick(); }, 1000); });
+    const nv = mood.v; if (!map[k]) map[k] = null; if (!full) K.tv[k] = nv; K.busy = (K.busy || 0) + 1;
+    loadBmp(...armSrc(K, k, full)).then(bmp => {
+        K.busy--; if (!(k in map) || nv !== mood.v) { bmp.close(); if (full && map[k] === null) delete map[k]; kick(); return; }
+        K.up.push([map, k, armTex(k, bmp), nv]); kick();
+      }).catch(() => { K.busy--; setTimeout(() => { if (map[k] === null) delete map[k]; if (!full && K.tv[k] === nv) K.tv[k] = -1; kick(); }, 1000); });
   };
-  if (K.up.length) { const [map, k, t] = K.up.shift(); if (k in map) { s.renderer.initTexture(t); map[k] = t; } else t.image.close(); if (K.up.length) kick(); }   // 一格最多上傳一張
+  if (K.up.length) { const [map, k, t, nv] = K.up[0], ok = k in map && nv === mood.v; if (ok && !upTex(s.renderer, t)) kick(); else if (K.up.shift(), ok) { const old = map[k]; map[k] = t; if (old) { old.dispose(); old.image?.close?.(); } } else { t.dispose(); t.image.close(); if (map === K.hi && map[k] === null) delete map[k]; } if (K.up.length) kick(); }   // 一格最多上傳一張
   while ((K.busy || 0) < 3) {
     let best = null, bd = 1e9;
-    for (const L of ['open', 'closed']) K.m.az.forEach((a, i) => { for (const f of ['arm', 'armfx']) { const k = `${f}_${L}_${String(i).padStart(2, '0')}`; if (k in K.tex) continue;
+    for (const L of ['open', 'closed']) K.m.az.forEach((a, i) => { for (const f of ['arm', 'armfx']) { const k = `${f}_${L}_${String(i).padStart(2, '0')}`; if (k in K.tex && K.tv[k] === mood.v) continue;
       const d = Math.abs(a - az) + (L === cur ? 0 : 100); if (d < bd) { bd = d; best = k; } } });
     if (!best) break; put(K.tex, best, false);
   }
@@ -1867,14 +1881,17 @@ function resize() {
 }
 
 // 照片模式：照片在背景解碼、上傳成貼圖；只留目前角度附近幾張，其他的釋放掉 (不吃記憶體)
+const pad2 = i => String(i).padStart(2, '0');
+function roomSrc(P, set, i) { const tw = P.texW, th = Math.round(tw * P.meta.h / P.meta.w);
+  return [`/deck/room_${set}_${pad2(i)}.webp`, tw < P.meta.w ? { imageOrientation: 'flipY', resizeWidth: tw, resizeHeight: th, resizeQuality: 'high', strip: 1 } : { imageOrientation: 'flipY', strip: 1 }]; }
 function needPhoto(renderer, P, set, i) {
   i = Math.max(0, Math.min(P.meta.frames.length - 1, i));
   const key = set + i;
   let e = P.cache.get(key);
   // 解碼 (和縮小) 在背景執行緒做；上傳到顯示卡排隊，每格最多一張 (一次上傳好幾張大圖會卡住畫面)
   const load = e => {
-    const tw = P.texW, th = Math.round(tw * P.meta.h / P.meta.w), gen = P.gen; e.gen = gen; e.loading = true;
-    loadBmp(`/deck/room_${set}_${String(i).padStart(2, '0')}.webp`, tw < P.meta.w ? { imageOrientation: 'flipY', resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' } : { imageOrientation: 'flipY' })
+    const gen = P.gen; e.gen = gen; e.loading = true;
+    loadBmp(...roomSrc(P, set, i))
       .then(bmp => {
         e.loading = false;
         if (P.cache.get(key) !== e || e.gen !== gen) { bmp.close(); return; }
@@ -1894,22 +1911,23 @@ const LO_W = 1440;
 // 圖片的下載、解碼、縮小都在背景執行緒做：在主執行緒縮小一張照片要 50 毫秒，開關蓋子、左右轉的途中就會一頓一頓
 // cut：再切成好幾小張 [[x, y, w, h], …] (回傳陣列)
 let BMP = null;
-function loadBmp(url, opt, cut) {
-  const abs = new URL(url, location.href).href;
+// spec：現在是哪種光 (relight.js)：照片在背景執行緒先換好光再交出來
+function loadBmp(url0, opt, cut, spec = mood.spec) {
+  const { url, R } = route(url0, spec), abs = new URL(url, location.href).href;
   const here = async () => { const r = await fetch(abs); if (!r.ok) throw 0; const b = await createImageBitmap(await r.blob(), cut ? {} : opt); if (!cut) return b;
     const o = await Promise.all(cut.map(c => createImageBitmap(b, ...c, opt))); b.close(); return o; };
   if (BMP === null) {
     try {
-      const src = `onmessage = async ({ data: [id, url, opt, cut] }) => { try { const r = await fetch(url); if (!r.ok) throw 0; let b = await createImageBitmap(await r.blob(), cut ? {} : opt);
-        if (cut) { const o = []; for (const c of cut) o.push(await createImageBitmap(b, ...c, opt)); b.close(); postMessage([id, o], o); } else postMessage([id, b], [b]); } catch (e) { postMessage([id, null]); } }`;
+      const src = WORKER_SRC + `onmessage = async ({ data: [id, url, opt, cut, R] }) => { try { if (R) { const b = await relight(url, opt, R); if (b.o) postMessage([id, b.o, '', b.W, b.H], b.o.map(x => x[1])); else postMessage([id, b], [b]); return; } const r = await fetch(url); if (!r.ok) throw 0; let b = await createImageBitmap(await r.blob(), cut ? {} : opt);
+        if (cut) { const o = []; for (const c of cut) o.push(await createImageBitmap(b, ...c, opt)); b.close(); postMessage([id, o], o); } else if (opt.strip && b.width * b.height > 1.5e6) { const o = await cutRows(b), W = b.width, H = b.height; b.close(); postMessage([id, o, '', W, H], o.map(x => x[1])); } else postMessage([id, b], [b]); } catch (e) { postMessage([id, null, R ? String(e) : '']); } }`;
       const u = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), mk = () => { const w = new Worker(u);
-        w.onmessage = ({ data: [id, b] }) => { const j = BMP?.jobs.get(id); if (!j) { [].concat(b || []).forEach(x => x.close()); return; } BMP.jobs.delete(id); b ? j.ok(b) : j.no(new Error('img')); };
+        w.onmessage = ({ data: [id, b, er, W, H] }) => { if (W) b = { strips: b, width: W, height: H, close() { this.strips.forEach(x => x[1].close()); this.strips.length = 0; } }; if (er) moodFail(er); else if (b) MS.bad = 0; const j = BMP?.jobs.get(id); if (!j) { [].concat(b || []).forEach(x => x.close()); return; } BMP.jobs.delete(id); b ? j.ok(b) : j.no(new Error('img')); };
         w.onerror = () => { const J = BMP?.jobs; BMP = false; if (J) for (const j of J.values()) j.here().then(j.ok, j.no); }; return w; };
       BMP = { ws: [mk(), mk()], n: 0, jobs: new Map() };
     } catch (e) { BMP = false; }
   }
-  if (!BMP) return here();   // 開不了背景執行緒：照舊
-  return new Promise((ok, no) => { const id = ++BMP.n; BMP.jobs.set(id, { ok, no, here }); BMP.ws[id % 2].postMessage([id, abs, opt, cut]); });
+  if (!BMP) { moodOff(); return here(); }   // 開不了背景執行緒：照舊 (不換光)
+  return new Promise((ok, no) => { const id = ++BMP.n; BMP.jobs.set(id, { ok, no, here }); BMP.ws[id % 2].postMessage([id, abs, opt, cut, R]); });
 }
 function pumpLo(R, P, sets) {
   const n = P.meta.frames.length;
@@ -1918,23 +1936,24 @@ function pumpLo(R, P, sets) {
     P.lo.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image?.close?.(); } e.bmp?.close?.();
   }
   for (let k = 0; k < 1 && P.loq.length; k++) {   // 一張約 6 MB：一格只傳一張 (一次傳好幾張會卡一下)
-    const e = P.loq.shift(); if (P.lo.get(e.key) !== e) { e.bmp.close(); continue; }
+    const e = P.loq.shift(); if (P.lo.get(e.key) !== e) { e.bmp?.close(); continue; }
     const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
-    t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); e.tex = t; e.bmp = null;
+    t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); const old = e.tex; e.tex = t; e.bmp = null; e.mv = e.nv; if (old) { old.dispose(); old.image?.close?.(); }
   }
   // 同時最多解碼 3 張，先載離目前角度近的
-  while (P.loBusy < 3) {
+  const slow = mood.spec.mix.length && S.lid.k > 0 && S.lid.k < 1;   // 換過光的照片要用顯示卡合成：蓋子在動時只做停下來馬上要用的那一兩張，其他的停好再做
+  while (P.loBusy < (slow ? 1 : 3)) {
     let best = null, bd = 1e9;
     for (const set of sets) for (let j = 0; j < n; j++) {
-      if (P.lo.has(set + j)) continue;
+      const h = P.lo.get(set + j); if (h && (h.mv === mood.v || h.nv === mood.v)) continue;
       const d = Math.abs(j - P.f) + (set === 'none' ? 0 : 0.5); if (d < bd) { bd = d; best = [set, j]; }
     }
-    if (!best) break;
-    const [set, j] = best, key = set + j, e = { key, tex: null }; P.lo.set(key, e); P.loBusy++;
+    if (!best || slow && bd > 1.6) break;
+    const [set, j] = best, key = set + j, e = P.lo.get(key) || { key, tex: null }; e.nv = mood.v; P.lo.set(key, e); P.loBusy++; const nv = mood.v;
     const th = Math.round(LO_W * P.meta.h / P.meta.w);
     loadBmp(`/deck/room_${set}_${String(j).padStart(2, '0')}.webp`, { imageOrientation: 'flipY', resizeWidth: LO_W, resizeHeight: th, resizeQuality: 'high' })
-      .then(bmp => { P.loBusy--; e.bmp = bmp; P.loq.push(e); kick(); })
-      .catch(() => { P.loBusy--; setTimeout(() => { if (P.lo.get(key) === e) { P.lo.delete(key); kick(); } }, 1000); });
+      .then(bmp => { P.loBusy--; if (e.nv !== nv) bmp.close(); else { e.bmp?.close(); if (!P.loq.includes(e)) P.loq.push(e); e.bmp = bmp; } kick(); })
+      .catch(() => { P.loBusy--; setTimeout(() => { if (P.lo.get(key) === e && e.nv === nv) { if (e.tex) e.nv = -1; else P.lo.delete(key); kick(); } }, 1000); });
   }
 }
 // 「沒有唱臂」的小塊 (小的)：三組 × 每個角度，先載離目前角度近的；一格最多上傳一張
@@ -1944,31 +1963,112 @@ function pumpNaLo(R, P) {
   const n = P.meta.frames.length, sc = LO_W / P.meta.w;
   for (const [k, e] of P.naLo) if (e.bmp) {
     const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter;
-    t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); e.tex = t; e.bmp = null; break;
+    t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); const old = e.tex; e.tex = t; e.bmp = null; e.mv = e.nv; if (old) { old.dispose(); old.image?.close?.(); } break;
   }
-  while (P.naLoBusy < 3) {
+  while (P.naLoBusy < 3 && !(mood.spec.mix.length && S.lid.k > 0 && S.lid.k < 1)) {
     let best = null, bd = 1e9;
     for (const set of ['none', P.lidSet || 'open', P.lidSet === 'closed' ? 'open' : 'closed']) for (let j = 0; j < n; j++) {
-      if (P.naLo.has(set + j)) continue;
+      const h = P.naLo.get(set + j); if (h && (h.mv === mood.v || h.nv === mood.v)) continue;
       const d = Math.abs(j - P.f) + (set === 'none' ? 0 : set === P.lidSet ? 0.5 : 30); if (d < bd) { bd = d; best = [set, j]; }
     }
     if (!best) break;
-    const [set, j] = best, key = set + j, e = { tex: null, bmp: null }; P.naLo.set(key, e); P.naLoBusy++;
+    const [set, j] = best, key = set + j, e = P.naLo.get(key) || { tex: null, bmp: null }; e.nv = mood.v; P.naLo.set(key, e); P.naLoBusy++; const nv = mood.v;
     const c = P.projU.xcrop.value, w = Math.max(8, Math.round(c.z * P.meta.w * sc)), h = Math.max(8, Math.round(c.w * P.meta.h * sc));
     loadBmp(`/deck/noarm_${set}_${String(j).padStart(2, '0')}.webp`, { imageOrientation: 'flipY', resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
-      .then(bmp => { P.naLoBusy--; e.bmp = bmp; kick(); })
-      .catch(() => { P.naLoBusy--; setTimeout(() => { if (P.naLo.get(key) === e) { P.naLo.delete(key); kick(); } }, 1000); });
+      .then(bmp => { P.naLoBusy--; if (e.nv !== nv) bmp.close(); else { e.bmp?.close(); e.bmp = bmp; } kick(); })
+      .catch(() => { P.naLoBusy--; setTimeout(() => { if (P.naLo.get(key) === e && e.nv === nv) { if (e.tex) e.nv = -1; else P.naLo.delete(key); kick(); } }, 1000); });
   }
 }
+// 上傳一張圖；大圖 (loadBmp 的 strip) 一次只傳一條，全部傳完才回傳 true
+function upTex(R, t) {
+  const im = t.image; if (!im.strips) { R.initTexture(t); return true; }
+  if (!im.made) { im.made = true; t.source.dataReady = false; R.initTexture(t); }   // 先只留空間
+  const s = im.strips.shift(); if (s) {   // 不用 R.copyTextureToTexture：它每次都用 getParameter 問顯示卡，要停下來等 5~40 毫秒
+    const gl = R.getContext(), st = R.state; st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, R.properties.get(t).__webglTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, s[0], s[1].width, s[1].height, gl.RGBA, gl.UNSIGNED_BYTE, s[1]); st.unbindTexture(); s[1].close();
+  }
+  return !im.strips.length;
+}
 function uploadPhoto(R, P, e) {
-  const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
-  t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
-  R.initTexture(t); const old = e.tex; e.tex = t; e.bmp = null;
+  let t = P.part?.e === e && P.part.t;
+  if (!t) { t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; P.part = { e, t, b: e.bmp }; }
+  if (!upTex(R, t)) return false;
+  P.part = null; const old = e.tex; e.tex = t; e.bmp = null;
   if (old) { old.dispose(); old.image?.close?.(); }
+  return true;
+}
+function useEnv(s, want, env) {
+  s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env;
+  for (const m of s.recMats) if (m.userData.envFollow) { m.envMap = env; m.envMapIntensity = want === 'open' ? 0.4 : 1.0; }
+  for (const m of s.armMats) m.envMap = env; setArmSH(want);
+}
+
+// ── 換光 (早上 / 白天 / 傍晚 / 晚上、檯燈跟著封面)：現在畫面上用到的圖全部在背景先換好光，一次換過去再慢慢淡，不會一塊一塊變 ──
+const MS = { sw: null, bad: 0, cover: null, at: 0, env: new Map() };
+const LS = k => { try { return localStorage.getItem(k); } catch { return null; } };
+function moodWant() {
+  const d = window.deckNow ? new Date(window.deckNow) : new Date(), md = LS('deckLight'), tn = LS('deckLamp');
+  return makeSpec(MODES.includes(md) ? md : 'auto', ['off', 'night', 'always'].includes(tn) ? tn : 'night', MS.cover, d.getHours() + d.getMinutes() / 60);
+}
+function moodOff() { mood.meta = null; MS.sw = null; if (mood.spec !== DAY) { mood.spec = DAY; mood.v++; if (S?.photo) S.photo.gen++; moodLive(S); } }
+function moodFail(e) { if (++MS.bad === 1) console.warn('[deck] 換光', e); if (MS.bad >= 8 && mood.meta) moodOff(); }   // 一直失敗 (顯示卡不支援…)：回到原本的光
+// 即時畫的東西：唱片標籤的亮度和顏色、金屬反射的全景、漫反射
+function moodLive(s) {
+  const sp = mood.spec, M = mood.meta, sum = f => [0, 1, 2].map(i => sp.base * f(null, i) + sp.mix.reduce((a, [k, c]) => a + c[i] * f(k, i), 0));
+  for (const L of ['open', 'closed']) ARM_SH[L] = Array.from({ length: 27 }, (_, j) => sp.base * ARM_SH0[L][j] + sp.mix.reduce((a, [k, c]) => a + c[j % 3] * (M?.sh[k][L][j] || 0), 0));
+  MS.label = sum((k, i) => k ? M.label[k][i] : 1).map(x => Math.max(0.02, Math.min(1.6, x)));
+  LB.raW.value.set(...RAW0.map((v, i) => Math.min(0.95, v * (sp.dom === 'day' ? 1 : M.wall[sp.dom][i]))));
+  if (!s) return; labelTint(s); setArmSH(s.photo?.lidSet || (s.lid.open ? 'open' : 'closed'));
+}
+function labelTint(s) { const m = s.label.material; m.color.set(m.map ? 0xffffff : 0x4b3a8c); if (MS.label) { m.color.r *= MS.label[0]; m.color.g *= MS.label[1]; m.color.b *= MS.label[2]; } }
+const envData = u => { if (!MS.env.has(u)) { const p = new RGBELoader().setDataType(THREE.FloatType).loadAsync(u).then(t => { const o = { d: t.image.data, w: t.image.width, h: t.image.height, flipY: t.flipY }; t.dispose(); return o; }); MS.env.set(u, p); p.catch(() => MS.env.delete(u)); } return MS.env.get(u); };
+async function moodEnv(spec, L) {   // 幾種光的全景照比例相加
+  const src = [...(spec.base ? [['day', [spec.base, spec.base, spec.base]]] : []), ...spec.mix], D = await Promise.all(src.map(([k]) => envData(`/deck/${k}_env_${L}.hdr`)));
+  const o = new Float32Array(D[0].d.length); D.forEach((e, j) => { const c = src[j][1]; for (let i = 0; i < o.length; i += 4) { o[i] += e.d[i] * c[0]; o[i + 1] += e.d[i + 1] * c[1]; o[i + 2] += e.d[i + 2] * c[2]; } });
+  for (let i = 0; i < o.length; i += 4) { o[i] = Math.max(0, o[i]); o[i + 1] = Math.max(0, o[i + 1]); o[i + 2] = Math.max(0, o[i + 2]); o[i + 3] = 1; }
+  const t = new THREE.DataTexture(o, D[0].w, D[0].h, THREE.RGBAFormat, THREE.FloatType); t.flipY = D[0].flipY; t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; return t;
+}
+function moodTick(s) {   // 每 0.2 秒 (poll)：該換光了沒
+  if (!mood.meta || !s.photo || MS.sw || PERF().game || PERF().hidden) return;   // 打遊戲時不換 (要重新合成照片)
+  const now = performance.now(); if (now < MS.at) return; MS.at = now + 800;
+  if (s.swap || s.drag || s.lid.k > 0 && s.lid.k < 1 || now - (s.photo.tazT || 0) < 400) return;
+  const sp = moodWant(); if (sp.key === mood.spec.key) return;
+  const P = s.photo, K = s.armBake?.bk, sw = MS.sw = { spec: sp, f: P.f, lid: P.lidSet, texW: P.texW, left: 0, got: [], t: now };
+  const job = (args, tex, place, e) => { sw.left++; loadBmp(args[0], args[1], null, sp).then(b => { if (MS.sw !== sw) { b.close(); return; } sw.left--; sw.got.push({ b, tex, place, e }); kick(); }).catch(() => { if (MS.sw === sw) { MS.sw = null; MS.at = performance.now() + 5000; sw.got.forEach(g => g.b?.close()); } }); };
+  const srgb = b => { const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
+  const near = i => Math.abs(i - P.f) < 1, kill = o => { if (o) { o.dispose(); o.image?.close?.(); } };
+  for (const [key, e] of P.cache) if (e.tex && near(e.i) && (e.set === 'none' || e.set === P.lidSet)) job(roomSrc(P, e.set, e.i), srgb, t => { kill(e.tex); e.bmp?.close(); e.bmp = null; e.tex = t; e.gen = P.gen; e.loading = false; }, e);
+  const X = [...P.lo.keys()].filter(k => near(+k.replace(/\D+/g, '')) && (k.startsWith('none') || k.startsWith(P.lidSet)));
+  for (const key of X) { const set = key.replace(/\d+$/, ''), i = +key.slice(set.length), th = Math.round(LO_W * P.meta.h / P.meta.w), e = P.lo.get(key); if (!e.tex) continue;
+    job([`/deck/room_${set}_${pad2(i)}.webp`, { imageOrientation: 'flipY', resizeWidth: LO_W, resizeHeight: th, resizeQuality: 'high' }], srgb, t => { kill(e.tex); e.tex = t; e.mv = e.nv = mood.v; }); }
+  for (const [key, t0] of P.na) if (t0) { const set = key.replace(/\d+$/, ''), i = +key.slice(set.length); if (near(i)) job([`/deck/noarm_${set}_${pad2(i)}.webp`, { imageOrientation: 'flipY' }], srgb, t => P.na.set(key, t)); }
+  const cur = s.lid.open ? 'open' : 'closed';
+  if (K) for (const [map, full] of [[K.hi, true], [K.tex, false]]) for (const k in map) if (map[k] && k.includes(cur) && (K.near || []).some(i => k.endsWith('_' + pad2(i)))) job(armSrc(K, k, full), b => armTex(k, b), t => { kill(map[k]); map[k] = t; if (!full) K.tv[k] = mood.v; });
+  for (const L of ['open', 'closed']) { sw.left++; moodEnv(sp, L).then(t => { if (MS.sw === sw) { sw.left--; (sw.env ||= {})[L] = t; kick(); } }).catch(() => { if (MS.sw === sw) { MS.sw = null; MS.at = performance.now() + 5000; } }); }
+}
+// 每格：備好的圖一張一張上傳 (不卡畫面)；全部好了 → 留住現在的畫面、一次換掉、1.4 秒淡過去
+function moodPump(s, P, R, want) {
+  const sw = MS.sw; if (!sw) return;
+  if (sw.lid !== P.lidSet || want !== P.lidSet || Math.abs(sw.f - P.f) > 0.01 || sw.texW !== P.texW || s.swap || PERF().game || performance.now() - sw.t > 20000) {   // 途中轉了角度、開了蓋子…：這批作廢，停下來再重來
+    MS.sw = null; MS.at = performance.now() + 600; for (const g of sw.got) { if (g.t) { g.t.dispose(); g.t.image?.close?.(); } else g.b.close(); } for (const L in sw.env || {}) sw.env[L].dispose(); sw.rt?.forEach(r => r.dispose()); return; }
+  const g = sw.got.find(x => !x.ok); if (g) { g.t ||= g.tex(g.b); g.ok = upTex(R, g.t); kick(); return; }
+  for (const L in sw.env || {}) if (sw.env[L].isDataTexture) { const pm = MS.pm ||= new THREE.PMREMGenerator(R), rt = pm.fromEquirectangular(sw.env[L]); sw.env[L].dispose(); sw.env[L] = rt.texture; (sw.rt ||= []).push(rt); kick(); return; }
+  if (sw.left) return;
+  lidFadeGrab(s, P, R, performance.now(), 1400);
+  MS.sw = null; mood.spec = sw.spec; mood.v++; P.gen++; P.upq = [];
+  const keep = new Set(sw.got.map(x => x.e)); for (const [k, e] of P.cache) { e.bmp?.close(); e.bmp = null; if (!keep.has(e)) { P.cache.delete(k); if (e.tex) { e.tex.dispose(); e.tex.image?.close?.(); } } }
+  for (const [k, t] of P.na) { P.na.delete(k); if (t) { t.dispose(); t.image?.close?.(); } }
+  for (const [k, t] of P.nr) { P.nr.delete(k); t?.dispose(); }
+  for (const x of sw.got) x.place(x.t);
+  const K = s.armBake?.bk; if (K) for (const k in K.hi) if (!sw.got.some(x => x.t === K.hi[k])) { const t = K.hi[k]; delete K.hi[k]; if (t) { t.dispose(); t.image?.close?.(); } }
+  if (sw.env) { const old = MS.rts; s.roomEnvs = { ...sw.env }; MS.rts = sw.rt; useEnv(s, P.lidSet || 'open', s.roomEnvs[P.lidSet || 'open']); old?.forEach(r => r.dispose()); }
+  moodLive(s); s.wallKey = null; kick();
 }
 function showPhotos(s, want, fN, next, lidE) {
   const P = s.photo, R = s.renderer, n = P.meta.frames.length;
   const fT = Math.max(0, Math.min(n - 1, P.center + s.view.taz / P.step)), sets = [...new Set(['none', P.lidSet, want, next].filter(Boolean))];
+  moodPump(s, P, R, want);
   pumpLo(R, P, sets);
   // 停下來了沒：角度到了、而且滑鼠 0.15 秒沒再轉。轉動途中只用小圖，大圖一張 1~2 千萬像素，
   // 邊轉邊載邊上傳 (以前 7 秒傳了 1.5 GB) 每一格都會卡住畫面 → 停下來才載、才上傳
@@ -1977,10 +2077,12 @@ function showPhotos(s, want, fN, next, lidE) {
   const settled = Math.abs(P.f - fT) < 1e-3 && now - (P.tazT || 0) > 150;
   // 排隊上傳大圖：先傳離要停下來的角度最近的那張
   P.upq = P.upq.filter(e => P.cache.get(e.set + e.i) === e);
+  if (P.part && (!P.upq.includes(P.part.e) || P.part.e.bmp !== P.part.b)) { P.part.t.dispose(); P.part.b?.close?.(); P.part = null; }   // 傳到一半不要了
   if (P.upq.length && settled) {
     const cost = e => Math.abs(e.i - fT) - (e.set === 'none' || e.set === want ? 0.5 : 0);
     let best = 0; for (let k = 1; k < P.upq.length; k++) if (cost(P.upq[k]) < cost(P.upq[best])) best = k;
-    uploadPhoto(R, P, P.upq.splice(best, 1)[0]);
+    if (P.part) best = P.upq.indexOf(P.part.e);   // 傳到一半的先傳完
+    if (uploadPhoto(R, P, P.upq[best])) P.upq.splice(best, 1); else kick();
   }
   const clampI = i => Math.max(0, Math.min(n - 1, i));
   const T = (set, i) => { i = clampI(i); return P.cache.get(set + i)?.tex || P.lo.get(set + i)?.tex || null; };
@@ -1994,7 +2096,7 @@ function showPhotos(s, want, fN, next, lidE) {
   if (P.lidSet !== want && (!want || ready(want, P.f))) {
     P.lidSet = want;
     const env = want && s.roomEnvs?.[want];
-    if (env) { s.scene.environment = env; if (s.lidRefl) s.lidRefl.envMap = env; for (const m of s.recMats) if (m.userData.envFollow) { m.envMap = env; m.envMapIntensity = want === 'open' ? 0.4 : 1.0; } for (const m of s.armMats) m.envMap = env; setArmSH(want); }   // 金屬反射：蓋子開 / 關的那張全景
+    if (env) useEnv(s, want, env);   // 金屬反射：蓋子開 / 關的那張全景
   }
   // 角度：下一個位置有照片 (小圖也可以) 就往前走
   if (ready('none', fN) && ready(P.lidSet, fN)) P.f = fN;
@@ -2056,9 +2158,9 @@ function showPhotos(s, want, fN, next, lidE) {
   if (s.armBake?.ok) {
     pumpNaLo(R, P);
     const hi = (set, i) => { const key = set + i; let t = P.na.get(key);
-      if (t === undefined && settled) { P.na.set(key, null);
+      if (t === undefined && settled) { P.na.set(key, null); const nv = mood.v;
         loadBmp(`/deck/noarm_${set}_${String(i).padStart(2, '0')}.webp`, { imageOrientation: 'flipY' }).then(bmp => {
-          if (!P.na.has(key)) { bmp.close(); return; }
+          if (!P.na.has(key) || nv !== mood.v) { bmp.close(); if (P.na.get(key) === null) P.na.delete(key); kick(); return; }
           const tx = new THREE.Texture(bmp); tx.flipY = false; tx.colorSpace = THREE.SRGBColorSpace; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
           R.initTexture(tx); P.na.set(key, tx); kick(); }).catch(() => P.na.delete(key)); }
       return t || null; };
@@ -2319,6 +2421,7 @@ function poll() {
     drawDisplay(s); drawVolume(s);
   }
   if (++pollN % 5 === 0) applyAccent(s);
+  moodTick(s);
   // 播放中唱臂一直跟著進度在走；暫停時不用畫
   if (s.playing) kick(true);
 }

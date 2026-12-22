@@ -785,6 +785,8 @@ body[data-layout="deck"] #cover{position:absolute;inset:0}
 body:not(.focus):has(#cover-wrap.deck-on) #left > :not(#cover-wrap),body:not(.focus):has(#cover-wrap.deck-on) #right{visibility:hidden!important}
 #deck-canvas{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:3;pointer-events:none}
 #cover-wrap.deck-on #deck-canvas{display:block}
+body:not([data-layout=deck]) .deck-only{display:none}
+body:has(#cover-wrap.deck-on) #timetint{opacity:0!important}  /* 3D 唱盤自己會依時間換光 (relight.js)：不要再疊一層暖色 */
 #cover-wrap.deck-on > :not(#deck-canvas):not(#deck-tip):not(#deck-hint){visibility:hidden}
 /* 照片模式：照片比例跟視窗不同時，空出來的地方用照片邊緣的顏色 */
 #cover-wrap.deck-on{background:var(--deck-bg,transparent)}
@@ -1792,6 +1794,12 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
           <button data-layout="bento" title="封面、歌名、播放、控制、歌詞各是一格圓角磚">便當格</button><button data-layout="editorial" title="超大標題壓在封面上，歌詞像雜誌內文">雜誌</button>
           <button data-layout="stack" title="之前聽的歌疊在封面後面，換歌時新的一張發下來">卡片堆疊</button><button data-layout="sidebar" title="左邊固定一條「正在播放＋最近播放」">側邊欄</button>
           <button data-layout="sheet" title="歌詞滿版；控制收在底部，滑鼠移過去或按把手才展開">底部抽屜</button></div>
+      </div>
+      <div class="row col deck-only">3D 唱盤的光影
+        <div class="seg five" id="deck-light"><button data-v="auto" title="跟著電腦的時間：清晨、中午、傍晚、晚上慢慢換過去">自動</button><button data-v="morning" title="早上：窗戶斜斜照進來的白色陽光">早上</button><button data-v="day" title="白天：柔和的自然光">白天</button><button data-v="dusk" title="傍晚：低低的橘色夕陽">傍晚</button><button data-v="night" title="晚上：只剩檯燈">晚上</button></div>
+      </div>
+      <div class="row col deck-only">檯燈的顏色跟著封面
+        <div class="seg" id="deck-lamp"><button data-v="off" title="檯燈一直是暖黃色">不跟</button><button data-v="night" title="只有晚上：檯燈換成封面的主色">晚上才跟</button><button data-v="always" title="白天也打上一點封面的顏色">整天都跟</button></div>
       </div>
       <label class="row" title="整個介面的主題色跟著專輯封面最鮮豔的顏色；封面太灰太暗時用原本風格的顏色">主題色跟著封面 <span class="switch"><input type="checkbox" id="cover-accent"><span></span></span></label>
       <label class="row" title="傍晚開始整個介面慢慢加一層很淡的暖色、稍微調暗，深夜最明顯，白天完全不加">時間感知配色 <span class="switch"><input type="checkbox" id="time-tint"><span></span></span></label>
@@ -3989,6 +3997,14 @@ function applyLayout(v){
   try { localStorage.setItem('layout', v); } catch {}
 }
 try { applyLook(localStorage.getItem('look') || 'glass'); applyLayout(localStorage.getItem('layout') || 'classic'); } catch { applyLook('glass'); }
+// 3D 唱盤的光影 (web/deck/relight.js)：唱盤自己會讀 localStorage，換了大約一秒後淡過去
+for (const [id, key, def] of [['#deck-light', 'deckLight', 'auto'], ['#deck-lamp', 'deckLamp', 'night']]){
+  const bs = [...document.querySelectorAll(`${id} [data-v]`)];
+  const show = v => bs.forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  let v0 = def; try { v0 = localStorage.getItem(key) || def; } catch {}
+  show(bs.some(b => b.dataset.v === v0) ? v0 : def);
+  bs.forEach(b => b.onclick = () => { try { localStorage.setItem(key, b.dataset.v); } catch {} show(b.dataset.v); });
+}
 $('#cover-accent').onchange = e => { accentEdit = performance.now(); coverAccent = e.target.checked; applyAccent(); send({type: 'cover_accent', value: coverAccent}); };
 $('#time-tint').onchange = e => { accentEdit = performance.now(); timeTint = e.target.checked; applyTimeTint(); send({type: 'time_tint', value: timeTint}); };
 $('#ui-sound').onchange = e => { accentEdit = performance.now(); uiSound = e.target.checked; if (uiSound) tick(true); send({type: 'ui_sound', value: uiSound}); };
