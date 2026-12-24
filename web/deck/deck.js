@@ -107,7 +107,7 @@ function materials() {
     'TT Rubber': P({ color: 0x0c0c0c, roughness: 0.88 }),
     'TT Gloss Black Plastic': P({ color: 0x0b0b0c, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.08 }),
     'TT Cartridge Red': P({ color: 0xa8121a, roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.15 }),
-    'TT Diamond': P({ color: 0xffffff, roughness: 0.02, metalness: 0, transmission: 0.6, ior: 2.4 }),
+    'TT Diamond': P({ color: 0xffffff, roughness: 0.02, metalness: 0, ior: 2.4 }),
     'TT Gold Pin': P({ color: 0xd6a744, metalness: 1, roughness: 0.25 }),
     'TT Wire R': P({ color: 0xb8322a, roughness: 0.5 }), 'TT Wire W': P({ color: 0xdedede, roughness: 0.5 }),
     'TT Wire G': P({ color: 0x2f8a3c, roughness: 0.5 }), 'TT Wire B': P({ color: 0x2a58c8, roughness: 0.5 }),
@@ -162,6 +162,8 @@ async function build(wrap) {
   tip.id = 'deck-tip';
   wrap.appendChild(tip);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: 'low-power', preserveDrawingBuffer: true });   // 保留上一格：閒置時只重畫唱片那一塊
+  // 顯示卡驅動重新啟動：貼圖都不見了、也沒有留副本 → 重新載入整頁 (一分鐘最多一次)
+  canvas.addEventListener('webglcontextrestored', () => { try { if (Date.now() - (+sessionStorage.deckLost || 0) < 60000) return; sessionStorage.deckLost = Date.now(); } catch { return; } location.reload(); });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -1353,7 +1355,7 @@ function lidFadeGrab(s, P, R, now, ms) {   // ms：換光時指定淡多久 (蓋
 }
 function lidFadeDraw(s, P, R, now) {
   const F = s.lidFade; if (!F?.t) return;
-  const x = (now - F.t) / (F.ms || LID_FADE); if (x >= 1) { F.t = 0; return; }
+  const x = (now - F.t) / (F.ms || LID_FADE); if (x >= 1) { F.t = 0; F.tex.dispose(); F.tex = null; return; }
   if (!F.sc) {
     F.mat = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, px: { value: new THREE.Vector2() } }, vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: 'uniform sampler2D t; uniform vec2 px; void main(){ gl_FragColor = texture2D(t, gl_FragCoord.xy * px); }', depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
@@ -1500,10 +1502,10 @@ function updateLidBake(s, moving, e) {
   if (!K.m) { LB.lbOn.value = 0; return; }
   const m = K.m, az = (P.f - P.center) * P.step * 180 / Math.PI; let ai = 0; m.az.forEach((a, i) => { if (Math.abs(a - az) < Math.abs(m.az[ai] - az)) ai = i; });
   if (K.up.length && !(moving && K.on)) { const [N, j, bmp] = K.up.shift(); const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
-    s.renderer.initTexture(t); bmp.close?.(); if (j < 0) N.q = t; else N.r[j] = t;
+    s.renderer.initTexture(t); drop(t); if (j < 0) N.q = t; else N.r[j] = t;
     if (++N.n === m.k.length + 1) { const old = K.set; K.set = N; K.next = null; if (old) { old.q.dispose(); old.r.forEach(x => x.dispose()); } }
     kick(); }
-  if (K.set && !K.warm && !moving && s.armBake?.use && !PERF().game) { K.warm = true; armMirror(s, s.renderer); }   // 倒影用的材質先編好，第一次開關蓋子才不會卡一下
+  if (K.set && !K.warm && !moving && s.armBake?.use && !PERF().game) { K.warm = true; armMirror(s, s.renderer); s.armMir.at = performance.now(); }   // 倒影用的材質先編好，第一次開關蓋子才不會卡一下
   const settled = !moving && naAll(P) && performance.now() - (P.tazT || 0) > 500 && Math.abs(P.f - P.center - s.view.taz / P.step) < 1e-2;
   if (settled && !PERF().game && !K.next && !MS.sw && (K.set?.ai !== ai || K.set.mv !== mood.v)) {
     const N = K.next = { ai, mv: mood.v, r: [], q: null, n: 0 }, g = m.gap, fail = () => { K.up = K.up.filter(u => u[0] !== N); setTimeout(() => { if (K.next === N) { K.next = null; kick(); } }, 3000); };
@@ -1755,7 +1757,7 @@ function armDof(s, P, R, quiet) {
   // ×2：理論值 (同光圈、同焦距) 算出來比 Blender 照片清楚一倍 (Cycles 的景深雜訊被降噪抹得更糊)；跟 Blender 同角度的配重、唱頭逐格比過，2 倍最像，3 倍以上邊緣會出黑弧
   U.base.value = (s.dofBase ?? (s.armBake.use ? 0 : 0.75)) * pr;     // 照片本身的柔度 (Cycles 降噪 + 縮放)：即時畫的也要一樣柔
   U.rmax.value = Math.max(2, Math.min(14, (s.dofR ?? 6) * pr)); U.op.value = s.armBake.x ?? 1; U.raw.value = s.armBake.use ? 1 : 0; U.hk.value = s.dofH ?? 1.02; U.soft.value.set(1, 1, 1); if (P.exact && P.lidSet === 'closed') U.soft.value.set(0.53, 0.48, 0.43);
-  if (LB.lbOn.value) armMirror(s, R);
+  if (LB.lbOn.value) { armMirror(s, R); s.armMir.at = performance.now(); }
   // 1. 一般的東西 (不含唱臂、蓋子)
   cam.layers.set(0); R.render(s.scene, cam);
   // 2. 唱臂畫到另一張圖
@@ -1834,6 +1836,30 @@ function placeCamera(s) {
   cam.lookAt(t);
 }
 
+// 省記憶體 (每 5 秒看一次)：
+//   一段時間沒用到的：背景執行緒 (換光用的畫布、貼圖)、蓋子倒影的緩衝 → 還給系統，要用再開
+//   視窗看不到 (最小化、被全螢幕遊戲蓋住) 或換成別的版面超過 30 秒 → 只留現在這個角度的圖和畫面；回來先看到同一個畫面，其他角度在背景補
+function tidy() {
+  const now = performance.now(), s = S;
+  if (BMP && !BMP.jobs.size && now - BMP.at > 20000) { BMP.ws.forEach(w => w.terminate()); URL.revokeObjectURL(BMP.u); BMP = null; }
+  if (!s) return;
+  if (s.armMir?.at && now - s.armMir.at > 10000 && !LB.lbOn.value) { s.armMir.rt.dispose(); s.armMir.at = 0; }
+  if (s.dof && PERF().game) s.dof.rt.dispose();   // 打遊戲時不用這張
+  const off = PERF().hidden || !s.active; if (!off) { s.offAt = 0; return; }
+  s.offAt ||= now; if (s.slim || now - s.offAt < 30000 || !s.photo) return;
+  s.slim = true; if (s.raf) { cancelAnimationFrame(s.raf); s.raf = 0; }
+  const P = s.photo, K = s.armBake?.bk, L = s.lidBake, far = k => Math.abs(+k.replace(/\D+/g, '') - P.f) > 1.01;
+  for (const M of [P.lo, P.naLo]) for (const [k, e] of M) if (e.tex && !e.bmp && e.mv === e.nv && far(k)) { M.delete(k); e.tex.dispose(); }
+  P.naAll = false; for (const [k, t] of P.nr) if (t) { P.nr.delete(k); t.dispose(); }
+  if (K) for (const k in K.tex) if (K.tex[k] && !(K.near || []).some(i => k.endsWith('_' + pad2(i)))) { K.tex[k].dispose(); delete K.tex[k]; delete K.tv[k]; }
+  if (L?.set && !LB.lbOn.value) { L.set.q.dispose(); L.set.r.forEach(t => t.dispose()); L.set = null; for (const k of ['lqT', 'lrA', 'lrB']) LB[k].value = null; }
+  s.dof?.rt.dispose(); s.armMir?.rt.dispose(); s.lidFade?.tex?.dispose(); if (s.lidFade) { s.lidFade.tex = null; s.lidFade.t = 0; }
+  s.renderer.setPixelRatio(1); s.renderer.setSize(16, 16, false);
+}
+setInterval(tidy, 5000);
+// 回來：馬上照原本的大小重畫一格 (不等下一格，才不會閃一下空的)
+function wake(s) { if (!s.slim || PERF().hidden || !s.active) return; s.slim = false; s.offAt = 0; resize(); if (s.raf) cancelAnimationFrame(s.raf); s.full = true; s.t = performance.now(); frame(s.t); }
+
 const PERF = () => window.deckPerf || {};
 function kick(soft) {
   if (!S || !S.active) return;
@@ -1842,12 +1868,13 @@ function kick(soft) {
 }
 
 function resize() {
-  const s = S; if (!s) return;
+  const s = S; if (!s || s.slim) return;
   const w = s.canvas.clientWidth, h = s.canvas.clientHeight;
   if (!w || !h) return;
   // 平常多畫 1.5 倍再縮小 (超取樣)：即時畫的唱臂、標籤邊緣才不會一格一格的鋸齒；打遊戲時 1 倍解析度 (少畫一半以上的像素)
   s.renderer.setPixelRatio(PERF().game ? 1 : Math.min((devicePixelRatio || 1) * 1.5, 3));
   s.renderer.setSize(w, h, false);
+  { const r = s.renderer, p = r.getPixelRatio(); r.setViewport(0, 0, s.canvas.width / p, s.canvas.height / p); }   // three 把 2765.6 取整成 2766，跟畫布差一格：轉一下畫面會跳一個像素
   if (s.photo) {
     // 照片等比例放進視窗 (不裁切)，鏡頭的畫面範圍對齊照片：即時畫的零件才會剛好疊在照片上
     // 照片盡量填滿視窗；但唱盤 + 打開的蓋子一定要整個看得到 (窄視窗時照片縮小，四周用照片邊緣的顏色接起來)
@@ -1923,9 +1950,10 @@ function loadBmp(url0, opt, cut, spec = mood.spec) {
       const u = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), mk = () => { const w = new Worker(u);
         w.onmessage = ({ data: [id, b, er, W, H] }) => { if (W) b = { strips: b, width: W, height: H, close() { this.strips.forEach(x => x[1].close()); this.strips.length = 0; } }; if (er) moodFail(er); else if (b) MS.bad = 0; const j = BMP?.jobs.get(id); if (!j) { [].concat(b || []).forEach(x => x.close()); return; } BMP.jobs.delete(id); b ? j.ok(b) : j.no(new Error('img')); };
         w.onerror = () => { const J = BMP?.jobs; BMP = false; if (J) for (const j of J.values()) j.here().then(j.ok, j.no); }; return w; };
-      BMP = { ws: [mk(), mk()], n: 0, jobs: new Map() };
+      BMP = { ws: [mk(), mk()], n: 0, jobs: new Map(), u };
     } catch (e) { BMP = false; }
   }
+  if (BMP) BMP.at = performance.now();
   if (!BMP) { moodOff(); return here(); }   // 開不了背景執行緒：照舊 (不換光)
   return new Promise((ok, no) => { const id = ++BMP.n; BMP.jobs.set(id, { ok, no, here }); BMP.ws[id % 2].postMessage([id, abs, opt, cut, R]); });
 }
@@ -1938,7 +1966,7 @@ function pumpLo(R, P, sets) {
   for (let k = 0; k < 1 && P.loq.length; k++) {   // 一張約 6 MB：一格只傳一張 (一次傳好幾張會卡一下)
     const e = P.loq.shift(); if (P.lo.get(e.key) !== e) { e.bmp?.close(); continue; }
     const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
-    t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); const old = e.tex; e.tex = t; e.bmp = null; e.mv = e.nv; if (old) { old.dispose(); old.image?.close?.(); }
+    t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); drop(t); const old = e.tex; e.tex = t; e.bmp = null; e.mv = e.nv; if (old) { old.dispose(); old.image?.close?.(); }
   }
   // 同時最多解碼 3 張，先載離目前角度近的
   const slow = mood.spec.mix.length && S.lid.k > 0 && S.lid.k < 1;   // 換過光的照片要用顯示卡合成：蓋子在動時只做停下來馬上要用的那一兩張，其他的停好再做
@@ -1963,7 +1991,7 @@ function pumpNaLo(R, P) {
   const n = P.meta.frames.length, sc = LO_W / P.meta.w;
   for (const [k, e] of P.naLo) if (e.bmp) {
     const t = new THREE.Texture(e.bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter;
-    t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); const old = e.tex; e.tex = t; e.bmp = null; e.mv = e.nv; if (old) { old.dispose(); old.image?.close?.(); } break;
+    t.generateMipmaps = false; t.needsUpdate = true; R.initTexture(t); drop(t); const old = e.tex; e.tex = t; e.bmp = null; e.mv = e.nv; if (old) { old.dispose(); old.image?.close?.(); } break;
   }
   while (P.naLoBusy < 3 && !(mood.spec.mix.length && S.lid.k > 0 && S.lid.k < 1)) {
     let best = null, bd = 1e9;
@@ -1979,16 +2007,20 @@ function pumpNaLo(R, P) {
       .catch(() => { P.naLoBusy--; setTimeout(() => { if (P.naLo.get(key) === e && e.nv === nv) { if (e.tex) e.nv = -1; else P.naLo.delete(key); kick(); } }, 1000); });
   }
 }
+// 圖傳進顯示卡之後，原本那份 (解碼好的、一張 6~26 MB) 馬上放掉：留著等於每張存兩份 (全部加起來好幾百 MB)
+const drop = t => { const i = t.image; t.image = { width: i.width, height: i.height }; i.close?.(); t.addEventListener('dispose', unref); };
+// 釋放一張圖：還指著它的地方一起清空 (就算那一項的比重是 0，畫的時候 three 也會想把它再傳一次)
+const unref = ({ target: t }) => { t.removeEventListener('dispose', unref); const P = S?.photo; for (const U of [P?.projU, P?.bgMat.uniforms, LB, FX, S?.armBake?.bk?.U, NRMAT?.uniforms]) for (const k in U) if (U[k]?.value === t) U[k].value = null; };
 // 上傳一張圖；大圖 (loadBmp 的 strip) 一次只傳一條，全部傳完才回傳 true
 function upTex(R, t) {
-  const im = t.image; if (!im.strips) { R.initTexture(t); return true; }
+  const im = t.image; if (!im.strips) { R.initTexture(t); drop(t); return true; }
   if (!im.made) { im.made = true; t.source.dataReady = false; R.initTexture(t); }   // 先只留空間
   const s = im.strips.shift(); if (s) {   // 不用 R.copyTextureToTexture：它每次都用 getParameter 問顯示卡，要停下來等 5~40 毫秒
     const gl = R.getContext(), st = R.state; st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, R.properties.get(t).__webglTexture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, s[0], s[1].width, s[1].height, gl.RGBA, gl.UNSIGNED_BYTE, s[1]); st.unbindTexture(); s[1].close();
   }
-  return !im.strips.length;
+  if (im.strips.length) return false; drop(t); return true;
 }
 function uploadPhoto(R, P, e) {
   let t = P.part?.e === e && P.part.t;
@@ -2147,7 +2179,7 @@ function showPhotos(s, want, fN, next, lidE) {
         loadBmp(`/deck/norec_${set}_${String(i).padStart(2, '0')}.webp`, { imageOrientation: 'flipY' }).then(bmp => {
           if (!P.nr.has(key)) { bmp.close(); return; }
           const tx = new THREE.Texture(bmp); tx.flipY = false; tx.colorSpace = THREE.SRGBColorSpace; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
-          R.initTexture(tx); P.nr.set(key, tx); kick(); }).catch(() => P.nr.delete(key)); }
+          R.initTexture(tx); drop(tx); P.nr.set(key, tx); kick(); }).catch(() => P.nr.delete(key)); }
       return t || null; };
     const N = NRMAT.uniforms;
     N.na.value = nr('none', ia); N.nb.value = nr('none', ib);
@@ -2162,7 +2194,7 @@ function showPhotos(s, want, fN, next, lidE) {
         loadBmp(`/deck/noarm_${set}_${String(i).padStart(2, '0')}.webp`, { imageOrientation: 'flipY' }).then(bmp => {
           if (!P.na.has(key) || nv !== mood.v) { bmp.close(); if (P.na.get(key) === null) P.na.delete(key); kick(); return; }
           const tx = new THREE.Texture(bmp); tx.flipY = false; tx.colorSpace = THREE.SRGBColorSpace; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
-          R.initTexture(tx); P.na.set(key, tx); kick(); }).catch(() => P.na.delete(key)); }
+          R.initTexture(tx); drop(tx); P.na.set(key, tx); kick(); }).catch(() => P.na.delete(key)); }
       return t || null; };
     const naT = (set, i) => hi(set, i) || P.naLo.get(set + i)?.tex || null;
     const shl = sh && lw > 0 ? sh : null;
@@ -2437,7 +2469,7 @@ export function start() {
   if (S && S.active) return Promise.resolve();
   clearInterval(timer); timer = setInterval(poll, 200);
   if (loading && !S) return loading;
-  if (S) { S.active = true; wrap.classList.add('deck-on'); coverBg(!!S.photo); resize(); setArt(S); syncPlaying(S); applyAccent(S); S.lyr.dirty = true; kick(); return Promise.resolve(); }
+  if (S) { S.active = true; wrap.classList.add('deck-on'); coverBg(!!S.photo); wake(S); resize(); setArt(S); syncPlaying(S); applyAccent(S); S.lyr.dirty = true; kick(); return Promise.resolve(); }
   if (loading) return loading;
   loading = build(wrap).then(s => {
     S = s;
@@ -2457,7 +2489,7 @@ export function start() {
       const k = `${!!PERF().game}|${!!PERF().hidden}`; if (k === perfKey || !S) return;
       const gameChanged = perfKey.split('|')[0] !== k.split('|')[0]; perfKey = k;
       if (PERF().hidden) { if (S.raf) cancelAnimationFrame(S.raf); S.raf = 0; return; }
-      S.dispKey = ''; if (gameChanged) resize(); kick();
+      S.dispKey = ''; wake(S); if (gameChanged) resize(); kick();
     });
     S.active = want;
     if (want) { wrap.classList.add('deck-on'); coverBg(!!S.photo); }
