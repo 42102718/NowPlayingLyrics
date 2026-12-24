@@ -53,6 +53,35 @@ function loadAgx() {
 let sleeveU = null, sleeveFront = null;
 const DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false });
 let STATIC = DEPTH, NRMAT = null;
+// 唱片上會跟著轉的東西：灰塵、棉絮、很淡的細刮痕 (照片不會轉，拍進照片裡就會浮在原地)。
+// R = 灰塵 (哪個方向都看得到一點)，G = 刮痕 (有反光的地方才亮)。亮多少照那個點的照片亮度算 → 早上、晚上、檯燈換顏色都自動對得上
+let dustCv = null;
+function dustTex(seed = 11) {
+  const N = 2048, cv = dustCv ||= document.createElement('canvas'); cv.width = cv.height = N;
+  const g = cv.getContext('2d'), px = N / (2 * REC_R), C = N / 2, rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, A = Math.PI * 2;
+  g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+  const rr = () => Math.sqrt(LABEL_R ** 2 + rnd() * (REC_R ** 2 - LABEL_R ** 2)) * 0.985;
+  // 刮痕：收進封套、手擦過留下的，大多順著溝槽、微微斜一點
+  for (let i = 0; i < 150; i++) { const r0 = rr(), a0 = rnd() * A, len = (0.004 + rnd() ** 2 * 0.035) / r0, sl = (rnd() - 0.5) * (rnd() < 0.2 ? 0.02 : 0.005), n = 14, pk = 0.12 + rnd() ** 3 * 0.6;
+    for (let j = 0; j < n; j++) { const f = j / n, q = (j + 1) / n, P = t => { const R = Math.min(REC_R * 0.99, Math.max(LABEL_R, r0 + sl * t)) * px, b = a0 + len * t; return [C + R * Math.cos(b), C + R * Math.sin(b)]; };
+      g.strokeStyle = `rgba(0,${Math.round(255 * pk * Math.sin(Math.PI * (f + q) / 2))},0,1)`; g.lineWidth = 0.9 + rnd() * 0.5; g.beginPath(); g.moveTo(...P(f)); g.lineTo(...P(q)); g.stroke(); } }
+  // 灰塵：很小很多，幾顆大一點
+  for (let i = 0; i < 420; i++) { const R = rr() * px, a = rnd() * A, s = 0.55 + rnd() ** 5 * 1.7, v = Math.round(255 * (0.2 + 0.7 * rnd() ** 2)); g.fillStyle = `rgb(${v},0,0)`; g.beginPath(); g.ellipse(C + R * Math.cos(a), C + R * Math.sin(a), s, s * (0.6 + 0.4 * rnd()), rnd() * 3, 0, A); g.fill(); }
+  // 棉絮
+  for (let i = 0; i < 7; i++) { const R = rr() * px, a = rnd() * A, x = C + R * Math.cos(a), y = C + R * Math.sin(a), l = (0.0012 + rnd() * 0.003) * px, b = rnd() * A, k = (rnd() - 0.5) * l;
+    g.strokeStyle = `rgba(${120 + rnd() * 90 | 0},0,0,1)`; g.lineWidth = 0.9; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(b) * l / 2 - Math.sin(b) * k, y + Math.sin(b) * l / 2 + Math.cos(b) * k, x + Math.cos(b) * l, y + Math.sin(b) * l); g.stroke(); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.anisotropy = 8; t.format = THREE.RGFormat; t.internalFormat = 'RG8'; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+}
+const DUST_GLSL = `uniform sampler2D dT; uniform float dK; uniform vec4 dR, dO;
+  // c = 現在的顏色，b = 唱片自己的亮度；轉得快時順著圓周糊開 (真的相機、眼睛都會)
+  vec3 dust(vec3 c, vec3 b, vec3 p){ vec2 d = p.xz - dO.xz; float l = length(d);
+    if (dK <= 0.0 || abs(p.y - dO.y) > 0.0035 || l > dO.w * 0.985 || l < ${LABEL_R} + 0.0012) return c;
+    vec2 m = vec2(0.0), q = vec2(d.x * dR.x - d.y * dR.y, d.x * dR.y + d.y * dR.x);
+    vec2 gx = dFdx(q) / (2.0 * dO.w), gy = dFdy(q) / (2.0 * dO.w);
+    for (int i = 0; i < 8; i++) { float a = (float(i) - 3.5) / 8.0 * dR.z; vec2 t = q + vec2(-q.y, q.x) * a; m += textureGrad(dT, t / (2.0 * dO.w) + 0.5, gx, gy).rg; }
+    m *= 0.125 * dK; float th = atan(q.y, q.x);
+    c *= 1.0 + dR.w * (0.6 * sin(th + 1.0) + 0.4 * sin(2.0 * th + l * 60.0));   // 唱片不是完全平的：轉的時候反光跟著微微起伏
+    return c + b * (5.0 * m.g + 6.0 * m.r) + 0.012 * m.r * min(1.0, dot(b, vec3(40.0))); }`;
 const NOTHING = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });   // 不畫的物件 (子物件照常畫)   // 只寫深度：照片裡已經有的零件，用來擋住後面即時畫的東西   // 場景狀態 (第一次 start 時建立)
 
 function grooveTextures(N = 1024) {
@@ -402,6 +431,7 @@ async function build(wrap) {
           ${ENC}
           ${FX_GLSL}
           ${LQ_GLSL}
+          ${DUST_GLSL}
           vec3 dec(vec3 c){ return mix(c / 12.92, pow((max(c, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
           // 視窗比照片寬 / 高時，照片外面：把照片最邊緣那排往外延伸 (牆往上、桌面往下)，沿著邊緣模糊，越遠暗一點
           vec3 ext(sampler2D A, sampler2D B, float w, vec2 v){
@@ -434,6 +464,7 @@ async function build(wrap) {
             vec3 ca = pick(a, la, ka, xa, xla, clamp(ua, 0.0, 1.0), lz(mA, vW)), cb = pick(b, lb, kb, xb, xlb, clamp(ub, 0.0, 1.0), lz(mB, vW));
             float k = ia && ib ? w : ia ? 0.0 : ib ? 1.0 : -1.0;
             vec3 c = k < 0.0 ? edge : mix(ca, cb, k);
+            if (dK > 0.0) c = dust(c, exact > 0.5 && useLid > 0.0 && lidFront(ka, clamp(ua, 0.0, 1.0), lz(mA, vW)) ? tx(a, xa, clamp(ua, 0.0, 1.0)).rgb * 0.22 : c, vW);   // 蓋子蓋著：灰塵在壓克力裡面，照「沒蓋子的亮度 × 透光」算，不跟著蓋子上的反光變亮
             if (lbOn > 0.0) c = dec(clamp((enc(c) + 0.03) * lqAt(vW) - 0.03, 0.0, 1.0));   // 蓋子在動：Blender 拍好的「這個開合角度擋掉多少光」
             if (fK > 0.0) { vec3 f = fxAt(vW);
               // 蓋子關著又不在照片角度上：這裡用的是沒蓋子的照片，後面還會再染一次蓋子的顏色 → 倒影先補亮回來
@@ -561,7 +592,8 @@ async function build(wrap) {
       sleeveU = { cover: { value: null }, tint: { value: new THREE.Color(0x4b3a8c) }, alb: { value: SLEEVE_ALB } };
       const front = new THREE.ShaderMaterial({ uniforms: { ...projU, ...sleeveU }, side: THREE.DoubleSide, toneMapped: false,
         vertexShader: 'centroid varying vec3 vW; varying vec2 vUv; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: STATIC.fragmentShader.replace('varying vec3 vW;', 'varying vec3 vW; varying vec2 vUv; uniform sampler2D cover; uniform vec3 tint; uniform float alb;')
+        fragmentShader: STATIC.fragmentShader.replace(DUST_GLSL, '').replace(/if \(dK > 0\.0\) c = dust\(.*/, '')   // 封套不用唱片的灰塵；多那張就 17 張貼圖，超過顯示卡上限 16、封面會畫不出來
+          .replace('varying vec3 vW;', 'varying vec3 vW; varying vec2 vUv; uniform sampler2D cover; uniform vec3 tint; uniform float alb;')
           .replace('gl_FragColor = vec4(c, 1.0);', 'c *= enc(cover_on() ? texture2D(cover, vUv).rgb : tint) / alb; gl_FragColor = vec4(c, 1.0);')
           .replace('void main(){', 'bool cover_on(){ return COVER_ON; }\n          void main(){') });
       front.defines = { COVER_ON: 'false' };
@@ -1170,6 +1202,7 @@ function frame(now) {
   s.ang = (s.ang + s.vel * dt) % (2 * Math.PI);
   const qs = new THREE.Quaternion().setFromAxisAngle(UP, s.ang);
   for (const { o, q0 } of s.spin) o.quaternion.copy(q0).premultiply(qs);
+  if (s.photo) { FX.dT.value ||= dustTex(); FX.dK.value = s.dustK ?? 1; FX.dO.value.set(s.recC.x, s.recTop, s.recC.z, REC_R); FX.dR.value.set(Math.cos(s.ang), Math.sin(s.ang), s.vel / 60, s.warpK ?? 0.05); }
 
   // 換歌的唱片動畫
   let recK = 0;
@@ -1527,7 +1560,7 @@ function updateLidBake(s, moving, e) {
   s.hinge.quaternion.copy(hq); s.hinge.updateWorldMatrix(false, true);
   const T = P.meta.target, D = P.meta.dist, el = P.meta.el, a = m.az[S0.ai] * Math.PI / 180; LB.lbC.value.set(T[0] + D * Math.cos(el) * Math.sin(a), T[1] + D * Math.sin(el), T[2] + D * Math.cos(el) * Math.cos(a));
 }
-const FX = { fA: { value: null }, fB: { value: null }, fC: { value: null }, fD: { value: null }, fK: { value: 0 }, fL: { value: 0 }, fW: { value: new THREE.Vector4() },
+const FX = { dT: { value: null }, dK: { value: 0 }, dR: { value: new THREE.Vector4(1, 0, 0, 0) }, dO: { value: new THREE.Vector4(0, 0, 0, 1) }, fA: { value: null }, fB: { value: null }, fC: { value: null }, fD: { value: null }, fK: { value: 0 }, fL: { value: 0 }, fW: { value: new THREE.Vector4() },
   fM: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, fR: { value: [new THREE.Vector2(1, 0), new THREE.Vector2(1, 0)] }, fP: { value: new THREE.Vector4() },
   fO: { value: new THREE.Vector4() }, fBox: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, fCell: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } };
 const FX_GLSL = `uniform sampler2D fA, fB, fC, fD; uniform float fK, fL; uniform vec4 fW, fP, fO; uniform mat4 fM[2]; uniform vec2 fR[2]; uniform vec4 fBox[4], fCell[4];
