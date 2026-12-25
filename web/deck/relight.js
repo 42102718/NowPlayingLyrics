@@ -71,9 +71,12 @@ function gl2(j) {
   g.attachShader(p, sh(g.FRAGMENT_SHADER, \`#version 300 es
 precision highp float; precision highp sampler3D; uniform sampler3D F, I; uniform sampler2D b, lo, m0, m1, m2, m3; uniform vec3 c[4]; uniform float w; uniform int n; in vec2 u; out vec4 o;
 const float S = 32.0 / 33.0, H = 0.5 / 33.0, SP = 25.0;
+// 小圖只有 8 位元、放大 2.7 倍：雙線性放大會有一格一格的網紋 → 用平滑的 B-spline
+vec3 bs(sampler2D t, vec2 u){ vec2 z = vec2(textureSize(t, 0)), x = u * z - 0.5, f = fract(x); x -= f; vec2 f2 = f * f, f3 = f2 * f, w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3, p = (x + w1 / g0 - 0.5) / z, q = (x + w3 / g1 + 1.5) / z;
+  return g0.y * (g0.x * texture(t, p).rgb + g1.x * texture(t, vec2(q.x, p.y)).rgb) + g1.y * (g0.x * texture(t, vec2(p.x, q.y)).rgb + g1.x * texture(t, q).rgb); }
 vec3 inv(vec3 x){ return texture(I, x * S + H).rgb; }
-vec3 d(sampler2D t, vec3 l){ return exp2(clamp((inv(texture(t, u).rgb) - l) * SP, -9.0, 9.0)); }
-void main(){ vec3 l = inv(texture(lo, u).rgb), r = vec3(w); r += c[0] * d(m0, l); if (n > 1) r += c[1] * d(m1, l); if (n > 2) r += c[2] * d(m2, l); if (n > 3) r += c[3] * d(m3, l);
+vec3 d(sampler2D t, vec3 l){ return exp2(clamp((inv(bs(t, u)) - l) * SP, -9.0, 9.0)); }
+void main(){ vec3 l = inv(bs(lo, u)), r = vec3(w); r += c[0] * d(m0, l); if (n > 1) r += c[1] * d(m1, l); if (n > 2) r += c[2] * d(m2, l); if (n > 3) r += c[3] * d(m3, l);
   vec3 y = inv(texture(b, u).rgb) + log2(max(r, vec3(0.002))) / SP, z = texture(F, clamp(y, 0.0, 1.0) * S + H).rgb;
   float k = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; o = vec4(z + k / 255.0, 1.0); }\`));
   g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); g.useProgram(p);
@@ -82,19 +85,67 @@ void main(){ vec3 l = inv(texture(lo, u).rgb), r = vec3(w); r += c[0] * d(m0, l)
     for (const [q, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_R, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_3D, q, v); };
   t3(0, g.RGBA8, g.UNSIGNED_BYTE, A); t3(1, g.RGBA16F, g.FLOAT, B);
   ['F', 'I', 'b', 'lo', 'm0', 'm1', 'm2', 'm3'].forEach((x, i) => g.uniform1i(U(x), i));
-  return G = { c, g, U, T };
+  return G = { c, g, U, T, p, sh };
+}
+// 顯示卡壓縮格式 (BC7，模式 6)：照片在顯示卡裡佔 1/4 的記憶體，看起來一樣 → 左右轉的時候每個角度都能用原尺寸，不會一轉就糊
+// 每 4×4 像素一格：找這 16 個顏色的主軸 → 兩個端點 (8 位元) + 每點 16 階；再用最小平方修一次端點
+function bcProg() {
+  if (G.b) return G.b; const { g, sh } = G, p = g.createProgram();
+  g.attachShader(p, sh(g.VERTEX_SHADER, '#version 300 es\\nvoid main(){ gl_Position = vec4(vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0, 0.0, 1.0); }'));
+  g.attachShader(p, sh(g.FRAGMENT_SHADER, \`#version 300 es
+precision highp float; precision highp int; precision highp sampler3D; uniform sampler3D F, I; uniform highp sampler2D b, lo, m0, m1, m2, m3; uniform vec3 c[4]; uniform float w; uniform int n; out uvec4 o;
+const float S = 32.0 / 33.0, H = 0.5 / 33.0, SP = 25.0;
+// 小圖只有 8 位元、放大 2.7 倍：雙線性放大會有一格一格的網紋 → 用平滑的 B-spline
+vec3 bs(sampler2D t, vec2 u){ vec2 z = vec2(textureSize(t, 0)), x = u * z - 0.5, f = fract(x); x -= f; vec2 f2 = f * f, f3 = f2 * f, w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3, p = (x + w1 / g0 - 0.5) / z, q = (x + w3 / g1 + 1.5) / z;
+  return g0.y * (g0.x * texture(t, p).rgb + g1.x * texture(t, vec2(q.x, p.y)).rgb) + g1.y * (g0.x * texture(t, vec2(p.x, q.y)).rgb + g1.x * texture(t, q).rgb); }
+vec3 inv(vec3 x){ return texture(I, x * S + H).rgb; }
+vec3 d(sampler2D t, vec2 u, vec3 l){ return exp2(clamp((inv(bs(t, u)) - l) * SP, -9.0, 9.0)); }
+vec3 px(ivec2 q, ivec2 sz){ q.y = sz.y - 1 - q.y; vec3 s = texelFetch(b, q, 0).rgb; if (n == 0) return s * 255.0; vec2 u = (vec2(q) + 0.5) / vec2(sz);
+  vec3 l = inv(bs(lo, u)), r = vec3(w); r += c[0] * d(m0, u, l); if (n > 1) r += c[1] * d(m1, u, l); if (n > 2) r += c[2] * d(m2, u, l); if (n > 3) r += c[3] * d(m3, u, l);
+  vec3 y = inv(s) + log2(max(r, vec3(0.002))) / SP; return texture(F, clamp(y, 0.0, 1.0) * S + H).rgb * 255.0; }
+uvec4 qz(vec3 e){ e = clamp(e, 0.0, 255.0); vec3 a = clamp(floor(e / 2.0 + 0.5), 0.0, 127.0), k = clamp(floor((e - 1.0) / 2.0 + 0.5), 0.0, 127.0), x = a * 2.0 - e, y = k * 2.0 + 1.0 - e; return dot(x, x) <= dot(y, y) ? uvec4(uvec3(a), 0u) : uvec4(uvec3(k), 1u); }
+vec3 uq(uvec4 e){ return vec3(e.rgb * 2u + e.a); }
+void main(){
+  ivec2 q = ivec2(gl_FragCoord.xy) * 4, sz = textureSize(b, 0); vec3 C[16], m = vec3(0.0);
+  for (int i = 0; i < 16; i++) { C[i] = px(q + ivec2(i & 3, i >> 2), sz); m += C[i]; } m /= 16.0;
+  vec3 xx = vec3(0.0), xy = vec3(0.0); for (int i = 0; i < 16; i++) { vec3 v = C[i] - m; xx += v * v; xy += v * v.yzx; }
+  mat3 M = mat3(xx.x, xy.x, xy.z, xy.x, xx.y, xy.y, xy.z, xy.y, xx.z); vec3 a = xx.x > xx.y && xx.x > xx.z ? M[0] : xx.y > xx.z ? M[1] : M[2];
+  for (int i = 0; i < 6; i++) { float k = max(abs(a.x), max(abs(a.y), abs(a.z))); if (k < 1e-6) break; a = M * (a / k); }
+  float L = length(a); a = L < 1e-6 ? vec3(0.57735) : a / L; float t0 = 1e9, t1 = -1e9; for (int i = 0; i < 16; i++) { float t = dot(C[i] - m, a); t0 = min(t0, t); t1 = max(t1, t); }
+  vec3 e0 = m + a * t0, e1 = m + a * t1;
+  { vec3 v = e1 - e0; float vv = max(dot(v, v), 1e-6), A = 0.0, B = 0.0, D = 0.0; vec3 P = vec3(0.0), Q = vec3(0.0);
+    for (int i = 0; i < 16; i++) { float s = floor(clamp(dot(C[i] - e0, v) / vv, 0.0, 1.0) * 15.0 + 0.5) / 15.0, r = 1.0 - s; A += r * r; B += r * s; D += s * s; P += r * C[i]; Q += s * C[i]; }
+    float z = A * D - B * B; if (z > 1e-3) { e0 = (P * D - Q * B) / z; e1 = (Q * A - P * B) / z; } }
+  uvec4 E0 = qz(e0), E1 = qz(e1); vec3 f0 = uq(E0), v = uq(E1) - f0; float vv = max(dot(v, v), 1e-6); uint X[16];
+  for (int i = 0; i < 16; i++) X[i] = uint(clamp(dot(C[i] - f0, v) / vv, 0.0, 1.0) * 15.0 + 0.5);
+  if (X[0] > 7u) { uvec4 s = E0; E0 = E1; E1 = s; for (int i = 0; i < 16; i++) X[i] = 15u - X[i]; }   // 第一點的最高位元規定是 0
+  uint y = 0u, z = 0u; for (int i = 1; i < 8; i++) y |= X[i] << uint(4 * i); for (int i = 0; i < 8; i++) z |= X[i + 8] << uint(4 * i);
+  o = uvec4(64u | E0.r << 7 | E1.r << 14 | E0.g << 21 | E1.g << 28, E1.g >> 4 | E0.b << 3 | E1.b << 10 | 127u << 17 | 127u << 24 | E0.a << 31, y | X[0] << 1 | E1.a, z); }\`));
+  g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); g.useProgram(p); const L = x => g.getUniformLocation(p, x);
+  ['F', 'I', 'b', 'lo', 'm0', 'm1', 'm2', 'm3'].forEach((x, i) => g.uniform1i(L(x), i)); return G.b = { p, L, fb: g.createFramebuffer(), pbo: g.createBuffer() };
+}
+async function bc7(W, H, R, nm) {   // 一條一條算、非同步讀回來：中間讓畫面先走
+  const { g } = G, B = bcProg(), w = W >> 2, h = H >> 2, set = () => { g.useProgram(B.p); g.bindFramebuffer(g.FRAMEBUFFER, B.fb); };
+  set(); g.uniform1i(B.L('n'), nm); g.uniform1f(B.L('w'), R.base); g.uniform3fv(B.L('c'), [0, 1, 2, 3].flatMap(i => R.mix[i]?.[1] || [0, 0, 0]));
+  const rb = g.createRenderbuffer(); g.bindRenderbuffer(g.RENDERBUFFER, rb); g.renderbufferStorage(g.RENDERBUFFER, g.RGBA32UI, w, h); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.RENDERBUFFER, rb);
+  g.viewport(0, 0, w, h); g.enable(g.SCISSOR_TEST); for (let y = 0; y < h; y += 136) { g.scissor(0, y, w, 136); g.drawArrays(g.TRIANGLES, 0, 3); g.flush(); if (y + 136 < h) await nap(4); } g.disable(g.SCISSOR_TEST);
+  const n = w * h * 16, out = new Uint8Array(n); g.bindBuffer(g.PIXEL_PACK_BUFFER, B.pbo); g.bufferData(g.PIXEL_PACK_BUFFER, n, g.STREAM_READ); g.readPixels(0, 0, w, h, g.RGBA_INTEGER, g.UNSIGNED_INT, 0);
+  const f = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0); g.flush(); for (let i = 0; i < 400 && g.getSyncParameter(f, g.SYNC_STATUS) !== g.SIGNALED; i++) await nap(4); g.deleteSync(f);
+  g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, out); g.bindBuffer(g.PIXEL_PACK_BUFFER, null); g.bindFramebuffer(g.FRAMEBUFFER, null); g.deleteRenderbuffer(rb); g.useProgram(G.p);
+  if (g.isContextLost() || g.getError()) throw new Error('bc7'); return { bc: out, W, H };
 }
 async function relight(url, opt, R) {
   const [bb, j, ...ms] = await Promise.all([get(url).then(r => r.blob()), lut(R.lut), ...R.mix.map(m => get(m[0]).then(r => r.blob()).then(b => createImageBitmap(b)))]);
-  const o = { ...opt }; delete o.imageOrientation;
-  const [b, lo] = await Promise.all([createImageBitmap(bb, o), createImageBitmap(bb, { resizeWidth: ms[0].width, resizeHeight: ms[0].height, resizeQuality: 'high' })]);
+  const o = { ...opt }; delete o.imageOrientation; const nm = ms.length;
+  const [b, lo] = await Promise.all([createImageBitmap(bb, o), nm ? createImageBitmap(bb, { resizeWidth: ms[0].width, resizeHeight: ms[0].height, resizeQuality: 'high' }) : createImageBitmap(new ImageData(1, 1))]);
   return lock(async () => {
-  const { c, g, U, T } = gl2(j), W = b.width, H = b.height, big = opt.strip && W * H > 1.5e6, size = (w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
+  const { c, g, U, T } = gl2(j), W = b.width, H = b.height, big = (opt.strip || opt.bc) && W * H > 1.5e6, size = (w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
   [b, lo, ...ms].forEach((x, i) => { g.activeTexture(g.TEXTURE2 + i); T[i] ||= g.createTexture(); g.bindTexture(g.TEXTURE_2D, T[i]); if (i || !big) g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, x); else g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, W, H, 0, g.RGBA, g.UNSIGNED_BYTE, null);
     for (const [q, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, q, v); if (i || !big) x.close(); });
   if (big) { for (const [y, h] of rows(W, H)) { const s = await createImageBitmap(b, 0, y, W, h); g.activeTexture(g.TEXTURE2); g.texSubImage2D(g.TEXTURE_2D, 0, 0, y, W, h, g.RGBA, g.UNSIGNED_BYTE, s); s.close(); g.flush(); await nap(6); } b.close(); }
   for (let i = 2 + ms.length; i < T.length; i++) if (T[i]) { g.deleteTexture(T[i]); T[i] = null; }
-  g.uniform1i(U('n'), ms.length); g.uniform1f(U('w'), R.base); g.uniform3fv(U('c'), [0, 1, 2, 3].flatMap(i => R.mix[i]?.[1] || [0, 0, 0]));
+  if (opt.bc) return bc7(W, H, R, nm);
+  g.uniform1i(U('n'), nm); g.uniform1f(U('w'), R.base); g.uniform3fv(U('c'), [0, 1, 2, 3].flatMap(i => R.mix[i]?.[1] || [0, 0, 0]));
   if (!big) { size(W, H); g.viewport(0, 0, W, H); g.drawArrays(g.TRIANGLES, 0, 3); return c.transferToImageBitmap(); }
   const o = []; for (const [y, h] of rows(W, H)) { size(W, h); g.viewport(0, y + h - H, W, H); g.drawArrays(g.TRIANGLES, 0, 3); o.push([y, c.transferToImageBitmap()]); await nap(6); }
   return { o, W, H };
