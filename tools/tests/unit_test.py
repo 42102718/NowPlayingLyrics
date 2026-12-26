@@ -244,5 +244,84 @@ check("膠囊：估計時整句亮", _r[1] == "AAAA" and _r[3] == 1, repr(_r))
 _ly.pop("est")
 check("真的時間：照舊逐字", O.Overlay.content_for(_Ov(), _tk, 2.0)[4] is not None and NO.Notch.lyric(_Ov(), _tk, 1.1)[3] < 1)
 
+# ── 遊戲時 / 看不到時 3D 唱盤要省顯示卡：用真的視窗代碼試 (以前代碼型別不對，每次都出錯、從來沒省到) ──
+# 只取 server.py 的這兩個函式來跑，不啟動整個程式；視窗放在畫面外，不會跳出來
+import ast
+import ctypes
+import ctypes.wintypes as wt
+import screens as SC
+_src = open(os.path.join(APP, "server.py"), encoding="utf-8").read()
+_fn = [n for n in ast.parse(_src).body if isinstance(n, ast.FunctionDef) and n.name in ("main_hwnd", "perf_state")]
+_u = ctypes.WinDLL("user32")
+_u.CreateWindowExW.restype = wt.HWND
+_u.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD] + [ctypes.c_int] * 4 + [wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+_u.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+_u.DestroyWindow.argtypes = [wt.HWND]
+_hw = _u.CreateWindowExW(0x08000080, "STATIC", "HummiPerfTest", 0x80000000, -9000, -9000, 10, 10, None, None, None, None)
+class _Ch:
+    hwnd = wt.HWND(_hw)
+_ns = {"ctypes": ctypes, "runtime": {"chrome": _Ch()}, "window": object(), "APP_NAME": "HummiPerfTest"}
+exec(compile(ast.Module(_fn, []), "server.py", "exec"), _ns)
+_keep = SC.fullscreen_app, SC._fg
+try:
+    check("主視窗代碼是整數", _ns["main_hwnd"]() == _hw and type(_ns["main_hwnd"]()) is int)
+    _ns["perf_state"]()  # 真的偵測一次 (結果看當下有沒有遊戲)：不能出錯
+    SC.fullscreen_app = lambda mon_rect=None, own=(): False
+    check("省顯示卡：視窗藏起來", _ns["perf_state"]()["hidden"])
+    _u.ShowWindow(_hw, 4)
+    check("省顯示卡：看得到、沒遊戲就照常", _ns["perf_state"]() == {"type": "perf", "game": False, "hidden": False})
+    SC.fullscreen_app = lambda mon_rect=None, own=(): True
+    SC._fg = lambda: (_hw, "")
+    check("省顯示卡：有遊戲、視窗還看得到 → 只降畫質", _ns["perf_state"]() == {"type": "perf", "game": True, "hidden": False})
+    _hg = _u.CreateWindowExW(0x08000080, "STATIC", "HummiPerfGame", 0x80000000, -9000, -9000, 10, 10, None, None, None, None)
+    SC._fg = lambda: (_hg, "")
+    check("省顯示卡：遊戲蓋在同一個螢幕上 → 停止繪製", _ns["perf_state"]()["hidden"])
+    _u.DestroyWindow(_hg)
+finally:
+    SC.fullscreen_app, SC._fg = _keep
+    _u.DestroyWindow(_hw)
+
+# ── 自動暫停：鎖定、解鎖、睡眠、拔耳機 (送假的通知給自己的隱藏視窗；播放動作是假的) ──
+import time
+import audio_ctl as AC
+import autopause as AP
+check("自動暫停：程式位址完整 (沒被截成 32 位元)", AP.kernel32.GetModuleHandleW(None) > 0xFFFFFFFF or sys.maxsize < 2 ** 32)
+_st = {"p": True, "log": []}
+def _pa(): _st["p"] = False; _st["log"].append("pause")
+def _pl2(): _st["p"] = True; _st["log"].append("play")
+_out = AC.default_output_id, AC.device_active
+AC.default_output_id, AC.device_active = (lambda: _st.get("dev", "a")), (lambda d: d != "a")
+try:
+    _ap = AP.AutoPause({}, lambda: _st["p"], _pa, _pl2).start()
+    _own = []
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def _cb(h, _l):
+        b, p = ctypes.create_unicode_buffer(64), wt.DWORD()
+        _u.GetClassNameW(wt.HWND(h), b, 64)
+        _u.GetWindowThreadProcessId(wt.HWND(h), ctypes.byref(p))
+        if b.value == "HummiAutoPause" and p.value == os.getpid():
+            _own.append(h)
+        return True
+    _until = time.time() + 5
+    while not _own and time.time() < _until:
+        time.sleep(0.1)
+        _u.EnumWindows(_cb, 0)
+    check("自動暫停：偵測視窗有建立", bool(_own))
+    if _own:
+        _u.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+        time.sleep(0.3)
+        _u.SendMessageW(_own[0], AP.WM_WTSSESSION_CHANGE, AP.WTS_SESSION_LOCK, 0)
+        check("自動暫停：鎖定就停", _st["log"] == ["pause"], str(_st["log"]))
+        _u.SendMessageW(_own[0], AP.WM_WTSSESSION_CHANGE, AP.WTS_SESSION_UNLOCK, 0)
+        time.sleep(1.2)
+        check("自動暫停：解鎖接著播", _st["log"] == ["pause", "play"], str(_st["log"]))
+        _st["dev"] = "b"
+        time.sleep(1.6)
+        check("自動暫停：拔耳機就停", _st["log"][2:] == ["pause"], str(_st["log"]))
+finally:
+    _st["p"] = False
+    AC.default_output_id, AC.device_active = _out
+
 OUT.write(f"\n{'全部通過' if not fails else '失敗: ' + ', '.join(fails)}\n")
+OUT.flush()  # 背景執行緒還在時，結束程式不一定會把剩下的字寫出來
 sys.exit(1 if fails else 0)

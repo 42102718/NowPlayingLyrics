@@ -4122,10 +4122,11 @@ def install_chrome(form):
 
 
 def main_hwnd():
+    """主視窗代碼，一律是整數 (winchrome 存的是 wt.HWND 物件，不能再包一次 c_void_p，也不能拿來比大小)。"""
     import ctypes
     ch = runtime.get("chrome")
     if ch is not None and ch.hwnd:
-        return ch.hwnd
+        return int(getattr(ch.hwnd, "value", ch.hwnd))
     u = ctypes.windll.user32
     u.FindWindowW.restype = ctypes.c_void_p
     return u.FindWindowW(None, APP_NAME)

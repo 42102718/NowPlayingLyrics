@@ -11,7 +11,9 @@ import threading
 import time
 
 user32 = ctypes.windll.user32
-kernel32 = ctypes.windll.kernel32
+kernel32 = ctypes.WinDLL("kernel32")  # 自己的一份，不動到其他模組共用的宣告
+kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+kernel32.GetModuleHandleW.restype = wt.HMODULE  # 沒宣告的話 64 位元位址會被截成 32 位元，註冊視窗時 Windows 會讀到不存在的位址
 wtsapi32 = ctypes.windll.wtsapi32
 
 LRESULT = ctypes.c_ssize_t
