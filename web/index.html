@@ -2447,7 +2447,7 @@ function onLyrics(m){
   if (track && m.track_id === track.track_id) Align.lyrics(m);
   if (!(track && m.track_id === track.track_id)) return;
   // AI 邊聽邊寫：每秒都會更新，只改有變的那幾行，不整個重畫 (不然畫面會一直跳)
-  if (m.ai === 'live' && prev?.ai === 'live' && prev.track_id === m.track_id && m.synced && lineEls.length) patchLive(m.lines);
+  if (m.ai === 'live' && prev?.ai === 'live' && prev.track_id === m.track_id && m.synced && !m.est === !prev.est && m.tr_src === prev.tr_src && lineEls.length) patchLive(m.lines);
   else renderLyrics();
 }
 
@@ -2504,7 +2504,7 @@ function renderLyrics(){
     + (lyr.inst ? (lyr.scaled && Math.abs(lyr.scaled - 1) > .03 ? '・器樂版，原曲歌詞的時間是按長度推算的' : '・伴奏版，顯示原曲歌詞') : '')
     + (lyr.cloud ? '・其他使用者選的版本' : '')
     + (alignedText(lyr) ? `・${alignedText(lyr)}` : '')
-    + (lyr.ai ? '・AI 產生，可能有錯字' : '') + (!lyr.synced && aiActive() && !lyr.inst ? '・AI 對時中' : '')
+    + (lyr.est ? '・第一次播，時間會越唱越準' : lyr.ai ? '・AI 產生，可能有錯字' : '') + (!lyr.synced && aiActive() && !lyr.inst ? '・AI 對時中' : '')
     + (cfg?.overlay?.show_translation && lyr.tr_src ? `・翻譯：${lyr.tr_src}` : '')
     + (cfg?.overlay?.show_translation && lyr.tr_note ? `・${lyr.tr_note}` : '');
   $('#lyr-src').insertAdjacentHTML('beforeend', '<span id="aa-st"></span>');
@@ -2603,7 +2603,7 @@ function frame(){
   if (cur && cur.text){
     const end = next ? next.t : cur.t + 5;
     const len = Math.min(end - cur.t, cur.text.length * .35 + 2.5);
-    const p = Math.min(1.12, (t - cur.t) / Math.max(len, .3));
+    const p = lyr.est ? 1.12 : Math.min(1.12, (t - cur.t) / Math.max(len, .3));  // 時間還在修正：整句直接亮
     lineEls[idx].style.setProperty('--p', p.toFixed(3));
   }
 }

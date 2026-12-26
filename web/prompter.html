@@ -266,6 +266,7 @@ function onLyrics(m){
   if (!track || m.track_id !== track.track_id){ pending = m; return; }
   lyr = m;
   Align.lyrics(m);
+  if (m.est) m.synced = false;  // 時間還在修正：提詞機先給整份歌詞
   lines = m.synced ? prepare(m.lines) : [];
   fdNow();
   buildList();

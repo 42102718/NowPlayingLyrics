@@ -154,7 +154,7 @@ class FoliaBridge:
         if data and len(data) < 1_400_000:
             mime = "image/png" if data[:4] == b"\x89PNG" else "image/webp" if data[8:12] == b"WEBP" else "image/jpeg"
             body["cover"] = {"mimeType": mime, "data": base64.b64encode(data).decode("ascii")}
-        if lyr and lyr.get("track_id") == t["track_id"] and lyr.get("synced") and lyr.get("lines") \
+        if lyr and lyr.get("track_id") == t["track_id"] and lyr.get("synced") and not lyr.get("est") and lyr.get("lines") \
                 and lyr.get("kind") != "short":
             lrc, tr, hint = to_lrc(lyr["lines"])
             if lrc.strip():

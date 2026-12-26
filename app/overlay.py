@@ -530,6 +530,8 @@ class Overlay:
             return ("gap", t["track_id"], idx), "♪  間奏" if nxt else "♪  尾奏", "", nxt, None
         end = lines[idx + 1]["t"] if idx + 1 < len(lines) else cur["t"] + 5
         dur = min(end - cur["t"], len(cur["text"]) * 0.35 + 2.5)
+        if lyr.get("est"):  # 時間還在修正：整句直接亮，不逐字變色
+            return ("est", t["track_id"], idx), cur["text"], cur.get("tr") or "", nxt, None
         return ("line", t["track_id"], idx), cur["text"], cur.get("tr") or "", nxt, (cur["t"], dur, tt)
 
     def reading(self, text):

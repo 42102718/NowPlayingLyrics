@@ -1,7 +1,7 @@
 """
 AI 歌詞：找不到現成同步歌詞時，聽電腦正在播放的聲音，用 Whisper 自動
   1. 聽寫：完全沒有歌詞 → 邊聽邊寫出歌詞 (live)，聽完整首再精修一次並存起來
-  2. 對時：有歌詞但沒有時間 → 聽完整首後算出每句的時間
+  2. 對時：有歌詞但沒有時間 → 先估計、邊聽邊修正 (live_align)，聽完整首後再算出準的時間
 
 需要的大檔案 (第一次用到時自動下載到 %LOCALAPPDATA%\\NowPlayingLyrics)：
   - Whisper large-v3-turbo 模型 (~1.6 GB，Hugging Face)
@@ -35,6 +35,7 @@ UA = "NowPlayingLyrics (AI lyrics downloader)"
 
 LIVE_EVERY = 4.0      # 幾秒聽寫一次 (CPU；顯示卡夠快時會自動縮短到 LIVE_FAST 秒)
 LIVE_FAST = 1.0       # 顯示卡最快幾秒聽寫一次
+ALIGN_FAST = 1.5      # 邊聽邊對時：顯示卡最快幾秒一次
 LIVE_TENT = 1.8       # 結尾離「現在」這麼近的句子可能還沒唱完：先淡淡地顯示
 LIVE_WINDOW = 15.0    # 每次看最近幾秒
 FINAL_COVERAGE = 0.75  # 聽到幾成以上才做整首精修並存檔
@@ -347,6 +348,8 @@ class Job:
         self.plain = plain  # 有歌詞沒時間時的歌詞
         self.improve = False  # 已有 AI 歌詞但沒聽完整：繼續聽，聽得更完整再更新，不做即時聽寫
         self.live = []
+        self.tracker = None  # 邊聽邊對時 (live_align.Tracker)
+        self.sent = None    # 上次送去畫面的時間
         self.lang = None
         self.last_live = 0.0
         self.max_pos = 0.0
@@ -412,7 +415,15 @@ class AIEngine:
             old = self.job
             if old and track and old.key == key:
                 old.track_id = track["track_id"]
-                return
+                again = old
+            else:
+                again = None
+        if again:
+            if again.plain and not again.improve and not again.done:  # 同一首重新找歌詞：時間再填一次
+                again.sent = None
+                self._push_times(again, self._pos()[1] or 0.0)
+            return
+        with self.lock:
             if old:
                 log(f"switch away from {old.title} ({old.coverage():.0%} heard)")
                 if not old.done and old.coverage() >= FINAL_COVERAGE:
@@ -436,6 +447,9 @@ class AIEngine:
         if self.job:
             self._set_status("listening" if self.model else "loading",
                              "正在對時…" if plain else "正在聽寫…")
+            if self.job.plain and not improve:  # 模型還在載入：先用估計的時間，不要整首空著
+                self.job.sent = None
+                self._push_times(self.job, self._pos()[1] or 0.0)
 
     def _set_status(self, state, detail="", progress=None):
         self.status = {"state": state, "detail": detail, "progress": progress, "device": self.device}
@@ -643,8 +657,9 @@ class AIEngine:
             self._finalize(job)
             return
 
-        # 2) 即時聽寫 (只有完全沒歌詞時)
-        if job.plain or job.improve or not t["playing"] or time.time() - job.last_live < self.live_every:
+        # 2) 即時聽寫 (完全沒歌詞) / 邊聽邊對時 (有歌詞、沒時間)
+        every = max(self.live_every, ALIGN_FAST) if job.plain else self.live_every
+        if job.improve or not t["playing"] or time.time() - job.last_live < every:
             return
         end = pos - 0.15
         start = max(0.0, end - LIVE_WINDOW)
@@ -654,13 +669,18 @@ class AIEngine:
         audio = job.audio[int(start * SR): int(end * SR)]
         if float(np.sqrt((audio ** 2).mean())) < 0.004:
             return  # 幾乎沒聲音
-        self._set_status("listening", "正在聽寫…")
+        self._set_status("listening", "正在邊聽邊對時…" if job.plain else "正在聽寫…")
         t0 = time.perf_counter()
-        segs = self._transcribe(audio, job, beam=2)
+        segs = self._transcribe(audio, job, words=bool(job.plain), beam=2)
         took = time.perf_counter() - t0
         # 聽寫花的時間 × 3 當作間隔 (留空給遊戲和其他程式)；顯示卡通常 0.2～0.4 秒 → 每 1 秒一次
         self.live_every = max(LIVE_FAST, min(LIVE_EVERY, took * 3)) if self.device == "GPU" else LIVE_EVERY
         keep_before = start + 1.5 if start > 0 else 0.0
+        if job.plain:
+            got = [(start + w.start, w.word) for s, _ in segs for w in (s.words or []) if start + w.start >= keep_before]
+            if job is self.job:
+                self._push_times(job, self._pos()[1] or end, (got, keep_before, end))
+            return
         new = []
         for s, txt in segs:
             if start + s.start < keep_before:
@@ -673,6 +693,21 @@ class AIEngine:
         if job is self.job:
             self.on_update(job.track_id, job.key, {"source": "AI 聽寫中", "synced": True, "lines": list(job.live),
                                                    "ai": "live"}, True)
+
+    def _push_times(self, job, pos, heard=None):
+        """有歌詞沒時間：算出目前最好的時間送去畫面 (est = 時間還會改，畫面不要逐字變色)。沒什麼變就不送。"""
+        import live_align as LA
+        if job.tracker is None:
+            job.tracker = LA.Tracker(job.plain, job.duration, self.norm)
+        new = job.tracker.hear(*heard, pos) if heard else job.tracker.times
+        old = job.sent
+        if old and LA.index(old, pos) == LA.index(new, pos) and \
+                all(abs(a - b) < 0.3 for a, b in zip(old, new) if pos - 8 < min(a, b) < pos + 20):
+            return
+        job.sent = new
+        self.on_update(job.track_id, job.key, {
+            "source": "AI 邊聽邊對時", "synced": True, "ai": "live", "est": True,
+            "lines": [{**{k: v for k, v in l.items() if k in ("text", "tr")}, "t": t} for l, t in zip(job.plain, new)]}, True)
 
     def _finalize(self, job: Job):
         if job.done:

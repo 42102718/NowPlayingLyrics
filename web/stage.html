@@ -692,10 +692,13 @@ addEventListener('keydown', e => {
 function onLyrics(m){
   if (m.loading) return;
   if (!track || m.track_id !== track.track_id){ pendingLyr = m; return; }
+  const prev = lyr;
   lyr = m;
   Align.lyrics(m);
+  const old = lines;
   lines = m.synced ? normalize(m.lines || []) : [];
-  rebuild();
+  // 邊聽邊對時：只有時間變，不要整個重畫 (畫面會閃)
+  if (!(m.est && prev?.est && prev.track_id === m.track_id && old.length === lines.length && old.every((l, i) => l.text === lines[i].text && l.tr === lines[i].tr && l.rd === lines[i].rd))) rebuild();
   fdNow();
 }
 function onViz(m){
@@ -741,6 +744,7 @@ function normalize(raw){
       let acc = l.t;
       words = tk.map((s, j) => { const d = span * weight[j] / total; const w = {t: acc, d, s}; acc += d; return w; });
     }
+    if (lyr?.est) words.forEach((w, j) => { w.t = l.t + Math.min(j * .03, .4); w.d = .08; });  // 時間還在修正：整句一起出現，不逐字唱
     return {t: l.t, end: Math.max(nextT, l.t + .5), text: l.text, tr: l.tr || '', rd: l.rd || '', ruby: l.ruby || null, words};
   });
 }

@@ -742,6 +742,8 @@ class Notch:
         start = lines[idx]["t"]
         end = lines[idx + 1]["t"] if idx + 1 < len(lines) and lines[idx + 1]["t"] else start + 5
         dur = max(0.3, min(end - start, len(text) * 0.35 + 2.5))
+        if lyr.get("est"):  # 時間還在修正：整句直接亮，不逐字變色
+            return ("line", t["track_id"], idx), text, "", 1
         return ("line", t["track_id"], idx), text, "", clamp((tt - start) / dur, 0, 1)
 
     # ───── Live Activity ─────

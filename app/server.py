@@ -2959,6 +2959,18 @@ def on_ai_update(track_id, key, result, live):
         LOOP.call_soon_threadsafe(lambda: asyncio.ensure_future(_ai_push(track_id, key, result, live)))
 
 
+def apply_est(cur, result):
+    """把估計的時間填進目前這份歌詞。句數對不起來 (已經換成別份歌詞) 就不動。"""
+    lines = [l for l in cur.get("lines") or [] if (l.get("text") or "").strip()]
+    if not lines or len(lines) != len(result["lines"]):
+        return False
+    for l, new in zip(lines, result["lines"]):
+        l["t"] = new["t"]
+    cur["lines"] = lines
+    cur.update(ai="live", est=True, synced=True)
+    return True
+
+
 async def _ai_push(track_id, key, result, live):
     if not live:
         lyrics.cache.pop(key, None)
@@ -2975,6 +2987,10 @@ async def _ai_push(track_id, key, result, live):
     if cur.get("override") or (cur.get("synced") and not cur.get("ai")):
         return  # 已經有真的歌詞或手動指定，不蓋掉
     if live and not result["lines"] and cur.get("lines"):
+        return
+    if result.get("est"):  # 歌詞還是原本那份 (來源、翻譯都留著，正在補的翻譯也不會斷)，只填上時間
+        if apply_est(cur, result):
+            await broadcast({"type": "lyrics", **lyr_view(cur)})
         return
     state["lyrics"] = {"track_id": track_id, **traditionalize({**result, "lines": [dict(l) for l in result["lines"]]})}
     if not live:
@@ -5439,6 +5455,8 @@ def make_app():
         t, cur = state["track"], state["lyrics"] or {}
         if not t or not cur.get("synced") or not cur.get("lines") or cur.get("track_id") != t["track_id"]:
             return web.json_response({"ok": False, "error": "這首歌現在沒有同步歌詞"})
+        if cur.get("ai") == "live":  # 還在邊聽邊寫 / 邊對時：不是最後的結果，不要傳到公開資料庫
+            return web.json_response({"ok": False, "error": "AI 還在聽這首歌，整首播完再上傳"})
         import share
         try:
             ok, msg = await share.publish_lrclib(await lyrics.session(), UA, clean_title(t["title"]),

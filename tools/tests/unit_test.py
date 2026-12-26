@@ -201,5 +201,48 @@ try:
 except Exception as e:
     check("解碼", False, repr(e))
 
+# ── 第一次播的歌：有歌詞、沒時間 → 先估計、邊聽邊修正 (字是隨便編的) ──
+import live_align as LA
+_n = lambda x: "".join(c for c in x.lower() if c.isalnum())
+_pl = [{"t": None, "text": "".join(chr(0x4E00 + i * 40 + j) for j in range(8))} for i in range(20)]
+_T = [30 + i * 6 for i in range(20)]
+_W = [(_T[i] + j * .4, c) for i, l in enumerate(_pl) for j, c in enumerate(l["text"])]
+_e = LA.estimate(_pl, 160, _n)
+check("對時：估計的時間遞增、在歌裡", len(_e) == 20 and all(b > a for a, b in zip(_e, _e[1:])) and 0 < _e[0] and _e[-1] < 160)
+_k = LA.Tracker(_pl, 160, _n)
+_good = _pre = 0
+for _p in range(3, 150, 2):
+    _t = _k.hear([w for w in _W if _p - 13 <= w[0] < _p], _p - 13, _p, _p)
+    _pre += _p < 28 and LA.index(_t, _p) >= 0
+    _d = LA.index(_t, _p) - LA.index(_T, _p)  # 前兩句還在抓速度，不算。唱到一半：一定要是這句。剛開口可以慢一下，唱完的空檔可以先秀下一句
+    _good += _p > 40 and _d in {1: (0, -1), 3: (0,), 5: (0, 1)}[(_p - 30) % 6]
+check("對時：前奏不會先跑歌詞", _pre == 0, str(_pre))
+check("對時：唱到哪跟到哪", _good == 55, f"{_good}/55")
+_before = list(_k.words)
+check("對時：這次沒聽到，之前聽到的還在", LA.merge(_before, [], 100, 114) == _before)
+_k2 = LA.Tracker(_pl, 160, _n)
+_k2.hear([w for w in _W if w[0] < 44], 0, 44, 44)
+_far = [w for w in _W if _T[15] <= w[0] < _T[16]]
+_a = LA.index(_k2.hear([(w[0] - 76, w[1]) for w in _far], 44, 50, 50), 50)
+check("對時：認錯一次不會跳很遠", _a <= 5, str(_a))
+_k3 = LA.Tracker(_pl, 160, _n)
+for _p in (104, 106, 108):
+    _t = _k3.hear([w for w in _W if 90 <= w[0] < _p], 90, _p, _p)
+check("對時：從中間開始聽也對得到", abs(LA.index(_t, 108) - LA.index(_T, 108)) <= 1)
+check("對時：什麼都沒唱、只有一句都不會壞", len(LA.align([{"text": "啊"}], [], 50, 40, _n)) == 1 and LA.match("", "abc") == [])
+
+# 估計的時間：浮動歌詞、膠囊整句亮，不逐字變色；換回真的時間就照舊
+import notch as NO
+_ly = {"track_id": "x", "synced": True, "est": True, "lines": [{"t": 1.0, "text": "AAAA"}, {"t": 5.0, "text": "BBBB"}]}
+_tk = {"track_id": "x", "title": "t", "artist": "a"}
+class _Ov:
+    state = {"lyrics": _ly}; config = {"offset": 0, "overlay": {"show_translation": False, "show_next": False}}
+_r = O.Overlay.content_for(_Ov(), _tk, 2.0)
+check("浮動歌詞：估計時不逐字變色", _r[1] == "AAAA" and _r[0][0] == "est" and _r[4] is None, repr(_r[0]))
+_r = NO.Notch.lyric(_Ov(), _tk, 1.1)
+check("膠囊：估計時整句亮", _r[1] == "AAAA" and _r[3] == 1, repr(_r))
+_ly.pop("est")
+check("真的時間：照舊逐字", O.Overlay.content_for(_Ov(), _tk, 2.0)[4] is not None and NO.Notch.lyric(_Ov(), _tk, 1.1)[3] < 1)
+
 OUT.write(f"\n{'全部通過' if not fails else '失敗: ' + ', '.join(fails)}\n")
 sys.exit(1 if fails else 0)
