@@ -2038,6 +2038,16 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
       </div>
     </div>
   </section>
+  <section class="grp"><h3>動畫</h3>
+    <div class="card">
+      <div class="row col">
+        <div class="seg" id="ov-fx">
+          <button data-fx="calm" title="下一句升上來，唱過的字慢慢變色">平穩</button><button data-fx="show" title="唱到的字蹦出來，帶光暈和小圖形">演出</button><button data-fx="fly" title="字從四面八方飛進來">飛入</button>
+          <button data-fx="bounce" title="唱到的字跳一下">彈跳</button><button data-fx="neon" title="唱到的字像霓虹燈亮起來">霓虹</button><button data-fx="spark" title="唱到的字噴出小火花">煙火</button>
+        </div>
+      </div>
+    </div>
+  </section>
   <section class="grp"><h3>文字</h3>
     <div class="card">
       <div class="row col"><div class="row" style="border:0;padding:0">文字大小 <output id="o-font_size"></output></div><input type="range" min="18" max="80" step="1" data-k="font_size"></div>
@@ -2763,6 +2773,7 @@ function syncSettings(force){
   });
   panel.querySelectorAll('#presets [data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === o.preset));
   panel.querySelectorAll('#ov-fs [data-fs]').forEach(b => b.classList.toggle('on', b.dataset.fs === (o.fullscreen || 'dim')));
+  panel.querySelectorAll('#ov-fx [data-fx]').forEach(b => b.classList.toggle('on', b.dataset.fx === (o.fx || 'calm')));
   $('#unlock').classList.toggle('on', unlocked);
   $('#autostart').checked = autostart; $('#autostart').disabled = !canAutostart;
   $('#autostart-row').classList.toggle('disabled', !canAutostart);
@@ -4684,6 +4695,7 @@ document.querySelectorAll('#game-notch [data-gn]').forEach(b => b.onclick = () =
 $('#tb-progress').onchange = e => { apEdit = performance.now(); send({type: 'taskbar_progress', value: e.target.checked}); };
 $('#notch-on').onchange = e => { apEdit = performance.now(); send({type: 'notch_set', value: e.target.checked}); };
 panel.querySelectorAll('#ov-fs [data-fs]').forEach(b => b.onclick = () => patch({fullscreen: b.dataset.fs}));
+panel.querySelectorAll('#ov-fx [data-fx]').forEach(b => b.onclick = () => patch({fx: b.dataset.fx}));
 document.querySelectorAll('.mon-select').forEach(sel => sel.onchange = () => {
   apEdit = performance.now();
   if (sel.dataset.mon === 'overlay') patch({monitor: sel.value});
