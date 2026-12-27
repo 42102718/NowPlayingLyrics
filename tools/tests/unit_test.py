@@ -444,6 +444,47 @@ async def _spotify_test():
         await http.close(); await run.cleanup()
 asyncio.run(_spotify_test())
 
+# ───── 浮動歌詞 / 膠囊：省著畫的結果要跟整張重畫一模一樣 ─────
+def _draw_test():
+    import io as _io, time as _t
+    from PIL import Image, ImageChops
+    same = lambda a, b: a.size == b.size and max(hi for _, hi in ImageChops.difference(a, b).getextrema()) == 0
+    buf = _io.BytesIO(); Image.new("RGB", (64, 64), (200, 90, 60)).save(buf, "PNG")
+    tr = {"track_id": "d1", "title": "示範", "artist": "歌手", "duration": 200, "position": 61, "ts": _t.time(), "playing": True,
+          "accent": (200, 90, 60), "has_art": True, "art_v": 1}
+    st = {"track": tr, "lyrics": {"track_id": "d1", "synced": True, "lines": [
+        {"t": 60, "text": "這是示範的一句", "tr": "sample"}, {"t": 65, "text": "下一句示範"}, {"t": 70, "text": "再下一句"}]}}
+    cfg = {"offset": 0, "theme": "night", "notch_opts": {"clock": False, "cat": False}, "notch_cards": {}, "notch_style": {"shape": "float", "color": "black"},
+           "overlay": {"font_size": 30, "width": 800, "show_translation": True, "show_next": True, "color": "album", "bg_opacity": 0}}
+    o = O.Overlay(st, cfg, {"cfg_version": 1, "unlocked": False}, lambda: None)
+    o.scale, o.fs, o.pad, o.W, o.H, o.valign, o.align = 1.0, 30, 18, 800, 140, "bottom", "left"
+    sent = []
+    o.present, o.push, o.fade, o.pushed_alpha = (lambda im, top=0: sent.append(im.height)), (lambda: None), 1.0, 255
+    o.render(tr, 60.1); o.switch_at -= 5
+    o.paint(tr, 60.2); full = sent[-1]
+    o.paint(tr, 62.0)
+    check("浮動歌詞：平常只更新主句那一條", sent[-1] < full and same(o.last_img, o.render(tr, 62.0)))
+    n = len(sent); o.paint(tr, 62.0)
+    check("浮動歌詞：沒東西變就不重畫", len(sent) == n)
+    o.paint(tr, 65.01); o.switch_at -= O.SWITCH * 0.5
+    mid = o.render(tr, 65.2); o.switch_at -= 5
+    check("浮動歌詞：換句時下一句升上來變主句", mid.getbbox() is not None and not same(mid, o.render(tr, 65.2)) and o.block["main"] == "下一句示範")
+    lum = lambda c: 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+    check("浮動歌詞：深色專輯色也夠亮、灰封面用白色", all(lum(O.sung_color(c)) > 150 for c in ((20, 10, 90), (90, 0, 120), (255, 60, 40))) and O.sung_color((90, 92, 95)) == (255, 255, 255))
+    for shape in ("float", "island"):
+        cfg["notch_style"]["shape"] = shape
+        n = N.Notch(st, cfg, {"art": lambda i: buf.getvalue()})
+        n.setup_scale(1.25)
+        n.devices = [{"name": "m", "level": 80, "kind": "mouse", "charging": False}]
+        n.expanded, n.exk, n.cw, n.ch = True, 1.0, float(n.px(N.EXP_W)), float(n.px(n.exp_height()))
+        now = _t.perf_counter(); n.vy_t = now
+        a = n.render(tr, 61.5, now); ha = dict(n.hit)
+        fast = getattr(n, "_still_key", None) is not None
+        n.settled_main = lambda *x: False; n.vy_t = now
+        b = n.render(tr, 61.5, now)
+        check(f"膠囊展開 ({shape})：存起來的底圖跟整張重畫一樣、按鈕位置也一樣", fast and same(a, b) and ha == n.hit, (fast, set(ha) ^ set(n.hit)))
+_draw_test()
+
 OUT.write(f"\n{'全部通過' if not fails else '失敗: ' + ', '.join(fails)}\n")
 OUT.flush()  # 背景執行緒還在時，結束程式不一定會把剩下的字寫出來
 sys.exit(1 if fails else 0)

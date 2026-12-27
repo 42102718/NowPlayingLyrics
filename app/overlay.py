@@ -240,6 +240,26 @@ def scale_alpha(img, f):
     return out
 
 
+UNSUNG = (198, 201, 211)
+
+
+def sung_color(accent):
+    """唱過的字用專輯色，但一定要比還沒唱到的亮；封面是灰的就直接用白色。"""
+    if not accent:
+        return (255, 255, 255)
+    r, g, b = (int(v) for v in accent[:3])
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi - lo < 38:
+        return (255, 255, 255)
+    k = 255 / hi  # 先把同一個顏色提到最亮，還是太暗 (深藍、紫) 再往白色拉
+    r, g, b = r * k, g * k, b * k
+    lum = 0.3 * r + 0.59 * g + 0.11 * b
+    if lum < 168:
+        q = (168 - lum) / (255 - lum)
+        r, g, b = (c + (255 - c) * q for c in (r, g, b))
+    return int(r), int(g), int(b)
+
+
 class TextLayer:
     """一行字預先畫好：陰影、暗色版、亮色版。每幀只做合成。"""
 
@@ -257,20 +277,22 @@ class TextLayer:
         self.size = size
         self.karaoke = karaoke
 
-        sh = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
-        draw_text(ImageDraw.Draw(sh), (m, m + max(1, size // 20)), text, font, fill=(0, 0, 0, 210),
-                  stroke_width=max(1, size // 12), stroke_fill=(0, 0, 0, 210))
-        self.shadow = sh.filter(ImageFilter.GaussianBlur(max(2.0, size / 9)))
-        # 細細一圈不模糊的深色描邊：壓在亮的遊戲畫面、網頁上也看得出字形
-        ol = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
-        draw_text(ImageDraw.Draw(ol), (m, m), text, font, fill=(0, 0, 0, 0),
-                  stroke_width=max(1, round(size / 22)), stroke_fill=(0, 0, 0, 150))
-        self.shadow.alpha_composite(ol)
+        # 影子分兩層：貼著字的深色細邊 (亮背景上看得出字形) + 往下偏一點、很散很淡的影子 (不會變成一團髒髒的黑霧)
+        ink = Image.new("L", (self.W, self.H), 0)
+        draw_text(ImageDraw.Draw(ink), (m, m + max(1, size // 18)), text, font, fill=255, stroke_width=max(1, size // 16), stroke_fill=255)
+        soft = ink.filter(ImageFilter.GaussianBlur(max(2.0, size / 7))).point(lambda v: v * 150 // 255)
+        ol = Image.new("L", (self.W, self.H), 0)
+        draw_text(ImageDraw.Draw(ol), (m, m), text, font, fill=255, stroke_width=max(1.35, size / 21), stroke_fill=255)
+        ol = ol.filter(ImageFilter.GaussianBlur(0.6)).point(lambda v: v * 205 // 255)
+        self.shadow = Image.new("RGBA", (self.W, self.H), (8, 8, 14, 0))
+        self.shadow.putalpha(ImageChops.screen(soft, ol))
 
         base = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         draw_text(ImageDraw.Draw(base), (m, m), text, font, fill=(255, 255, 255, 255))
         if karaoke:
-            self.dim = scale_alpha(base, 0.5)
+            # 還沒唱到的字：不透明的淺灰 (半透明會把底下的黑邊透出來，變成髒灰色、難讀)
+            self.dim = Image.new("RGBA", (self.W, self.H), UNSUNG + (0,))
+            self.dim.putalpha(base.getchannel("A"))
             hi = Image.new("RGBA", (self.W, self.H), bright + (255,))
             hi.putalpha(base.getchannel("A"))
             self.bright = hi
@@ -286,20 +308,36 @@ class TextLayer:
             self.dim = scale_alpha(base, dim_alpha)
             self.shadow = scale_alpha(self.shadow, max(dim_alpha, 0.8))  # 字淡、陰影不要跟著淡，不然亮背景上整行消失
 
-    def draw(self, canvas, x, y, progress=None, fade=1.0):
-        """x 是文字左緣 (不含邊距)，y 是文字頂端。"""
-        px, py = int(x - self.m), int(y - self.m)
-        if not self._fits(canvas, px, py):
-            return
-        canvas.alpha_composite(scale_alpha(self.shadow, fade), (px, py))
-        canvas.alpha_composite(scale_alpha(self.dim, fade), (px, py))
+    def edge_px(self, progress):
+        """掃光邊界在第幾個像素 (沒變就不用重畫)。"""
+        return int(self.m + progress * (self.w + self.edge)) if self.karaoke and progress is not None else -1
+
+    def compose(self, progress=None):
+        """影子 + 暗字 + 唱過的亮字，疊成一張。"""
+        im = self.shadow.copy()
+        im.alpha_composite(self.dim)
         if self.karaoke and progress is not None:
-            bx = int(self.m + progress * (self.w + self.edge))  # 掃光邊界
-            st = max(0, 2 * self.W - bx)
+            st = max(0, 2 * self.W - self.edge_px(progress))
             mask = self.strip.crop((st, 0, st + self.W, 1)).resize((self.W, self.H))
             hi = self.bright.copy()
             hi.putalpha(ImageChops.multiply(self.bright.getchannel("A"), mask))
-            canvas.alpha_composite(scale_alpha(hi, fade), (px, py))
+            im.alpha_composite(hi)
+        return im
+
+    def draw(self, canvas, x, y, progress=None, fade=1.0, zoom=1.0):
+        """x 是文字左緣 (不含邊距)，y 是文字頂端；zoom：整行縮放 (左上角的字不動)。"""
+        if fade <= 0.01:
+            return
+        im = scale_alpha(self.compose(progress), fade)
+        if zoom != 1.0:
+            im = im.resize((max(1, round(self.W * zoom)), max(1, round(self.H * zoom))), Image.BILINEAR)
+        px, py = int(round(x - self.m * zoom)), int(round(y - self.m * zoom))
+        if not self._fits(canvas, px, py):
+            return
+        if px < 0 or py < 0 or px + im.width > canvas.width or py + im.height > canvas.height:
+            im = im.crop((max(0, -px), max(0, -py), min(im.width, canvas.width - px), min(im.height, canvas.height - py)))
+            px, py = max(0, px), max(0, py)
+        canvas.alpha_composite(im, (px, py))
 
     def _fits(self, canvas, px, py):
         return px >= -self.W and py >= -self.H and px < canvas.width and py < canvas.height
@@ -328,6 +366,7 @@ class Overlay:
         # 目前/上一個畫面區塊 (淡入淡出)
         self.block_key = None
         self.block = None
+        self.steady, self.base_img, self.edge_seen, self.pushed_alpha = False, None, None, -1
         self.prev_block = None
         self.switch_at = 0.0
         self.last_topmost = 0.0
@@ -442,15 +481,51 @@ class Overlay:
         gdi32.SelectObject(self.mem_dc, self.dib)
         self.W, self.H = W, H
 
-    def present(self, img):
+    def present(self, img, top=0):
+        """整張更新；top > 0 或 img 比較矮時只更新那幾列 (掃光時只有主句那一條在變)。"""
         r, g, b, a = img.split()
         data = Image.merge("RGBA", (ImageChops.multiply(b, a), ImageChops.multiply(g, a),
                                     ImageChops.multiply(r, a), a)).tobytes()  # 預乘 alpha 的 BGRA
-        ctypes.memmove(self.bits, data, len(data))
-        blend = BLENDFUNCTION(0, 0, int(self.alpha * getattr(self, "fade", 1.0)), 1)
+        ctypes.memmove(self.bits.value + top * self.W * 4, data, len(data))
+        self.push()
+
+    def push(self):
+        a = int(self.alpha * getattr(self, "fade", 1.0))
+        self.pushed_alpha = a
+        blend = BLENDFUNCTION(0, 0, a, 1)
         user32.UpdateLayeredWindow(self.hwnd, self.screen_dc, ctypes.byref(wt.POINT(self.x, self.y)),
                                    ctypes.byref(wt.SIZE(self.W, self.H)), self.mem_dc,
                                    ctypes.byref(wt.POINT(0, 0)), 0, ctypes.byref(blend), 2)
+
+    def paint(self, t, pos):
+        """畫一格。換句的動畫中整張重畫；平常只重畫主句那一條，沒有東西變就什麼都不做。"""
+        if not self.unlocked and t is not None and self.steady and self.last_img is not None:
+            key, _, _, _, timing = self.content_for(t, pos)
+            if key == self.block_key and key[0] != "gap":
+                main = next((p for p in self.block["placed"] if p[0] == "main"), None)
+                prog = self.progress(timing)
+                e = main[1].edge_px(prog) if main and main[1].karaoke else -1
+                if e == self.edge_seen:
+                    if self.pushed_alpha != int(self.alpha * self.fade):
+                        self.push()
+                    return
+                self.edge_seen = e
+                _, l, x, y = main
+                y0, y1 = max(0, y - l.m), min(self.H, y - l.m + l.H)
+                strip = self.base_img.crop((0, y0, self.W, y1))
+                l.draw(strip, x, y - y0, prog)
+                self.last_img.paste(strip, (0, y0))
+                self.present(strip, y0)
+                return
+        self.last_img = self.render(t, pos)
+        self.present(self.last_img)
+        self.edge_seen = None
+        # 動畫結束後先把「主句以外」的部分畫好放著
+        self.steady = bool(t is not None and not self.unlocked and self.block and self.block_key[0] != "gap"
+                           and time.perf_counter() - self.switch_at > SWITCH)
+        if self.steady:
+            self.base_img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
+            self.draw_block(self.base_img, self.block, None, 1, 0, skip=("main",))
 
     def show(self, on):
         if on != self.visible_win:
@@ -490,7 +565,7 @@ class Overlay:
             self.x = {"left": wa.left + margin, "right": wa.right - W - margin}.get(
                 self.align, (wa.left + wa.right - W) // 2)
             self.y = wa.top + margin if p == "top-center" else wa.bottom - H - margin
-        self.block_key = None  # 重畫
+        self.block_key, self.steady = None, False  # 重畫
 
     # ───── 時鐘 ─────
     def position(self):
@@ -560,15 +635,15 @@ class Overlay:
     def build_block(self, main, tr, nxt, karaoke, accent):
         ov = self.config["overlay"]
         maxw = self.W - self.pad * 2
-        color = tuple(accent) if (ov["color"] == "album" and accent) else (255, 255, 255)
+        color = sung_color(accent) if ov["color"] == "album" else (255, 255, 255)
         items = [("main", TextLayer(main, self.fs, maxw, bright=color, karaoke=karaoke) if main else None)]
         if ov.get("show_reading") and karaoke and main:  # 日文讀音 (一行小字)
             rd = self.reading(main)
             items.append(("rd", TextLayer(rd, int(self.fs * 0.5), maxw, dim_alpha=0.8) if rd else None))
         if ov["show_translation"]:
-            items.append(("tr", TextLayer(tr, int(self.fs * 0.62), maxw, dim_alpha=0.88) if tr else None))
+            items.append(("tr", TextLayer(tr, int(self.fs * 0.56), maxw, dim_alpha=0.92) if tr else None))
         if ov["show_next"]:
-            items.append(("next", TextLayer(nxt, int(self.fs * 0.6), maxw, dim_alpha=0.62) if nxt else None))
+            items.append(("next", TextLayer(nxt, int(self.fs * 0.54), maxw, dim_alpha=0.7) if nxt else None))
         heights = {"main": int(self.fs * 1.45), "rd": int(self.fs * 0.5 * 1.45), "tr": int(self.fs * 0.62 * 1.45), "next": int(self.fs * 0.6 * 1.5)}
         # 底部對齊時只把有內容的行往下貼
         rows = [(k, l) for k, l in items if l is not None]
@@ -592,25 +667,46 @@ class Overlay:
             by0 = placed[0][3] - self.pad * 0.6
             by1 = placed[-1][3] + placed[-1][1].h + self.pad * 0.6
             bg = (max(0, bx0), max(0, by0), min(self.W - 1, bx1), min(self.H - 1, by1))
-        return {"placed": placed, "bg": bg}
+        return {"placed": placed, "bg": bg, "main": main, "next": nxt}
 
-    def draw_block(self, canvas, block, timing, fade, dy):
+    @staticmethod
+    def progress(timing):
+        if not timing:
+            return 0.0
+        start, dur, tt = timing
+        return min(1.0, max(0.0, (tt - start) / max(dur, 0.3)))
+
+    def draw_block(self, canvas, block, timing, fade, dy, skip=()):
         ov = self.config["overlay"]
-        if block["bg"]:
+        if block["bg"] and "bg" not in skip:
             layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
             x0, y0, x1, y1 = block["bg"]
             ImageDraw.Draw(layer).rounded_rectangle((x0, y0 + dy, x1, y1 + dy), radius=int(14 * self.scale),
                                                     fill=(10, 10, 16, int(255 * ov["bg_opacity"] / 100 * fade)))
             canvas.alpha_composite(layer)
-        for k, l, x, y in block["placed"]:
-            prog = None
-            if k == "main" and l.karaoke:
-                if timing:
-                    start, dur, tt = timing
-                    prog = min(1.0, max(0.0, (tt - start) / max(dur, 0.3)))
-                else:
-                    prog = 0.0
-            l.draw(canvas, x, y + dy, prog, fade)
+        for k, l, x, y in reversed(block["placed"]):  # 主句最後畫，疊在最上面 (paint 只更新主句那一條時結果才一樣)
+            if k not in skip:
+                l.draw(canvas, x, y + dy, self.progress(timing) if k == "main" and l.karaoke else None, fade)
+
+    def draw_handover(self, canvas, timing, x):
+        """換句：下一句往上移、長大，直接變成主句 (眼睛跟得到)；上一句原地淡掉，新的下一句再淡進來。x = 0~1 的時間。"""
+        old, new = self.prev_block, self.block
+        k = ease(x)
+        out = max(0.0, 1 - x * 2.6)
+        # 背景板：兩句共用，從舊的大小變成新的
+        if old["bg"] or new["bg"]:
+            a, b = old["bg"] or new["bg"], new["bg"] or old["bg"]
+            box = tuple(p + (q - p) * k for p, q in zip(a, b))
+            self.draw_block(canvas, {"bg": box, "placed": []}, None, 1, 0)
+        self.draw_block(canvas, old, (0, 1, 1), out, 0, skip=("bg", "next", "tr", "rd"))
+        self.draw_block(canvas, old, None, max(0.0, 1 - x * 5), 0, skip=("bg", "next", "main"))  # 小字先讓開，不要跟升上來的那句疊在一起
+        self.draw_block(canvas, new, None, ease((x - 0.35) / 0.65), 0, skip=("bg", "main"))
+        a = next(p for p in old["placed"] if p[0] == "next")
+        b = next(p for p in new["placed"] if p[0] == "main")
+        z0 = a[1].w / max(1, b[1].w)
+        ax, ay = a[2], a[3]
+        b[1].draw(canvas, ax + (b[2] - ax) * k, ay + (b[3] - ay) * k,
+                  self.progress(timing) if b[1].karaoke else None, 0.7 + 0.3 * k, z0 + (1 - z0) * k)
 
     def render(self, t, pos):
         img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
@@ -637,10 +733,16 @@ class Overlay:
             self.block = self.build_block(main, tr, nxt, karaoke=key[0] == "line", accent=t.get("accent"))
             self.block_key = key
             self.switch_at = now
-        k = ease((now - self.switch_at) / 0.32)
-        lift = int(self.fs * 0.45)
-        if self.prev_block and k < 1:
-            self.draw_block(img, self.prev_block, None, 1 - k, int(-lift * k))
+            self.steady = False
+        x = (now - self.switch_at) / SWITCH
+        pb = self.prev_block
+        if x < 1 and pb and pb["next"] and pb["next"] == self.block["main"] and any(p[0] == "next" for p in pb["placed"]):
+            self.draw_handover(img, timing, x)
+            return img
+        k = ease(x)
+        lift = int(self.fs * 0.3)
+        if pb and k < 1:
+            self.draw_block(img, pb, (0, 1, 1), 1 - k, int(-lift * k))
         fade = k
         if key[0] == "gap":  # 間奏：呼吸
             fade *= 0.55 + 0.45 * (0.5 + 0.5 * math.sin(now * 3.5))
@@ -717,7 +819,6 @@ class Overlay:
     def run(self):
         self.create()
         msg = wt.MSG()
-        frame = 1 / 30  # 30 fps：掃光一樣順，CPU 少四分之一
         while True:
             t0 = time.perf_counter()
             while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
@@ -742,8 +843,7 @@ class Overlay:
                 self.fade_at = t0
                 if want:
                     self.fade = 1.0 if self.unlocked else min(1.0, (self.fade if self.visible_win else 0.0) + dt / FADE)
-                    self.last_img = self.render(t, pos)
-                    self.present(self.last_img)
+                    self.paint(t, pos)
                     self.heal_check(t0)
                     if t0 - self.last_topmost > 1.5:  # 有些遊戲會搶最上層，定期搶回來
                         user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
@@ -755,14 +855,15 @@ class Overlay:
                     self.fade = 0.0
                 fading = 0.0 < self.fade < 1.0
                 self.show(want or (self.fade > 0 and self.visible_win))
-                busy = (want and t is not None and t["playing"]) or fading
+                busy = (want and t is not None and (t["playing"] or time.perf_counter() - self.switch_at < SWITCH * 2)) or fading
             except Exception as e:
                 print("[overlay]", repr(e))
-                busy = False
-            time.sleep(max(0.002, (frame if busy else 0.2) - (time.perf_counter() - t0)))
+                busy = fading = False
+            time.sleep(max(0.002, (0.2 if not busy else 1 / 60 if fading or time.perf_counter() - self.switch_at < SWITCH else 1 / 30) - (time.perf_counter() - t0)))
 
 
 FADE = 0.3  # 淡入 / 淡出秒數
+SWITCH = 0.42  # 換句動畫秒數
 dwmapi = ctypes.WinDLL("dwmapi")
 GW_HWNDNEXT = 2
 WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW = 0x20, 0x80000, 0x80
