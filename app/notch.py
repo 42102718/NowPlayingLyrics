@@ -56,6 +56,7 @@ BLOOM_T = 0.45                   # 換頁時新頁從中間開出來要多久 (�
 DOTS_H = 14                      # 翻頁小圓點那一列
 EAR = 10                         # 頂端兩側往外彎的小弧
 FLOAT_GAP = 6                    # 浮動膠囊離螢幕上緣多遠 (dp)
+RELAY_S = 10.0                   # 換歌接力：最後幾秒開始露出下一首的封面
 BAR_W, BAR_H = 220, 6            # 極簡細條收起來的大小 (dp)
 # 跟著主題：(底色, 邊框)；字一律是白的，所以底色都要夠深
 THEME_FILL = {
@@ -101,6 +102,15 @@ def clamp(x, a, b):
 def ease_out(k):
     k = clamp(k, 0, 1)
     return 1 - (1 - k) ** 3
+
+
+def scale_alpha(img, k):
+    """整張圖變淡 (回傳新的一張)。"""
+    if k >= 0.999:
+        return img
+    out = img.copy()
+    out.putalpha(img.getchannel("A").point(lambda v: int(v * clamp(k, 0, 1))))
+    return out
 
 
 # ───── 字體：膠囊一律用系統介面字體，跟 Windows 本身的質感一致 ─────
@@ -338,6 +348,9 @@ class Notch:
         # 歌詞切換淡入淡出
         self.line_key, self.line_text, self.prev_text, self.switch_at = None, "", "", 0.0
         self.covers, self.bgs = {}, {}
+        # 換歌接力：現在露出多少、露的是哪首；剛換歌時從哪裡滑回來
+        self.pos_now, self.relay_k, self.relay_next, self.relay_cur = 0.0, 0.0, None, None
+        self.relay_from, self.relay_at, self.relay_old, self.relay_shown = 0.0, 0.0, None, None
         # 迷你唱盤：唱片角度 (度)、轉速 (度/秒)、唱臂 0 = 在唱片上 / 1 = 收在架上、上次更新時間、縮放好的素材
         self.vy_ang, self.vy_vel, self.vy_arm, self.vy_t, self.vy_cache = 0.0, 0.0, 1.0, 0.0, {}
         self.bars = [0.2] * 4
@@ -623,6 +636,48 @@ class Notch:
             self.covers.clear()
         self.covers[key] = img
         return img
+
+    def relay(self, t):
+        """換歌接力：快播完時 0→1 (最後 10 秒)，下一首的封面從後面慢慢露出來。不知道下一首 → 0。"""
+        n = self.runtime.get("next")
+        if not t or not n or n.get("for") != t.get("track_id") or not t.get("playing") or not animations_on():
+            return 0.0, None
+        left = (t.get("duration") or 0) - self.pos_now
+        if not 0 <= left < RELAY_S or not (self.runtime.get("art") and self.runtime["art"](n["track_id"])):
+            return 0.0, None
+        x = 1 - left / RELAY_S
+        return x * x * (3 - 2 * x), {"track_id": n["track_id"], "has_art": True}
+
+    def small_cover(self, layer, t, cs, x, y, now):
+        """收起來時的小封面；快換歌時下一首在右後方露出來，換歌後補到前面。"""
+        r = self.d(7)
+        tid = t["track_id"]
+        if self.relay_cur != tid:   # 換歌了：剛才露出來的那首真的接上，就從露出來的位置滑回正中間
+            self.relay_from = self.relay_k if self.relay_next == tid and self.relay_k > 0.05 else 0.0
+            self.relay_old, self.relay_at, self.relay_cur = self.relay_shown, now, tid
+        self.relay_shown = t
+        k, nx = self.relay(t)
+        self.relay_k, self.relay_next = k, nx and nx["track_id"]
+        e = ease_out((now - self.relay_at) / 0.55) if self.relay_from else 1.0
+        if e < 1 and self.relay_old:    # 接棒：新的從露出來的位置滑回正中間、長到原本大小；舊的在上面往左淡掉 (前後不對調，不會跳一下)
+            q = 1 - e
+            s = max(4, int(round(cs * (1 - 0.14 * q))))
+            layer.alpha_composite(self.resized(t, cs, s, r), (int(round(x + ((cs - s) * 0.5 + self.relay_dx(cs) * self.relay_from) * q + (cs - s) * 0.5 * e)), y + (cs - s) // 2))
+            layer.alpha_composite(scale_alpha(self.cover(self.relay_old, cs, r), q ** 1.4), (int(round(x - self.d(6) * e)), y))
+            return
+        if k > 0:
+            s = max(4, int(round(cs * (0.80 + 0.06 * k))))
+            layer.alpha_composite(scale_alpha(self.resized(nx, cs, s, r), min(1, k * 2.5)),
+                                  (int(round(x + (cs - s) * 0.5 + self.relay_dx(cs) * k)), y + (cs - s) // 2))
+        layer.alpha_composite(self.cover(t, cs, r), (x, y))
+
+    def resized(self, t, cs, s, r):
+        """動畫中每一格大小都不同：從算好的那張縮，不要每種大小都解碼、存一份。"""
+        im = self.cover(t, cs, r)
+        return im if s == cs else im.resize((s, s), Image.BILINEAR)
+
+    def relay_dx(self, cs):
+        return cs * 0.36
 
     def vinyl_on(self, t):
         return bool(t) and self.opt("vinyl") and vinyl_layers() is not None
@@ -1087,7 +1142,7 @@ class Notch:
                     self.draw_big_clock(dr, w / 2, h / 2, k, True)
             else:
                 cs = d(24)
-                layer.alpha_composite(self.cover(t, cs, d(7)), (d(14), (h - cs) // 2))
+                self.small_cover(layer, t, cs, d(14), (h - cs) // 2, now)
                 if self.opt("cat"):
                     eqw = d(24)
                     self.draw_cat(layer, w - d(16) - eqw, h / 2, eqw, t["playing"], now)
@@ -1105,7 +1160,7 @@ class Notch:
                 dr.text((w / 2, h / 2), "Hummi", font=f, fill=(255, 255, 255, 110), anchor="mm")
         else:
             cs = d(24)
-            layer.alpha_composite(self.cover(t, cs, d(7)), (d(14), (h - cs) // 2))
+            self.small_cover(layer, t, cs, d(14), (h - cs) // 2, now)
             ac = self.accent(t) + (255,)
             if self.opt("cat"):
                 eqw = d(24)
@@ -2330,6 +2385,7 @@ class Notch:
         t, pos = self.position()
         if t and t.get("duration"):
             pos = clamp(pos, 0, t["duration"])
+        self.pos_now = pos
         self.update_hover(now)
         dragging = self.step_drag(now, dt)
         if self.click:

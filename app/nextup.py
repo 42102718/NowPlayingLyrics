@@ -244,6 +244,17 @@ class SpotifyQueue:
             s = 0
         self.pause_until = time.time() + max(least, min(s, 86400))
 
+    @staticmethod
+    def _cover(t):
+        """封面網址：640 像素那張。只收 Spotify 自己的圖片主機。"""
+        ims = [x for x in (t.get("album") or {}).get("images") or [] if x.get("url")]
+        ims.sort(key=lambda x: abs((x.get("width") or 0) - 640))
+        for x in ims:
+            u = urllib.parse.urlsplit(str(x["url"]))
+            if u.scheme == "https" and (u.hostname or "").endswith((".scdn.co", ".spotifycdn.com")):
+                return str(x["url"])
+        return ""
+
     # ───── 問接下來播什麼 ─────
     async def upcoming(self, title, artist):
         """現在播的是 title / artist：回傳後面幾首 [{"title","artist","album","duration"}]；不知道 → []。
@@ -280,13 +291,14 @@ class SpotifyQueue:
         if not _same(cur.get("name"), title) or (artist and names(cur) and not any(_same(n, artist) or n.casefold() in artist.casefold() for n in names(cur) if n)):
             return []
         out = []
-        for t in d.get("queue") or []:
+        for i, t in enumerate(d.get("queue") or []):
             a = names(t)
             if t.get("type", "track") != "track" or not t.get("name") or not a or not t.get("duration_ms"):
                 continue
             # Windows 媒體資訊只給第一位歌手：用一樣的寫法，換歌時才對得上
-            it = {"title": t["name"], "artist": a[0], "album": (t.get("album") or {}).get("name") or "", "duration": t["duration_ms"] / 1000}
-            if not (_same(it["title"], title) and _same(it["artist"], artist)) and it not in out:
+            it = {"title": t["name"], "artist": a[0], "album": (t.get("album") or {}).get("name") or "", "duration": t["duration_ms"] / 1000,
+                  "art": self._cover(t), "first": i == 0}   # first = 真的是下一首 (單曲重複時，下一首還是現在這首)
+            if not (_same(it["title"], title) and _same(it["artist"], artist)) and not any(_same(it["title"], x["title"]) and _same(it["artist"], x["artist"]) for x in out):
                 out.append(it)
             if len(out) >= AHEAD:
                 break

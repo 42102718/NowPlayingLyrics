@@ -3,6 +3,29 @@
 <head>
 <meta charset="utf-8">
 <script type="importmap">{"imports": {"three": "/vendor/three/three.module.min.js"}}</script>
+<script>
+/* 看不到就不要畫：主視窗縮到系統匣、最小化、或整個被別的視窗蓋住時 (後端每秒看一次，用 perf 訊息通知)，
+   所有動畫迴圈停在原地、CSS 動畫暫停；一露出來就從停下的地方接著動。
+   只管主視窗這一頁 (?app=1)：設定視窗、手機、瀏覽器、OBS 開的同一頁不受影響。
+   只是「被蓋住」時歌詞照樣換行 (每 0.25 秒一次)，因為別人可能正在看 Discord 分享的這個視窗。 */
+const Calm = (() => {
+  const q = new URLSearchParams(location.search), mine = q.has('app') && !q.has('settings');
+  const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+  const wait = new Map(); let asleep = false, id = -1, timer = 0;
+  const C = {asleep: () => asleep, tick: null, set(hidden, covered){
+    const on = mine && (hidden || covered);
+    clearInterval(timer); timer = on && !hidden ? setInterval(() => { try { C.tick?.(); } catch (e){ console.error(e); } }, 250) : 0;
+    if (on === asleep) return;
+    asleep = on; document.documentElement.classList.toggle('asleep', on);
+    if (!on){ const fs = [...wait.values()]; wait.clear(); fs.forEach(f => raf(f)); }
+  }};
+  if (mine){
+    window.requestAnimationFrame = f => { if (!asleep) return raf(f); wait.set(--id, f); return id; };
+    window.cancelAnimationFrame = i => { if (i < 0) wait.delete(i); else caf(i); };
+  }
+  return C;
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hummi 哼哼</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -106,6 +129,12 @@ html.mica #grain{display:none}
 #left{display:flex;flex-direction:column;justify-content:center;gap:clamp(12px,2.4vh,26px);min-width:0;min-height:0}
 #cover-wrap{position:relative;width:clamp(96px,calc(100vh - 520px),min(100%,440px));aspect-ratio:1;align-self:flex-start;flex:none}
 #cover{width:100%;height:100%;border-radius:22px;object-fit:cover;background:var(--glass);box-shadow:0 40px 80px -20px rgba(0,0,0,.6),0 0 0 1px rgba(var(--ink),.08) inset;transition:transform .6s cubic-bezier(.2,.8,.2,1),opacity .5s}
+/* 換歌接力：下一首的封面從後面慢慢露出來 (--rk 0→1) */
+#next-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:22px;z-index:-1;opacity:0;pointer-events:none;
+  box-shadow:0 24px 50px -18px rgba(0,0,0,.55);translate:calc(var(--rk,0)*17%) 0;scale:calc(.8 + var(--rk,0)*.06);transition:opacity .4s,translate .4s linear,scale .4s linear}
+#cover-wrap.relay #next-cover{opacity:min(1,calc(var(--rk,0)*3));filter:brightness(calc(.62 + var(--rk,0)*.2))}
+#cover-ghost{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:2}
+body[data-layout="vinyl"] #next-cover,body[data-layout="deck"] #next-cover,body[data-layout="stack"] #next-cover{display:none}
 #cover-wrap.paused #cover{transform:scale(.92);opacity:.75}
 #cover-glow{position:absolute;inset:8%;border-radius:30px;background-size:cover;filter:blur(40px) saturate(1.8);opacity:.6;z-index:-1;transform:translateY(18px)}
 .meta{min-width:0}
@@ -143,6 +172,8 @@ html.mica #grain{display:none}
   transform-origin:left center;transform:scale(.94);cursor:pointer;
   transition:transform .6s cubic-bezier(.22,.9,.24,1),color .4s,filter .6s,opacity .6s;}
 .line:hover{background:rgba(var(--ink),.06)}
+.line{text-wrap:balance}  /* 翻譯、讀音太長時兩行差不多長；歌詞本身在哪裡換行由 breaks.js 決定 */
+html.asleep *,html.asleep *::before,html.asleep *::after{animation-play-state:paused!important}
 .line .tr{display:block;font:600 .55em/1.35 var(--lfont);margin-top:.3em;opacity:.8}
 .line .rd{display:block;font:600 .5em/1.35 var(--lfont);margin-top:.25em;opacity:.7;letter-spacing:.02em}
 .line.active .rd{color:rgba(var(--ink),.8)}
@@ -1698,7 +1729,7 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
 <main id="app">
   <section id="left">
     <button id="sheet-handle" title="展開 / 收起控制"></button>
-    <div id="cover-wrap" class="paused"><div class="stk s1"></div><div class="stk s2"></div><div class="stk s3"></div><div id="cover-glow"></div><img id="cover" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div>
+    <div id="cover-wrap" class="paused"><div class="stk s1"></div><div class="stk s2"></div><div class="stk s3"></div><div id="cover-glow"></div><img id="next-cover" alt=""><img id="cover" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div>
     <div class="meta">
       <button id="source" class="paused" title="切換要顯示哪個播放器的歌 (同時開了好幾個播放器時)"><span class="dot"></span><span id="source-name">等待中</span><span class="chev" aria-hidden="true">▾</span></button><span id="mood" title="依照音樂的能量和節奏判斷；動畫速度和光暈會跟著調整"></span>
       <h1 id="title">—</h1>
@@ -1903,7 +1934,7 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
     </div>
   </section>
   <section class="grp"><h3>下一首先準備好</h3>
-    <p class="desc" title="聽過的歌，歌詞會存在這台電腦，下次播馬上出現、沒網路也看得到 (不用設定)。連接 Spotify 之後，沒聽過的歌也會趁上一首還在播時先找好歌詞和翻譯。">連接 Spotify，換歌時歌詞和翻譯馬上就在。聽過的歌不用連接也會記住。</p>
+    <p class="desc" title="聽過的歌，歌詞會存在這台電腦，下次播馬上出現、沒網路也看得到 (不用設定)。連接 Spotify 之後，沒聽過的歌也會趁上一首還在播時先找好歌詞和翻譯。">連接 Spotify，換歌時歌詞和翻譯馬上就在，快播完時下一首的封面也會先露出來。聽過的歌不用連接也會記住。</p>
     <div class="card">
       <div class="row">Spotify <span class="sp-state" id="sp-state"></span></div>
       <div id="sp-setup">
@@ -2250,6 +2281,7 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
 </div>
 
 <script src="/align.js"></script>
+<script src="/breaks.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const els = { lyrics:$('#lyrics'), right:$('#right'), status:$('#status'), statusText:$('#status-text'), statusSub:$('#status-sub') };
@@ -2275,10 +2307,10 @@ function connect(){
     if (m.type === 'devices'){ devState = m; renderDevices(); return; }
     if (m.type === 'update'){ onUpdate(m); return; }
     if (m.type === 'share_status'){ $('#share-msg').textContent = `已設定！放入了 ${m.added} 首，資料夾裡現在共有 ${m.total} 首歌詞。`; return; }
-    if (m.type === 'viz'){ onViz(m); return; }
+    if (m.type === 'viz'){ if (!Calm.asleep()) onViz(m); return; }
     if (m.type === 'queue'){ onQueue(m); return; }
     if (m.type === 'volume'){ onVolume(m); if (performance.now() - volDrag > 400) showVolOsd(); return; }
-    if (m.type === 'perf') { window.deckPerf = { game: !!m.game, hidden: !!m.hidden }; window.dispatchEvent(new Event('deckperf')); return; }
+    if (m.type === 'perf') { window.deckPerf = { game: !!m.game, hidden: !!m.hidden }; Calm.set(!!m.hidden, !!m.covered); window.dispatchEvent(new Event('deckperf')); return; }
     if (m.type === 'state') onState(m);
     else if (m.type === 'aligned'){ if (m.track_id === track?.track_id) Align.msg(m); }
     else if (m.type === 'autoalign'){ aaListening = m.state === 'listening' ? m.track_id : (aaListening === m.track_id ? null : aaListening); aaShow(); }
@@ -2298,6 +2330,7 @@ function onState(m){
   if (m.queue) onQueue(m.queue);
   if (m.config) renderTr();
   renderSpotify(m.spotify);
+  onNext(m.next);
   if (m.config){
     cfg = m.config; unlocked = m.unlocked; autostart = !!m.autostart; canAutostart = !!m.can_autostart;
     if (m.version) $('#ver').textContent = `Hummi 哼哼 v${m.version}`;
@@ -2408,6 +2441,9 @@ function nextTip(){
   el.innerHTML = '<span class="fi">&#xEA80;</span>'; el.append(TIPS[tipN++ % TIPS.length]);
 }
 function onTrackChange(t){
+  const nx = nextSong || lastNext;
+  relayGo = relayK > .05 && nx && nx.id === t.track_id ? relayK : null;   // 真的換到剛才露出來的那首才接力
+  nextSong = lastNext = null;
   nextTip();
   $('#title').textContent = t.title || '未知歌曲';
   { const n = [...(t.title || '')].reduce((w, ch) => w + (/[⺀-￯]/.test(ch) ? 2 : 1), 0);  // 中日韓字算兩個寬
@@ -2426,13 +2462,51 @@ function loadArt(t){
   setArt(`/art?id=${encodeURIComponent(t.track_id)}&v=${t.art_v || 0}`);
 }
 
+// ── 換歌接力 ──
+// 知道下一首 (有連接 Spotify) 時：最後 10 秒，下一首的封面從後面慢慢露出來；換過去時它往前補上，舊的退到後面淡掉。
+const RELAY_S = 10;
+let nextSong = null, lastNext = null, relayK = 0, relayGo = null;   // relayGo = 換歌那一刻露出多少 (封面圖好了就從那裡接上)
+const artOf = t => `/art?id=${encodeURIComponent(t.track_id)}&v=${t.art_v || 0}`;
+function onNext(n){
+  const key = n ? artOf(n) : '';
+  if (key === (nextSong?.url || '')) return;
+  lastNext = nextSong || lastNext; nextSong = null;
+  if (!n) return;
+  const im = new Image(), it = {url: key, id: n.track_id, img: im, ready: false};
+  im.onload = () => { it.ready = true; if (nextSong === it) $('#next-cover').src = key; };
+  im.src = key; nextSong = it;
+}
+function relayTick(pos){
+  const left = duration - pos;
+  let k = nextSong?.ready && playing && duration > 30 && left < RELAY_S && motionOK() ? Math.max(0, Math.min(1, 1 - left / RELAY_S)) : 0;
+  k = k * k * (3 - 2 * k);
+  if (k === relayK) return;
+  relayK = k;
+  const w = $('#cover-wrap');
+  w.classList.toggle('relay', k > 0); w.style.setProperty('--rk', k.toFixed(4));
+  if (k > 0){ const cs = getComputedStyle($('#cover')); if (w.dataset.nr !== cs.borderRadius){ w.dataset.nr = cs.borderRadius; $('#next-cover').style.borderRadius = cs.borderRadius; } }
+  window.hummiNext = k > 0 ? {url: nextSong.url, img: nextSong.img, k} : null;   // 3D 唱盤：靠牆的封套後面那張
+}
+// 封面換上去的那一刻：從露出來的位置滑到正中間
+function relayLand(oldSrc){
+  const k = relayGo; relayGo = null;
+  if (!k || !motionOK() || getComputedStyle($('#next-cover')).display === 'none') return;
+  const w = $('#cover-wrap'), c = $('#cover'), g = new Image(), ease = 'cubic-bezier(.4,.1,.2,1)';
+  g.id = 'cover-ghost'; g.alt = ''; g.src = oldSrc; g.style.borderRadius = getComputedStyle(c).borderRadius;
+  $('#cover-ghost')?.remove(); c.after(g);   // 舊的在上面淡掉，新的從底下補上 (前後不對調，不會跳一下)
+  c.animate([{translate: `${k * 17}% 0`, scale: .8 + k * .06}, {translate: '0 0', scale: 1}], {duration: 620, easing: ease});
+  g.animate([{translate: '0 0', scale: 1, opacity: 1}, {translate: '-9% 0', scale: .86, opacity: 0}], {duration: 620, easing: ease, fill: 'forwards'}).onfinish = () => g.remove();
+}
+
 const NO_ART = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';  // 透明的 1 像素：沒有封面時只顯示底色
 function setArt(url){
   const img = $('#cover'), bg = $('#bg-art');
   if (!url){ img.src = NO_ART; bg.classList.remove('on'); return; }  // 不能拿掉 src：會顯示破圖的小圖示
   const pre = new Image();
   pre.onload = () => {
+    const old = img.src;
     img.src = url;
+    if (relayGo) relayLand(old);
     $('#cover-glow').style.backgroundImage = bg.style.backgroundImage = `url("${url}")`;
     bg.classList.add('on');
     extractColors(pre);
@@ -2481,6 +2555,7 @@ function onLyrics(m){
 
 function patchLive(lines){
   while (lineEls.length > lines.length) lineEls.pop().remove();
+  const fresh = [];
   lines.forEach((l, i) => {
     let d = lineEls[i];
     if (!d){
@@ -2490,12 +2565,13 @@ function patchLive(lines){
     }
     d.className = 'line' + (l.text ? '' : ' empty') + (l.tent ? ' tent' : '') + (i === activeIdx ? ' active' : '');
     const txt = d.querySelector('.txt'), key = (l.text || '') + JSON.stringify(l.ruby || '');
-    if (txt.dataset.k !== key){ txt.dataset.k = key; setLineText(txt, l); }
+    if (txt.dataset.k !== key){ txt.dataset.k = key; setLineText(txt, l); fresh.push(txt); }
     let rd = d.querySelector('.rd');
     if (l.rd && !rd){ rd = document.createElement('span'); rd.className = 'rd'; txt.after(rd); }
     if (rd){ if (l.rd) rd.textContent = l.rd; else rd.remove(); }
     d.onclick = () => { send({type:'seek', t: Math.max(0, l.t - offset)}); anchorPos = l.t - offset; anchorAt = performance.now(); };
   });
+  if (fresh.length) fitLines(fresh);
 }
 
 // 找歌詞中：歌詞區先放幾行閃光的骨架 (長短不一，看起來像歌詞)
@@ -2568,7 +2644,23 @@ function renderLyrics(){
     els.lyrics.appendChild(d); lineEls.push(d);
   });
   lineEls.intro = intro;
+  fitLines();
 }
+
+// 長句在換氣的地方換行 (breaks.js)。寬度或字的大小變了才重算
+let fitKey = '', fitTimer = 0;
+const lineTexts = () => lineEls.filter(d => !d.classList.contains('gap') && !d.classList.contains('empty')).map(d => d.querySelector('.txt'));
+const fitSig = () => { const d = lineEls[0]; if (!d) return ''; const cs = getComputedStyle(d); return [els.lyrics.clientWidth, cs.fontSize, cs.fontFamily, cs.fontWeight].join('|'); };
+function fitLines(only){
+  if (!lineEls.length) return;
+  try { Breaks.fit(only || lineTexts()); } catch (e){ console.error(e); }
+  if (!only) fitKey = fitSig();
+}
+new ResizeObserver(() => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => { if (lineEls.length && fitSig() !== fitKey){ fitLines(); activeIdx = -2; } }, 120);
+}).observe($('#lyrics'));
+document.fonts?.addEventListener?.('loadingdone', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { fitLines(); }, 120); });
 
 // 漢字上方標讀音：l.ruby = [[開始位置, 字數, 讀音], ...]
 const escHtml = s => s.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -2600,10 +2692,14 @@ function scrollTo(el){
 
 function frame(){
   requestAnimationFrame(frame);
+  lyricTick();
+}
+function lyricTick(){
   stepManual();
   if (!track) return;
   let pos = now(); if (duration) pos = Math.min(pos, duration);
   $('#fill').style.width = duration ? `${pos / duration * 100}%` : '0';
+  relayTick(pos);
   $('#t-cur').textContent = fmt(pos);
   if (!lyr?.synced || !lineEls.length) return;
 
@@ -3052,6 +3148,7 @@ $('#lyr-apply').onclick = async () => {
 };
 
 connect();
+Calm.tick = lyricTick;
 requestAnimationFrame(frame);
 
 // ───── 裝置電量 ─────

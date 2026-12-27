@@ -237,6 +237,7 @@ body.face-board #list{display:none!important}
   </div>
 </div></div>
 <script src="/align.js"></script>
+<script src="/breaks.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => (s || '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -303,7 +304,7 @@ function lineHtml(l){
     html += esc(t.slice(p, o)) + '<ruby>' + esc(t.slice(o, o + n)) + '<rt>' + esc(r) + '</rt></ruby>';
     p = o + n;
   }
-  html += esc(t.slice(p));
+  html = '<span class="ltx">' + html + esc(t.slice(p)) + '</span>';
   return html + (l.rd ? `<span class="rd">${esc(l.rd)}</span>` : '') + (l.tr ? `<span class="trl">${esc(l.tr)}</span>` : '');
 }
 // 目前這句：拆成一段一段 (有逐字時間就用，沒有就照字數平均分)，唱到的填色
@@ -335,7 +336,16 @@ function buildList(){
     const i = lyr?.lines ? lyr.lines.indexOf(lines[+el.dataset.i]) : -1;
     if (i >= 0) Align.tap(i);
   });
+  fitBreaks();
 }
+// 長句在換氣的地方換行 (breaks.js)；視窗大小、字的大小變了就重算
+function fitBreaks(){ try { Breaks.fit(document.querySelectorAll(listView ? '#list-in .ltx' : '#wrap .ltx')); } catch (e){ console.error(e); } }
+let fitSig = '', fitT = 0;
+setInterval(() => {
+  const a = $(listView ? '#list' : '#wrap'), b = $(listView ? '#list-in .ln' : '#cur'); if (!a || !b) return;
+  const cs = getComputedStyle(b), sig = [listView, a.clientWidth, cs.fontSize, cs.fontFamily].join('|');
+  if (sig !== fitSig){ fitSig = sig; fitBreaks(); listY = null; }
+}, 400);
 function applyView(){
   $('#viewbtn').classList.toggle('on', listView);
   $('#viewbtn').title = listView ? '現在：多行 (整份歌詞往上滑)。按一下改回大字一次一句 (V)' : '現在：大字一次一句。按一下改成多行，看得到前後好幾句 (V)';
@@ -411,11 +421,12 @@ function frame(){
       words = curWords(cur, nx ? nx.t : cur.t + 6);
       // 有日文讀音時直接顯示整句 (填色只做整句)，不然逐段填色
       if (cur.ruby || cur.rd) $('#cur').innerHTML = `<span class="w all">${lineHtml(cur)}</span>`;
-      else $('#cur').innerHTML = words.map(w => `<span class="w">${esc(w.s)}</span>`).join('') + (cur.tr ? `<span class="trl">${esc(cur.tr)}</span>` : '');
+      else $('#cur').innerHTML = '<span class="ltx">' + words.map(w => `<span class="w">${esc(w.s)}</span>`).join('') + '</span>' + (cur.tr ? `<span class="trl">${esc(cur.tr)}</span>` : '');
       $('#next').innerHTML = lineHtml(nx);
       $('#next2').innerHTML = lineHtml(nx2);
     }
     $('#cd').classList.toggle('on', inGap);
+    fitBreaks();
   }
   if (inGap){
     const from = cur ? end : 0, total = Math.max(.5, (nx ? nx.t : from) - from);

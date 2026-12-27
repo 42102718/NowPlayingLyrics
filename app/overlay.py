@@ -812,6 +812,73 @@ def _covered_frac(h, rect):
     return hit / len(pts)
 
 
+def _exposed(rect, above):
+    """rect 扣掉上面那些視窗之後還露出什麼 (一塊一塊扣，不用取樣點：取樣點會漏掉細縫)。空的 = 全部蓋住。"""
+    left = [rect]
+    for al, at, ar, ab in above:
+        nxt = []
+        for cl, ct, cr, cb in left:
+            il, it, ir, ib = max(cl, al), max(ct, at), min(cr, ar), min(cb, ab)
+            if il >= ir or it >= ib:
+                nxt.append((cl, ct, cr, cb))
+                continue
+            nxt += [p for p in ((cl, ct, cr, it), (cl, ib, cr, cb), (cl, it, il, ib), (ir, it, cr, ib)) if p[0] < p[2] and p[1] < p[3]]
+        left = nxt
+        if not left or len(left) > 200:
+            break
+    return left
+
+
+def _frame(h):
+    """視窗真正看得到的範圍 (GetWindowRect 會多出左右下各約 8 像素看不見的邊)。"""
+    r = wt.RECT()
+    try:
+        if dwmapi.DwmGetWindowAttribute(wt.HWND(h), 9, ctypes.byref(r), ctypes.sizeof(r)) == 0 and r.right > r.left:  # DWMWA_EXTENDED_FRAME_BOUNDS
+            return r.left, r.top, r.right, r.bottom
+    except Exception:
+        pass
+    return _rect(h)
+
+
+def _solid(x):
+    """這個視窗擋得住後面嗎：半透明、點得穿、挖了形狀的都不算。"""
+    ex = user32.GetWindowLongW(x, -20)
+    if ex & (WS_EX_TRANSPARENT | WS_EX_LAYERED):
+        return False
+    # 自己合成畫面的視窗 (WS_EX_NOREDIRECTIONBITMAP) 可能是透明的：Chrome、Discord 這種一般視窗 (拉得動邊框、不是永遠在最上面) 才算
+    if ex & 0x00200000 and (ex & 0x8 or not user32.GetWindowLongW(x, -16) & 0x00040000):  # WS_EX_TOPMOST、WS_THICKFRAME
+        return False
+    box = wt.RECT()
+    return ctypes.windll.user32.GetWindowRgnBox(wt.HWND(x), ctypes.byref(box)) == 0
+
+
+def fully_covered(h):
+    """整個視窗都被別的 (不透明的) 視窗擋住了嗎？寧可說沒有：半透明視窗一律不算，邊緣露出一條也不算。"""
+    h = int(h)
+    if user32.GetForegroundWindow() == h:
+        return False
+    l, t, r, b = _frame(h)
+    if r <= l or b <= t:
+        return False
+    # 只看得到的部分才算：超出所有螢幕的地方本來就看不到
+    vx, vy = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)
+    l, t, r, b = max(l, vx), max(t, vy), min(r, vx + user32.GetSystemMetrics(78)), min(b, vy + user32.GetSystemMetrics(79))
+    if r <= l or b <= t:
+        return True
+    pid, x, n, above = os.getpid(), user32.GetTopWindow(None), 0, []
+    while x and x != h and n < 5000:
+        n += 1
+        if user32.IsWindowVisible(x) and not user32.IsIconic(x) and _solid(x) and not _cloaked(x):
+            owner = wt.DWORD()
+            user32.GetWindowThreadProcessId(x, ctypes.byref(owner))
+            if owner.value != pid:
+                above.append(_frame(x))
+        x = user32.GetWindow(x, GW_HWNDNEXT)
+    if x != h:
+        return False
+    return not _exposed((l, t, r, b), above)
+
+
 def lyrics_window_open(mon=None):
     """主視窗 (沒縮小) 或舞台「看得到」嗎？(0.5 秒內重用結果；浮動歌詞和膠囊共用)
     mon = 浮動歌詞 / 膠囊所在螢幕的範圍：主視窗在別的螢幕就不算 (例如主視窗在副螢幕、遊戲在主螢幕)。

@@ -2915,6 +2915,30 @@ async def prepare_song(it):
     return bool(res[0].get("synced"))
 
 
+async def prepare_art(it, app):
+    """下一首的封面也先抓好：換歌時主視窗、膠囊馬上有圖。回傳它在封面快取裡的代號。"""
+    tid = f"{app}|{it['title']}|{it['artist']}"   # 跟 Media.snapshot 的 track_id 一樣的寫法
+    if tid not in media.art and it.get("art"):
+        try:
+            http = await lyrics.session()
+            async with http.get(it["art"], allow_redirects=False) as r:
+                data = await r.content.read(3_000_000) if r.status == 200 else b""
+            if data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n" or data[8:12] == b"WEBP":
+                media.set_art(tid, data)
+        except Exception as e:
+            print("[next] 封面", type(e).__name__, flush=True)
+    return tid
+
+
+def next_view():
+    """接下來那首 (換歌接力用)；不知道、或已經換歌了 → None。"""
+    n, t = runtime.get("next"), state["track"]
+    if not n or not t or n["for"] != t["track_id"] or n["track_id"] not in media.art:
+        return None
+    return {"track_id": n["track_id"], "title": n["title"], "artist": n["artist"], "has_art": True,
+            "art_v": media.art_v.get(n["track_id"], 0), "accent": media.accent.get(n["track_id"])}
+
+
 async def prefetch_loop():
     """每首歌問 Spotify 兩次接下來播什麼：這首的歌詞找好之後一次；快播完時再一次 (中間可能改了待播清單)。"""
     tid, at, asked, done = None, 0.0, 0, {}
@@ -2932,7 +2956,13 @@ async def prefetch_loop():
             if not ((asked == 0 and settled) or (asked == 1 and 0 < left < 30)):
                 continue
             asked += 1
-            for it in await SPOT.upcoming(t["title"], t["artist"]):
+            items = await SPOT.upcoming(t["title"], t["artist"])
+            nxt = None
+            if items and items[0].get("first"):
+                nid = await prepare_art(items[0], t.get("app") or "")
+                nxt = {"for": tid, "track_id": nid, "title": items[0]["title"], "artist": items[0]["artist"]}
+            runtime["next"] = nxt
+            for it in items:
                 k = Lyrics.key(it["title"], it["artist"])
                 if nowt - done.get(k, -1e9) < 1800 and (k in lyrics.cache or k in lyrics.overrides):
                     continue
@@ -3252,6 +3282,7 @@ async def poll_loop():
                              "hotkeys_failed": hotkeys_failed(), "hotkeys_table": hotkeys_table(), "monitors": monitor_list(),
                              "folia": runtime["folia"].status if runtime.get("folia") else None,
                              "spotify": SPOT.view() if SPOT is not None else None,
+                             "next": next_view(),
                              "ai": AI.status if AI is not None else None})
         except Exception as e:
             print("[poll]", e)
@@ -4249,7 +4280,7 @@ def main_hwnd():
     return u.FindWindowW(None, APP_NAME)
 
 
-PERF = {"type": "perf", "game": False, "hidden": False}
+PERF = {"type": "perf", "game": False, "hidden": False, "covered": False}
 
 
 def perf_state():
@@ -4265,13 +4296,17 @@ def perf_state():
         fg, _ = screens._fg()
         if fg and int(fg) != int(h) and u.MonitorFromWindow(ctypes.c_void_p(fg), 2) == u.MonitorFromWindow(ctypes.c_void_p(h), 2):
             hidden = True
-    return {"type": "perf", "game": game, "hidden": hidden}
+    covered = False   # 被別的視窗整個擋住：動畫停在原地 (一露出來就接著動)，不像 hidden 會把記憶體還掉
+    if h and not hidden:
+        import overlay
+        covered = overlay.fully_covered(h)
+    return {"type": "perf", "game": game, "hidden": hidden, "covered": covered}
 
 
 def perf_loop():
     """每秒看一次，有變才通知網頁 (3D 唱盤照著調)。"""
     while not quitting:
-        time.sleep(1)
+        time.sleep(0.25 if PERF["covered"] or PERF["hidden"] else 1)   # 停著的時候看勤一點：一露出來馬上動
         try:
             st = perf_state()
             if st != PERF and LOOP is not None:
@@ -5399,6 +5434,10 @@ def make_app():
     async def align_js(request):  # 按一下對齊 (主視窗、看板、舞台共用)
         return web.FileResponse(WEB / "align.js", headers={"Cache-Control": "no-store", "Content-Type": "text/javascript; charset=utf-8"})
     app.router.add_get("/align.js", align_js)
+
+    async def breaks_js(request):  # 長歌詞在換氣的地方換行 (主視窗、看板共用)
+        return web.FileResponse(WEB / "breaks.js", headers={"Cache-Control": "no-store", "Content-Type": "text/javascript; charset=utf-8"})
+    app.router.add_get("/breaks.js", breaks_js)
 
     # 3D 唱盤版面：three.js (web/vendor/three) 和唱盤模型、環境光 (web/deck)
     types = {".js": "text/javascript; charset=utf-8", ".glb": "model/gltf-binary", ".hdr": "application/octet-stream",

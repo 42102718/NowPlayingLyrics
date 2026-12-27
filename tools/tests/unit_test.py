@@ -244,6 +244,36 @@ check("膠囊：估計時整句亮", _r[1] == "AAAA" and _r[3] == 1, repr(_r))
 _ly.pop("est")
 check("真的時間：照舊逐字", O.Overlay.content_for(_Ov(), _tk, 2.0)[4] is not None and NO.Notch.lyric(_Ov(), _tk, 1.1)[3] < 1)
 
+# ── 被蓋住就停下動畫：整個蓋滿才算，露出一條縫也不算 ──
+_w = (100, 100, 500, 400)
+check("被蓋住：一個大視窗蓋滿", O._exposed(_w, [(0, 0, 900, 900)]) == [])
+check("被蓋住：左右兩個拼起來蓋滿", O._exposed(_w, [(0, 0, 300, 900), (300, 0, 900, 900)]) == [])
+check("沒蓋住：中間留 1 像素的縫", O._exposed(_w, [(0, 0, 300, 900), (301, 0, 900, 900)]) == [(300, 100, 301, 400)])
+check("沒蓋住：上面沒有視窗", O._exposed(_w, []) == [_w])
+check("沒蓋住：只蓋到旁邊", O._exposed(_w, [(500, 100, 900, 400)]) == [_w])
+
+# ── 換歌接力 ──
+import nextup as NU
+_c = lambda *w: {"album": {"images": [{"url": u, "width": x} for u, x in w]}}  # noqa: E731
+check("下一首封面：挑 640 那張", NU.SpotifyQueue._cover(_c(("https://i.scdn.co/a", 64), ("https://i.scdn.co/b", 640))) == "https://i.scdn.co/b")
+check("下一首封面：不是 Spotify 的主機不抓", NU.SpotifyQueue._cover(_c(("https://evil.example/a", 640), ("http://i.scdn.co/b", 640))) == "")
+check("下一首封面：沒有圖", NU.SpotifyQueue._cover({}) == "")
+
+
+class _Rl:
+    relay = NO.Notch.relay
+    pos_now = 195.0
+    runtime = {"next": {"for": "a", "track_id": "b"}, "art": {"b": b"x"}.get}
+
+
+_an, NO.animations_on = NO.animations_on, lambda: True
+_ra = {"track_id": "a", "duration": 200, "playing": True}
+check("接力：最後 10 秒慢慢露出來", 0 < _Rl().relay(_ra)[0] < 1)
+check("接力：還早就不露", _Rl().relay({**_ra, "duration": 300})[0] == 0)
+check("接力：暫停時不露", _Rl().relay({**_ra, "playing": False})[0] == 0)
+check("接力：已經換成別首就不露", _Rl().relay({**_ra, "track_id": "c"})[0] == 0)
+NO.animations_on = _an
+
 # ── 遊戲時 / 看不到時 3D 唱盤要省顯示卡：用真的視窗代碼試 (以前代碼型別不對，每次都出錯、從來沒省到) ──
 # 只取 server.py 的這兩個函式來跑，不啟動整個程式；視窗放在畫面外，不會跳出來
 import ast
@@ -269,10 +299,11 @@ try:
     SC.fullscreen_app = lambda mon_rect=None, own=(): False
     check("省顯示卡：視窗藏起來", _ns["perf_state"]()["hidden"])
     _u.ShowWindow(_hw, 4)
-    check("省顯示卡：看得到、沒遊戲就照常", _ns["perf_state"]() == {"type": "perf", "game": False, "hidden": False})
+    check("省顯示卡：看得到、沒遊戲就照常", [_ns["perf_state"]()[k] for k in ("game", "hidden")] == [False, False])
+    check("省電：視窗整個在螢幕外 = 看不到", _ns["perf_state"]()["covered"])
     SC.fullscreen_app = lambda mon_rect=None, own=(): True
     SC._fg = lambda: (_hw, "")
-    check("省顯示卡：有遊戲、視窗還看得到 → 只降畫質", _ns["perf_state"]() == {"type": "perf", "game": True, "hidden": False})
+    check("省顯示卡：有遊戲、視窗還看得到 → 只降畫質", [_ns["perf_state"]()[k] for k in ("game", "hidden")] == [True, False])
     _hg = _u.CreateWindowExW(0x08000080, "STATIC", "HummiPerfGame", 0x80000000, -9000, -9000, 10, 10, None, None, None, None)
     SC._fg = lambda: (_hg, "")
     check("省顯示卡：遊戲蓋在同一個螢幕上 → 停止繪製", _ns["perf_state"]()["hidden"])

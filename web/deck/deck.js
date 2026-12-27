@@ -50,7 +50,7 @@ function loadAgx() {
     t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
     AGX.lut.value = t; AGX.on.value = 1; ARM_U.c.value = 1; if (S) { S.full = true; kick(); } }).catch(() => {});
 }
-let sleeveU = null, sleeveFront = null;
+let sleeveU = null, sleeveFront = null, nextU = null, nextSl = null;
 const DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false });
 let STATIC = DEPTH, NRMAT = null;
 // 唱片上會跟著轉的東西：灰塵、棉絮、很淡的細刮痕 (照片不會轉，拍進照片裡就會浮在原地)。
@@ -627,6 +627,19 @@ async function build(wrap) {
       front.defines = { COVER_ON: 'false' };
       sleeveFront = front;
       sl.material = front; sl.userData.keep = true;
+      // 換歌接力：下一首的封套排在後面，快播完時沿著封套自己的方向往上滑出來一截 (window.hummiNext，index.html 算好的 0→1)
+      const upv = new THREE.Vector3(0.4798 - 0.5407, 0.4061 - 0.3364, 0.2999 + 0.0002);
+      nextU = { cover: { value: null }, tint: { value: new THREE.Color(0x4b3a8c) }, alb: { value: SLEEVE_ALB }, peek: { value: 0 }, upv: { value: upv }, off: { value: new THREE.Vector3() } };
+      const back = new THREE.ShaderMaterial({ uniforms: { ...front.uniforms, ...nextU }, side: THREE.DoubleSide, toneMapped: false, transparent: true,
+        // 光影：露出來的地方，照片裡是牆角 (很暗)。改拿前面那張封套紙面上「對稱的位置」的光 (離上緣一樣遠)，兩張看起來在同一盞燈下
+        vertexShader: 'uniform vec3 upv, off; uniform float peek; centroid varying vec3 vW; varying vec2 vUv; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = (modelMatrix * vec4(position - off + upv * (1.97 - 2.0 * uv.y - peek), 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: front.fragmentShader.replace('uniform float alb;', 'uniform float alb; uniform float peek;')
+          .replace('/ alb; gl_FragColor = vec4(c, 1.0);', `/ alb;
+            float up = vUv.y - (1.0 - peek); if (up < 0.0) discard;                          // 離前面那張封套的上緣多遠 (0 = 剛好露出來的地方)
+            c *= 0.86 * (1.0 - 0.45 * exp(-max(up, 0.0) / 0.018));             // 貼著前面那張的地方比較暗 (接觸陰影)
+            gl_FragColor = vec4(c, smoothstep(0.0, 0.02, peek));`) });
+      back.defines = { COVER_ON: 'true' };
+      nextSl = prox(sg, [0, 0, 0]); nextSl.material = back; nextSl.userData.keep = true; nextSl.visible = false; nextSl.userData.up = upv;
       if (label.material.map) { sleeveU.cover.value = label.material.map; front.defines.COVER_ON = 'true'; }
       // 旋鈕上的白線 (照片裡沒有，跟著音量轉)
       mark = nodes['Vol Knob Mark'] || null;
@@ -914,6 +927,27 @@ function progress() {
   const h = host(); if (!h) return 0;
   const d = h.dur(); return d > 0 ? h.pos() / d : 0;
 }
+
+// ── 換歌接力：後面那張封套露出多少。換歌後前面那張換成同一張封面，後面這張就縮回去 ──
+function stepNext(s, dt, calm) {
+  const n = window.hummiNext, st = s.next || (s.next = { k: 0, url: '' });
+  if (n && n.url !== st.url && !s.swap) {
+    const N = Math.min(1024, Math.max(256, n.img.naturalWidth)), cv = document.createElement('canvas'); cv.width = cv.height = N;
+    cv.getContext('2d').drawImage(n.img, 0, 0, N, N);
+    nextU.cover.value?.dispose();
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    nextU.cover.value = tex; st.url = n.url; st.k = 0;
+  }
+  // 換歌了：等前面那張換成新封面 (swap 進到 in) 才縮回去，看起來就是後面那張往前補上
+  const k0 = st.k, want = n && n.url === st.url ? n.k : (s.swap && s.swap.phase !== 'in' ? st.k : 0);
+  st.k = calm ? 0 : st.k + (want - st.k) * Math.min(1, dt * (want < st.k ? 4 : 6)); if (Math.abs(want - st.k) < 0.002) st.k = want;
+  const on = st.k > 0.002; nextU.peek.value = st.k * NEXT_PEEK;
+  if (on) nextSl.position.copy(nextSl.userData.up).multiplyScalar(st.k * NEXT_PEEK).y -= 0.006;   // 離牆 6 mm 以上，不會插進牆裡 (被前面那張擋住的部分在 shader 裡就不畫了)
+  nextU.off.value.copy(nextSl.position); nextSl.visible = on;
+  if (!on && !n && nextU.cover.value && !s.swap) { nextU.cover.value.dispose(); nextU.cover.value = null; st.url = ''; }
+  if (k0 !== st.k || want !== st.k) s.full = true;
+}
+const NEXT_PEEK = 0.24;   // 最多露出封套高度的幾成
 
 // ── 封面 → 唱片標籤 ──
 function setArt(s, force) {
@@ -1250,6 +1284,7 @@ function frame(now) {
     }
     recK = sw.phase === 'wait' ? 0 : sw.k;
   }
+  if (nextSl) stepNext(s, dt, calm);
   const off = recordOffset(recK);
   s.record.position.copy(s.record.parent.worldToLocal(s.recWorld0.clone().add(off)));
   recordFade(s, recK);
