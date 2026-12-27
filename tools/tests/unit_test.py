@@ -322,6 +322,97 @@ finally:
     _st["p"] = False
     AC.default_output_id, AC.device_active = _out
 
+# ── 下一首先準備好：歌詞存檔 ──
+import sqlite3
+import urllib.parse
+import nextup as NU
+_td = tempfile.mkdtemp()
+_db = os.path.join(_td, "s.db")
+_so = NU.LyricStore(_db, "1")
+_res = {"source": "x", "synced": True, "lines": [{"t": 1.0, "text": "AAAA"}]}
+check("歌詞存檔：存得進去、重開還在", _so.put("a", 200, _res) and NU.LyricStore(_db, "1").get("a", 201) == _res)
+check("歌詞存檔：長度不同 (別的版本) 不拿來用", _so.get("a", 230) is None and _so.get("a", 0) is None)
+check("歌詞存檔：沒同步的、AI 的、手動的不存", not any(_so.put("b", 200, {**_res, **x}) for x in ({"synced": False}, {"ai": "live"}, {"override": True}, {"lines": []})))
+_g = _so.get("a", 200); _g["lines"][0]["text"] = "改掉"
+check("歌詞存檔：拿出來改不會動到存檔", _so.get("a", 200) == _res)
+check("歌詞存檔：更新 Hummi 後重新找，找不到才用舊的", NU.LyricStore(_db, "2").get("a", 200) is None and NU.LyricStore(_db, "2").get("a", 200, stale=True) == _res)
+_keep_n, NU.KEEP_SONGS = NU.KEEP_SONGS, 5
+for _i in range(9): _so.put(f"k{_i}", 100, _res); time.sleep(0.002)
+check("歌詞存檔：太多首就丟最舊的", _so.get("k3", 100) is None and _so.get("k8", 100) is not None and _so.db.execute("SELECT COUNT(*) FROM songs").fetchone()[0] == 5)
+NU.KEEP_SONGS = _keep_n
+_so.drop("k8")
+check("歌詞存檔：重新找就忘掉", _so.get("k8", 100) is None)
+_so.db.close()
+_bad = os.path.join(_td, "bad.db"); open(_bad, "wb").write(b"not a database" * 500)
+_sb = NU.LyricStore(_bad, "1")
+check("歌詞存檔：檔案壞掉會重新開始", _sb.put("a", 200, _res) and _sb.get("a", 200) == _res)
+_sb.db.close()
+
+# ── 下一首先準備好：連接 Spotify (本機假的伺服器，不連外) ──
+async def _spotify_test():
+    import aiohttp
+    from aiohttp import web as W
+    F = {"q": 200, "rot": 0, "seen": [], "grant": True, "ch": None, "auth": []}
+    track = lambda n, a, **k: {"type": "track", "name": n, "artists": [{"name": x} for x in a], "album": {"name": "AL"}, "duration_ms": 200000, **k}  # noqa: E731
+    async def tok(r):
+        d = await r.post(); F["seen"].append(dict(d))
+        if d["grant_type"] == "authorization_code":
+            import base64, hashlib
+            if base64.urlsafe_b64encode(hashlib.sha256(d["code_verifier"].encode()).digest()).rstrip(b"=").decode() != F["ch"]:
+                return W.json_response({"error": "invalid_grant"}, status=400)
+            return W.json_response({"access_token": "ACC0", "refresh_token": "REFRESH-SECRET-0", "expires_in": 3600})
+        if not F["grant"]:
+            return W.json_response({"error": "invalid_grant"}, status=400)
+        F["rot"] += 1
+        return W.json_response({"access_token": f"ACC{F['rot']}", "refresh_token": f"REFRESH-SECRET-{F['rot']}", "expires_in": 3600})
+    async def que(r):
+        F["auth"].append(r.headers["Authorization"])
+        if F["q"] == 401:
+            F["q"] = 200
+            return W.json_response({}, status=401)
+        if F["q"] != 200:
+            return W.json_response({}, status=F["q"], headers={"Retry-After": "120"})
+        return W.json_response({"currently_playing": track("Now", ["One", "Two"]), "queue": [
+            {"type": "episode", "name": "Pod", "duration_ms": 9}, track("Now", ["One"]), track("Next", ["Three", "Four"]), track("Next", ["Three"]), track("After", ["Five"]), track("Far", ["Six"])]})
+    app = W.Application(); app.router.add_post("/t", tok); app.router.add_get("/q", que)
+    run = W.AppRunner(app); await run.setup(); site = W.TCPSite(run, "127.0.0.1", 0); await site.start()
+    base = "http://127.0.0.1:%d" % site._server.sockets[0].getsockname()[1]
+    NU.TOKEN, NU.QUEUE = base + "/t", base + "/q"
+    http = aiohttp.ClientSession()
+    async def ses(): return http
+    f = os.path.join(_td, "sp.bin"); mk = lambda: NU.SpotifyQueue(f, 8765, ses)  # noqa: E731
+    try:
+        sp = mk()
+        check("Spotify：一開始沒連接，也不會去問", sp.view()["status"] == "off" and await sp.upcoming("Now", "One") == [] and not F["auth"])
+        check("Spotify：Client ID 格式不對會說", sp.begin("abc") is None and sp.msg)
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(sp.begin("a" * 32)).query)); F["ch"] = q["code_challenge"]
+        check("Spotify：只要讀取播放狀態的權限", q["scope"] == "user-read-playback-state" and q["redirect_uri"] == "http://127.0.0.1:8765/spotify/callback")
+        check("Spotify：別人亂傳的結果不收", not (await sp.finish({"state": "x", "code": "c"}))[0] and not (await sp.finish({"code": "c"}))[0] and sp.status == "wait")
+        ok = await sp.finish({"state": q["state"], "code": "c"})
+        check("Spotify：按同意就連好", ok[0] and sp.status == "on", str(ok))
+        check("Spotify：同一個結果不能用第二次", not (await sp.finish({"state": q["state"], "code": "c"}))[0] and sp.status == "on")
+        check("Spotify：登入資料有加密", b"REFRESH" not in open(f, "rb").read())
+        up = await sp.upcoming("now", "ONE")
+        check("Spotify：後面兩首 (跳過節目、重複的)", [(x["title"], x["artist"], x["duration"]) for x in up] == [("Next", "Three", 200.0), ("After", "Five", 200.0)], str(up))
+        check("Spotify：手機在播別首就不算", await sp.upcoming("Other", "One") == [])
+        sp = mk()
+        check("Spotify：重開 Hummi 還連著", sp.status == "on" and len(await sp.upcoming("Now", "One")) == 2)
+        check("Spotify：換新的憑證有存起來", mk().refresh == "REFRESH-SECRET-1")
+        F["q"] = 401
+        check("Spotify：憑證失效會自己換一次", len(await sp.upcoming("Now", "One")) == 2 and F["auth"][-1] == "Bearer ACC2")
+        F["q"] = 429; n = len(F["auth"])
+        await sp.upcoming("Now", "One"); await sp.upcoming("Now", "One")
+        check("Spotify：說太多次就先不問", len(F["auth"]) == n + 1 and 100 < sp.pause_until - time.time() <= 121)
+        F["q"] = 403; sp.pause_until = 0; await sp.upcoming("Now", "One")
+        check("Spotify：帳號不能用會說原因", "Premium" in sp.msg)
+        F["q"], F["grant"], sp.pause_until, sp.access = 200, False, 0, ""
+        check("Spotify：連接過期會請你重新連接", await sp.upcoming("Now", "One") == [] and sp.view()["status"] == "expired" and not os.path.exists(f))
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(sp.begin("a" * 32)).query))
+        check("Spotify：按了不同意", not (await sp.finish({"state": q["state"], "error": "access_denied"}))[0] and sp.status == "error")
+    finally:
+        await http.close(); await run.cleanup()
+asyncio.run(_spotify_test())
+
 OUT.write(f"\n{'全部通過' if not fails else '失敗: ' + ', '.join(fails)}\n")
 OUT.flush()  # 背景執行緒還在時，結束程式不一定會把剩下的字寫出來
 sys.exit(1 if fails else 0)

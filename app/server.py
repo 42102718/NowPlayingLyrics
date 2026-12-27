@@ -1281,6 +1281,7 @@ class Lyrics:
         self.lp_cache: dict = {}
         self.lp_down: dict = {}
         self.http: aiohttp.ClientSession | None = None
+        self.store = None   # nextup.LyricStore：找過的歌詞存在這台電腦 (程式啟動時才接上，測試不用)
         self.override_path = override_path
         try:
             self.overrides = json.loads(Path(override_path).read_text(encoding="utf-8"))
@@ -1308,8 +1309,14 @@ class Lyrics:
     def clear_override(self, title, artist):
         k = self.key(title, artist)
         self.overrides.pop(k, None)
-        self.cache.pop(k, None)
+        self.forget(k)
         self._save_overrides()
+
+    def forget(self, k):
+        """使用者要重新找：記住的、存檔的都不要。"""
+        self.cache.pop(k, None)
+        if self.store is not None:
+            self.store.drop(k)
 
     def _save_overrides(self):
         try:
@@ -1554,7 +1561,13 @@ class Lyrics:
         if k in self.overrides:
             return {**self.overrides[k], "override": True}
         if k in self.cache:
-            return self.cache[k]
+            r = self.cache[k]
+            return r if r.get("synced") else await self._heard(k, title, artist, duration) or r
+        if self.store is not None:
+            r = self.store.get(k, duration)
+            if r:
+                self.cache[k] = r
+                return r
         result = await self._lrclib_exact(clean_title(title), clean_artist(artist), album, duration)
         weak = False  # 找到的是別的歌手的同名歌 (只靠長度接近才收)：可能是翻唱，原文的找得到就換掉
         if not (result and result["synced"]):
@@ -1626,17 +1639,27 @@ class Lyrics:
         if result["lines"]:
             result["lines"] = clean_lines(result["lines"], title, artist)
         result = traditionalize(result)
+        if self.store is not None and duration:
+            if result["synced"]:
+                self.store.put(k, duration, result)
+            else:  # 沒網路、網站掛了：用以前存的
+                result = self.store.get(k, duration, stale=True) or result
         if duration:  # 不知道長度時找到的沒經過對照：不記住，下次知道長度再好好找一次
             self.cache[k] = result
-        if not result["synced"] and AI is not None:
-            saved = AI.get(k)
-            if saved:  # 之前 AI 聽寫 / 對時過的結果
-                return traditionalize({**saved, "lines": [dict(l) for l in saved["lines"]]})
-        if not result["synced"] and SHARE is not None:
+        if not result["synced"]:
+            return await self._heard(k, title, artist, duration) or result
+        return result
+
+    async def _heard(self, k, title, artist, duration):
+        """網站上沒有同步歌詞的歌：之前 AI 聽過、或朋友的 AI 聽過，就用那份。"""
+        saved = AI.get(k) if AI is not None else None
+        if saved:  # 之前 AI 聽寫 / 對時過的結果
+            return traditionalize({**saved, "lines": [dict(l) for l in saved["lines"]]})
+        if SHARE is not None:
             shared = await asyncio.to_thread(SHARE.get, title, artist, duration)
             if shared and shared["synced"] and shared["lines"]:  # 朋友的 AI 聽過了：直接用，不用再聽一次
                 return traditionalize({**shared, "lines": [dict(l) for l in shared["lines"]]})
-        return result
+        return None
 
     def rank(self, cands, title, artist, duration, strict=True, need_artist=False):
         # 有任何來源找得到「同歌名 + 同歌手」：這首歌確實在，別的歌手的同名歌就一定是別首 (例如 OSKI 和 NCT U 都有〈OK!〉)
@@ -2681,7 +2704,8 @@ async def broadcast(msg):
 
 
 async def fetch_lyrics(track):
-    if not track.get("duration"):
+    ready = lyrics.cache.get(Lyrics.key(track["title"], track["artist"])) or {}
+    if not track.get("duration") and not ready.get("synced"):   # 已經準備好的歌不用等長度，馬上顯示
         # 播放器常常先給歌名、晚一點才給長度 (Spotify 換歌時也會)：長度要用來判斷短影片、挑對版本、跟各網站對照歌詞
         for _ in range(15):
             await asyncio.sleep(0.2)
@@ -2714,6 +2738,8 @@ async def fetch_lyrics(track):
     res, inst = await resolve_lyrics(track, kind, early)
     fix = None
     if cq is not None:
+        if not cq.done() and res.get("synced") and not inst and not shown:  # 歌詞早就準備好了：先顯示，不用等雲端回答
+            await early(res)
         try:
             fix = await cq
             if fix:
@@ -2777,12 +2803,30 @@ async def add_translation():
     t = state.get("track")
     if not lyr or not t or lyr.get("track_id") != t.get("track_id") or not show_tr():
         return
+    run = object()
+    _tr_running["id"] = run
+    if lyr.pop("tr_ready", None) == tr_kind():  # 上一首還在播的時候就翻好了
+        lyr["lines"] = [dict(l) for l in lyr["lines"]]
+        return
+    got = await fill_translation(lyr, t)
+    if got is None or _tr_running["id"] is not run:
+        return  # 這段時間又開始了新的翻譯 (換歌 / 改設定)：以新的為準
+    lyr["tr_src"], lyr["tr_note"] = got
+    if state.get("lyrics") is lyr:
+        await broadcast({"type": "lyrics", **lyr_view(lyr)})
+
+
+def tr_kind():
+    tc = config["translate"]
+    return [tc.get("lang") or "zh-TW", bool(tc.get("machine", True)), tc.get("provider")]
+
+
+async def fill_translation(lyr, t):
+    """把翻譯填進 lyr 的每一句 (直接改)。回傳 (翻譯來源, 提醒)；句子太少不用翻 → None。"""
     lines = lyr.get("lines") or []
     text_lines = [l for l in lines if (l.get("text") or "").strip()]
     if len(text_lines) < 2:
-        return
-    run = object()
-    _tr_running["id"] = run
+        return None
     import translate as T
     tc = config["translate"]
     target = tc.get("lang") or "zh-TW"
@@ -2844,11 +2888,61 @@ async def add_translation():
             except Exception as e:
                 print("[translate]", repr(e), flush=True)
                 note = "機器翻譯暫時連不上"
-    if _tr_running["id"] is not run:
-        return  # 這段時間又開始了新的翻譯 (換歌 / 改設定)：以新的為準
-    lyr["tr_src"], lyr["tr_note"] = src, note
-    if state.get("lyrics") is lyr:
-        await broadcast({"type": "lyrics", **lyr_view(lyr)})
+    return src, note
+
+
+# ───────────────── 下一首先準備好 ─────────────────
+SPOT = None  # nextup.SpotifyQueue：使用者連接了 Spotify 才知道下一首是什麼
+
+
+async def prepare_song(it):
+    """趁上一首還在播，把這首的歌詞、大家的修正、翻譯都找好放在記憶體裡。回傳有沒有同步歌詞。"""
+    track = {**it, "track_id": None, "source": "Spotify"}
+    jobs = [resolve_lyrics(track, "music")]
+    if CLOUD is not None:
+        jobs.append(CLOUD.get(it["title"], it["artist"]))
+    res = (await asyncio.gather(*jobs, return_exceptions=True))[0]
+    if isinstance(res, BaseException):
+        raise res
+    k = Lyrics.key(it["title"], it["artist"])
+    hit = lyrics.cache.get(k)
+    if hit and hit.get("synced") and show_tr() and hit.get("tr_ready") != tr_kind():
+        ready = {**hit, "lines": [dict(l) for l in hit["lines"]]}
+        kind = tr_kind()
+        got = await fill_translation(ready, it)
+        if got is not None and not got[1] and lyrics.cache.get(k) is hit:
+            lyrics.cache[k] = {**ready, "tr_src": got[0], "tr_note": "", "tr_ready": kind}
+    return bool(res[0].get("synced"))
+
+
+async def prefetch_loop():
+    """每首歌問 Spotify 兩次接下來播什麼：這首的歌詞找好之後一次；快播完時再一次 (中間可能改了待播清單)。"""
+    tid, at, asked, done = None, 0.0, 0, {}
+    while True:
+        await asyncio.sleep(1)
+        try:
+            t = state["track"]
+            if SPOT is None or SPOT.status != "on" or not t or t.get("source") != "Spotify" or not t.get("playing"):
+                continue
+            nowt = time.monotonic()
+            if t["track_id"] != tid:
+                tid, at, asked = t["track_id"], nowt, 0
+            left = (t.get("duration") or 0) - now_pos()
+            settled = nowt - at > 12 or (nowt - at > 3 and (state["lyrics"] or {}).get("track_id") == tid)
+            if not ((asked == 0 and settled) or (asked == 1 and 0 < left < 30)):
+                continue
+            asked += 1
+            for it in await SPOT.upcoming(t["title"], t["artist"]):
+                k = Lyrics.key(it["title"], it["artist"])
+                if nowt - done.get(k, -1e9) < 1800 and (k in lyrics.cache or k in lyrics.overrides):
+                    continue
+                if len(done) > 200:
+                    done.clear()
+                done[k] = nowt
+                ok = await prepare_song(it)
+                print(f"[next] 先準備好：{it['title']} - {it['artist']}" + ("" if ok else " (沒有同步歌詞)"), flush=True)
+        except Exception as e:
+            print("[next]", repr(e)[:160], flush=True)
 
 
 def inst_pairs(t):
@@ -3068,12 +3162,27 @@ class PlaybackClock:
 clock = PlaybackClock()
 
 
+def init_nextup():
+    global SPOT
+    import nextup
+    try:
+        lyrics.store = nextup.LyricStore(DATA / "lyrics_store.db", VERSION)
+    except Exception as e:
+        print("[store] disabled:", repr(e), flush=True)
+    try:
+        SPOT = nextup.SpotifyQueue(DATA / "spotify.bin", PORT, lyrics.session)
+        runtime["prefetch"] = asyncio.create_task(prefetch_loop())
+    except Exception as e:
+        print("[spotify] disabled:", repr(e), flush=True)
+
+
 async def poll_loop():
     global AI, LOOP
     await media.init()
     LOOP = asyncio.get_running_loop()
     LOOP.set_exception_handler(diag.asyncio_handler)
     init_queue()
+    init_nextup()
     volume_engine()
     await remote_apply()  # 手機遙控 (設定裡開著才會開)
     start_chat()
@@ -3142,6 +3251,7 @@ async def poll_loop():
                              "mica": MICA_OK, "last_unclean": diag.state["last_unclean"],
                              "hotkeys_failed": hotkeys_failed(), "hotkeys_table": hotkeys_table(), "monitors": monitor_list(),
                              "folia": runtime["folia"].status if runtime.get("folia") else None,
+                             "spotify": SPOT.view() if SPOT is not None else None,
                              "ai": AI.status if AI is not None else None})
         except Exception as e:
             print("[poll]", e)
@@ -3473,11 +3583,18 @@ async def handle_msg(d, ws):
                 webbrowser.open(f"https://music.youtube.com/search?q={q}")
     elif d.get("type") == "open_url":
         u = str(d.get("url") or "")
-        if u.startswith("https://github.com/"):  # 只開 GitHub (下載頁、HaloBattery)
+        if u.startswith("https://github.com/") or u == "https://developer.spotify.com/dashboard":  # 只開 GitHub (下載頁、HaloBattery)、連接 Spotify 要去的那一頁
             webbrowser.open(u)
+    elif d.get("type") == "spotify" and SPOT is not None:
+        if d.get("action") == "connect":
+            u = SPOT.begin(str(d.get("client_id") or ""))
+            if u:
+                webbrowser.open(u)
+        elif d.get("action") == "disconnect":
+            SPOT.disconnect()
     elif d.get("type") == "refetch" and state["track"]:
         t = state["track"]
-        lyrics.cache.pop(Lyrics.key(t["title"], t["artist"]), None)
+        lyrics.forget(Lyrics.key(t["title"], t["artist"]))
         if AI is not None:  # 重新搜尋也丟掉舊的 AI 結果，讓它重聽
             AI.forget(Lyrics.key(t["title"], t["artist"]))
             AI.set_job(None)
@@ -5254,6 +5371,16 @@ def make_app():
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/art", art_handler)
+
+    async def spotify_back(request):  # 在瀏覽器按同意之後，Spotify 轉回來這裡
+        ok, msg = await SPOT.finish(request.query) if SPOT is not None else (False, "Hummi 還沒準備好，請再試一次。")
+        page = (f'<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>Hummi 哼哼</title><meta name="viewport" content="width=device-width">'
+                '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b12;color:#f3f0ff;font:500 17px/1.7 "Segoe UI","Microsoft JhengHei",sans-serif}'
+                'main{text-align:center;padding:40px 48px;border-radius:24px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);max-width:420px}'
+                'img{width:64px;height:64px;border-radius:16px}h1{font-size:22px;margin:16px 0 6px}p{margin:0;color:#b9b2d0}</style>'
+                f'<main><img src="/icon.png" alt=""><h1>{"Spotify 連好了" if ok else "還沒連上 Spotify"}</h1><p>{msg}</p></main></html>')
+        return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    app.router.add_get("/spotify/callback", spotify_back)
 
     import playercap  # 內嵌 Folia 歌詞效果的資料來源 (PlayerCap 格式) + /folia/ 靜態檔
     hub = playercap.PlayerCapHub(state, config, VERSION)

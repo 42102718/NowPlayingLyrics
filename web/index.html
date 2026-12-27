@@ -284,6 +284,16 @@ kbd{font:600 11px var(--font);padding:2px 6px;border-radius:5px;background:rgba(
 .keys p.note{grid-column:1/-1;margin:2px 0 0;font:500 12px var(--font);color:var(--dim)}
 @media (max-width:520px){.keys{grid-template-columns:1fr}}
 .hint.warn{color:#ffb86b}
+.sp-state{display:inline-flex;align-items:center;gap:8px;color:var(--dim)}
+.sp-state::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.5}
+.sp-state.on{color:var(--hi)}.sp-state.on::before{background:#1ed760;opacity:1}
+.sp-steps{list-style:none;counter-reset:sp;margin:0;padding:0}
+.sp-steps li{counter-increment:sp;text-spacing-trim:space-all;font-feature-settings:normal;display:grid;grid-template-columns:24px 1fr auto;gap:12px;align-items:center;padding:10px 0;font-size:14px;line-height:1.55}
+.sp-steps li::before{content:counter(sp);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:600 12px var(--font);background:rgba(var(--ink),.1);color:var(--hi)}
+.sp-steps b.dim-path{display:block;max-width:none;font-weight:500;user-select:text;white-space:normal;overflow-wrap:anywhere}
+.sp-steps .cfg-in{display:block;width:100%;max-width:340px;margin-top:8px}#settings #sp-msg{color:#ffb86b}
+#sp-go:disabled{opacity:.45;cursor:default}
+@media (max-width:760px){.sp-steps li{grid-template-columns:24px 1fr}.sp-steps li>.chip{grid-column:2;justify-self:start}}
 /* ───── 獨立視窗標題列 ───── */
 #titlebar{position:fixed;top:0;left:0;right:0;height:38px;z-index:20;display:none;align-items:center;user-select:none}
 body.app #titlebar{display:flex}
@@ -1892,6 +1902,23 @@ body[data-look="liquid"] #vol-range:active::-webkit-slider-thumb{transform:scale
       <label class="row" title="浮動歌詞的主句下面多一行讀音 (日文、韓文)">浮動歌詞也顯示讀音 <span class="switch"><input type="checkbox" data-k="show_reading"><span></span></span></label>
     </div>
   </section>
+  <section class="grp"><h3>下一首先準備好</h3>
+    <p class="desc" title="聽過的歌，歌詞會存在這台電腦，下次播馬上出現、沒網路也看得到 (不用設定)。連接 Spotify 之後，沒聽過的歌也會趁上一首還在播時先找好歌詞和翻譯。">連接 Spotify，換歌時歌詞和翻譯馬上就在。聽過的歌不用連接也會記住。</p>
+    <div class="card">
+      <div class="row">Spotify <span class="sp-state" id="sp-state"></span></div>
+      <div id="sp-setup">
+        <ol class="sp-steps">
+          <li><span>打開 Spotify 的開發者網頁，登入後按 Create app。名稱和說明隨便填，API 選 Web API。</span><button class="chip" id="sp-dash">打開網頁</button></li>
+          <li><span>Redirect URI 貼上這個網址，再按 Save。<b class="dim-path" id="sp-uri"></b></span><button class="chip" id="sp-copy">複製</button></li>
+          <li><span>複製那一頁的 Client ID，貼到這裡。<input type="text" class="cfg-in" id="sp-id" placeholder="32 個英文數字" maxlength="64" autocomplete="off" spellcheck="false"></span></li>
+        </ol>
+        <div class="row">瀏覽器會打開 Spotify，按「同意」就好 <button class="chip" id="sp-go" disabled>連接</button></div>
+      </div>
+      <div class="row" id="sp-on" hidden>這個連接只能看接下來播什麼，不能控制播放 <button class="chip" id="sp-off">中斷連接</button></div>
+      <p class="hint warn" id="sp-msg" hidden></p>
+      <p class="hint">要有 Spotify Premium。登入資料加密存在這台電腦，每半年要重新連接一次。</p>
+    </div>
+  </section>
   <section class="grp"><h3>AI 歌詞</h3>
     <p class="desc" title="沒歌詞就邊聽邊寫，有歌詞沒時間就自動對時；聽完會存起來，下次播就完全同步。">找不到同步歌詞時，AI 聽正在播的歌幫你補上時間。</p>
     <div class="card">
@@ -2270,6 +2297,7 @@ function onState(m){
   if (m.volume && performance.now() - volDrag > 1500) onVolume(m.volume);
   if (m.queue) onQueue(m.queue);
   if (m.config) renderTr();
+  renderSpotify(m.spotify);
   if (m.config){
     cfg = m.config; unlocked = m.unlocked; autostart = !!m.autostart; canAutostart = !!m.can_autostart;
     if (m.version) $('#ver').textContent = `Hummi 哼哼 v${m.version}`;
@@ -4321,6 +4349,29 @@ $('#tr-machine').onchange = e => trSend({machine: e.target.checked});
 $('#tr-provider').onchange = e => trSend({provider: e.target.value});
 $('#tr-key').onchange = e => { const v = e.target.value.trim(); if (v){ trSend({deepl_key: v, has_key: true}); e.target.value = ''; } };
 $('#tr-email').onchange = e => { const v = e.target.value.trim(); trSend({email: v, has_email: !!v}); e.target.value = ''; };
+// ───── 連接 Spotify (知道下一首是什麼) ─────
+let spKey = '';
+function renderSpotify(m){
+  if (!m) return;
+  const k = JSON.stringify(m); if (k === spKey) return; spKey = k;
+  const on = m.status === 'on';
+  $('#sp-state').textContent = {on: '已連接', wait: '等你在瀏覽器按同意…', expired: '要重新連接', error: '還沒連接'}[m.status] || '還沒連接';
+  $('#sp-state').classList.toggle('on', on);
+  $('#sp-setup').hidden = on; $('#sp-on').hidden = !on;
+  $('#sp-uri').textContent = m.redirect || '';
+  $('#sp-msg').hidden = !m.msg; $('#sp-msg').textContent = m.msg || '';
+  $('#sp-go').textContent = m.status === 'wait' ? '再打開一次' : '連接';
+}
+const spValid = () => /^[0-9a-f]{32}$/i.test($('#sp-id').value.trim());
+$('#sp-id').oninput = () => { $('#sp-go').disabled = !spValid(); };
+$('#sp-id').onkeydown = e => { if (e.key === 'Enter' && spValid()) $('#sp-go').click(); };
+$('#sp-go').onclick = () => { if (spValid()) send({type: 'spotify', action: 'connect', client_id: $('#sp-id').value.trim()}); };
+$('#sp-off').onclick = () => { $('#sp-id').value = ''; $('#sp-go').disabled = true; send({type: 'spotify', action: 'disconnect'}); };
+$('#sp-dash').onclick = () => send({type: 'open_url', url: 'https://developer.spotify.com/dashboard'});
+$('#sp-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('#sp-uri').textContent); $('#sp-copy').textContent = '已複製'; setTimeout(() => $('#sp-copy').textContent = '複製', 1600); }
+  catch { getSelection().selectAllChildren($('#sp-uri')); }
+};
 // ───── 沒在播歌：時鐘、日期、最近播放 ─────
 let recent = [];
 function renderIdle(){
