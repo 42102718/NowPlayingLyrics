@@ -17,6 +17,7 @@ import threading
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 import ovfx
+import ovshow
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32")
@@ -548,7 +549,8 @@ class Overlay:
             return b
         ov = self.config["overlay"]
         color = sung_color(t.get("accent")) if ov["color"] == "album" else (255, 255, 255)
-        f = ovfx.FxLine(self.fx(), main, self.fs, self.W - self.pad * 2, pick_font, color, ov["color"] != "album", key[2])
+        args = (main, self.fs, self.W - self.pad * 2, pick_font, color, ov["color"] != "album", key[2])
+        f = ovshow.ShowLine(*args, seed=key[1]) if self.fx() == "show" else ovfx.FxLine(self.fx(), *args)
         i = next(i for i, p in enumerate(b["placed"]) if p[0] == "main")
         _, l, _, y = b["placed"][i]
         x = {"left": self.pad, "right": self.W - self.pad - f.w}.get(self.align, (self.W - f.w) // 2)
@@ -566,6 +568,16 @@ class Overlay:
     def paint_fx(self, t, pos):
         key, main, tr, nxt, timing = self.content_for(t, pos)
         now = time.perf_counter()
+        cur = self.block.get("fx") if self.block and self.block_key else None
+        if t["playing"] and isinstance(cur, ovshow.ShowLine) and key == self.block_key and cur.done(pos + self.config.get("offset", 0)):
+            ahead = self.content_for(t, pos + ovshow.LEAD)  # 這句已經唱完：下一句提早一點點換上來
+            if ahead[0] != key and ahead[0][0] == "line":
+                key, main, tr, nxt, timing = ahead
+        elif isinstance(cur, ovshow.ShowLine) and key != self.block_key and key[0] == self.block_key[0] == "line" \
+                and self.block_key[1:3] == (key[1], key[2] + 1):
+            ahead = self.content_for(t, pos + ovshow.LEAD)  # 已經提早換好了，不要換回去
+            if ahead[0] == self.block_key:
+                key, main, tr, nxt, timing = ahead
         if key != self.block_key:
             self.prev_block = self.block if self.block and self.block_key else None
             self.prev_tt = getattr(self, "last_tt", 0.0)
@@ -578,7 +590,7 @@ class Overlay:
         changing = el < SWITCH + 0.05
         gap = key[0] == "gap"
         moving = f.moving(tt, el, t["playing"]) if f else False
-        self.fx_live = changing or moving
+        self.fx_live = changing or (moving and (f.busy(tt) if hasattr(f, "busy") else True))
         if not (changing or moving or gap):  # 沒有東西在動：看唱到哪幾個字，沒變就不重畫
             sig = (key, sum(1 for u in f.units if tt >= u.t) if f else 0)
             if sig == self.fx_sig:
@@ -599,7 +611,7 @@ class Overlay:
             self.base_img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
             self.draw_block(self.base_img, b, None, 1, 0, skip=("main",))
             self.steady = True
-            self.fx_y1 = min(self.H, f.at[1] + f.h + int(self.fs * 0.55))
+            self.fx_y1 = min(self.H, f.at[1] + f.h + int(self.fs * (0.85 if self.fx() == "show" else 0.55)))
             self.last_img = self.base_img.copy()
             self.present(self.last_img.crop((0, self.fx_y1, self.W, self.H)), self.fx_y1) if self.fx_y1 < self.H else None
         strip = self.base_img.crop((0, 0, self.W, self.fx_y1))
@@ -654,7 +666,7 @@ class Overlay:
             H += int(self.fs * 0.62 * 1.45)
         if ov["show_next"]:
             H += int(self.fs * 0.6 * 1.5)
-        self.head = int(self.fs * ovfx.HEAD) if self.fx() else 0
+        self.head = int(self.fs * (ovshow.HEAD if self.fx() == "show" else ovfx.HEAD)) if self.fx() else 0
         self.ensure_dib(W, H + self.head)
 
         mon = self.monitor()

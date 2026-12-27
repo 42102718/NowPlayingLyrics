@@ -120,6 +120,7 @@ python tools\lyrics_tests\traps.py     :: 找歌詞的大型測試 (要連網，
 Hummi 以 [GNU AGPL-3.0](LICENSE) 授權釋出 (因為內嵌了同樣是 AGPL-3.0 的 Folia)。原始碼就在這個 GitHub 倉庫。
 
 - 舞台的 Folia 歌詞效果來自 [Folia (folia-major)](https://github.com/chthollyphile/folia-major) (AGPL-3.0)，版本與建置方式見 `folia_web/FOLIA_SOURCE.txt`，第三方授權在 `folia_web/licenses/`。
+- 浮動歌詞的「演出」動畫 (`app\ovshow.py`) 的動作曲線、主角詞挑法、框線畫法改寫自 Folia 的「商籟」效果 (AGPL-3.0)
 - 裝置電量的各品牌讀取程式來自 [HaloBattery](https://github.com/HeyOkay/HaloBattery) (MIT，見 `halo_providers/LICENSE-HaloBattery.txt`)。
 
 ## 歌詞來源

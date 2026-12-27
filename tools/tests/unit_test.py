@@ -483,7 +483,7 @@ def _draw_test():
             cfg["overlay"]["fx"] = kind
             o = O.Overlay(st, cfg, {"cfg_version": 1, "unlocked": False}, lambda: None)
             o.scale, o.fs, o.pad, o.W, o.valign, o.align = 1.0, 30, 18, 800, "bottom", "left"
-            o.head = int(30 * F.HEAD); o.H = 140 + o.head
+            o.head = int(30 * (O.ovshow.HEAD if kind == "show" else F.HEAD)); o.H = 140 + o.head
             scr, cnt = Image.new("RGBA", (o.W, o.H)), [0]
             def pres(im, top=0):
                 scr.paste(im, (0, top)); cnt[0] += 1
@@ -509,6 +509,20 @@ def _draw_test():
         n = F.FxLine("show", "ab cd", 30, 700, O.pick_font, (255, 200, 100), False)
         n.set_times(0, 4, [[1.0, 0.4, "ab "], [3.0, 0.4, "cd"]])
         check("浮動歌詞動畫：有逐字時間就照逐字時間", [round(u.t, 2) for u in n.units] == [1.0, 1.2, 3.0, 3.2], [u.t for u in n.units])
+        import ovshow as V
+        odd = ["…", "!?", "👍🏽👍", "字", "「夜の街」を", "W" * 60, "很" * 50, "la la la la", "  前後  空白  ", "사랑해 너를 사랑해", "再見 goodbye 再見", "再一次把手舉高"]
+        good, shots = True, []
+        for i, s in enumerate(odd):
+            v = V.ShowLine(s, 30, 700, O.pick_font, (255, 200, 100), False, i, "x")
+            v.set_times(0, 3)
+            ts, im = [g.t for g in v.glyphs], Image.new("RGBA", (760, 160))
+            v.draw(im, 20, 60, 1.0, 0.5); v.draw(im, 20, 60, 3.0, 9.0, leave=0.1)
+            good = good and "".join(g.ch for g in v.glyphs) == "".join(s.split()) and ts == sorted(ts) and v.w <= 701
+        check("浮動歌詞演出：怪句子也畫得出來，字不會少、照順序唱、放得下", good)
+        for i in range(12):
+            shots.append(V.ShowLine("城市的燈慢慢亮起來", 30, 700, O.pick_font, (255, 200, 100), False, i, "x").shot)
+        check("浮動歌詞演出：連續兩句不會是同一種版面，五種都會用到", all(a != b for a, b in zip(shots, shots[1:])) and len(set(shots)) == 5, shots)
+        check("浮動歌詞演出：疊詞不拆開", [w for w, _ in V.words_of("好遠好遠")] == ["好遠", "好遠"])
         check("浮動歌詞動畫：附加符號和表情不拆開", F.split("e\u0301👍🏽") == ["e\u0301", "👍🏽"])
     finally:
         O.time = real
