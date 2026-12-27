@@ -51,6 +51,8 @@ SS = 2                           # 膠囊內容的超取樣倍數
 # 尺寸 (dp，乘上螢幕縮放)
 WIN_W, WIN_H = 640, 236          # 視窗本身 (最大展開 + 邊緣)
 MIN_W, MAX_W, PILL_H = 196, 560, 36
+CV, CVM = 27, 4.5                # 收起來的封面大小、離膠囊邊緣多遠 (上、左、下都一樣，弧度才同心)
+BIG, BIGM = 100, 16              # 展開後的封面大小、離邊緣多遠
 EXP_W, EXP_H, DEV_ROW = 460, 186, 36
 BLOOM_T = 0.45                   # 換頁時新頁從中間開出來要多久 (秒)
 DOTS_H = 14                      # 翻頁小圓點那一列
@@ -144,7 +146,7 @@ def _load(path, size, index=0, weight=None):
 
 
 def ui_font(text, size, weight=600):
-    """weight: 400 一般 / 600 半粗 / 700 粗。中文用微軟正黑體 UI，英文用 Segoe UI Variable。"""
+    """weight: 400 一般 / 600 半粗 / 700 粗。中文用 Noto Sans TC (Windows 11 內建，有真正的半粗體；沒有就用微軟正黑體 UI)，英文用 Segoe UI Variable。"""
     if any("가" <= c <= "힯" for c in text):
         kind = "ko"
     elif any(ord(c) >= 0x2E80 for c in text):
@@ -157,7 +159,7 @@ def ui_font(text, size, weight=600):
     bold = weight >= 600
     tries = {
         "latin": [("SegUIVar.ttf", 0, weight), ("segoeuib.ttf" if bold else "segoeui.ttf", 0, None)],
-        "cjk": [("msjhbd.ttc" if bold else "msjh.ttc", 1, None), ("msyhbd.ttc" if bold else "msyh.ttc", 1, None)],
+        "cjk": [("NotoSansTC-VF.ttf", 0, weight), ("msjhbd.ttc" if bold else "msjh.ttc", 1, None), ("msyhbd.ttc" if bold else "msyh.ttc", 1, None)],
         "ko": [("malgunbd.ttf" if bold else "malgun.ttf", 0, None)],
     }[kind] + [("msjh.ttc", 0, None)]
     f = None
@@ -177,6 +179,7 @@ def ui_font(text, size, weight=600):
 VINYL_C, VINYL_RL = (176.0, 216.0), 55.5      # 唱片中心、標籤半徑 (素材像素)
 VINYL_PIVOT, VINYL_PARK = (424.08, 91.34), 26.0  # 唱臂轉軸、暫停時唱臂往外擺幾度 (擺到唱臂架上)
 VINYL_RPM = 100 / 3
+VINYL_R, BIG_OUT = 168.0, 6           # 唱片半徑 (素材像素)、播放時圓心露出封面多遠 (dp)
 _vinyl = {}
 
 
@@ -224,7 +227,30 @@ def paste_clipped(dst, src, x, y):
         dst.alpha_composite(src.crop((sx, sy, sx + w, sy + h)), (x, y))
 
 
+_fits, _lens = {}, {}
+
+
+def text_len(font, text):
+    """字寬 (量過的記著，每格都要用)。"""
+    k = (id(font), text)
+    if k not in _lens:
+        if len(_lens) > 300:
+            _lens.clear()
+        _lens[k] = font.getlength(text)
+    return _lens[k]
+
+
 def fit(text, size, max_w, weight=600, min_size=None):
+    """同一句、同樣寬度只算一次 (歌詞每格都會問)。"""
+    k = (text, size, int(max_w), weight, min_size)
+    if k not in _fits:
+        if len(_fits) > 200:
+            _fits.clear()
+        _fits[k] = _fit(text, size, max_w, weight, min_size)
+    return _fits[k]
+
+
+def _fit(text, size, max_w, weight=600, min_size=None):
     """回傳 (font, 文字)：放不下先縮字，再不行就截斷加「…」。"""
     font = ui_font(text, size, weight)
     w = font.getlength(text)
@@ -336,6 +362,7 @@ def level_color(level, charging=False):
 
 class Notch:
     def __init__(self, state, config, runtime):
+        self.fly = False  # 展開 / 收起途中，封面由 fly_cover 畫
         self.state, self.config, self.runtime = state, config, runtime
         self.hwnd = None
         self.visible_win = False
@@ -668,7 +695,7 @@ class Notch:
 
     def small_cover(self, layer, t, cs, x, y, now):
         """收起來時的小封面；快換歌時下一首在右後方露出來，換歌後補到前面。"""
-        r = self.d(7)
+        r = cs // 2  # 跟膠囊兩端的半圓同心
         tid = t["track_id"]
         if self.relay_cur != tid:   # 換歌了：剛才露出來的那首真的接上，就從露出來的位置滑回正中間
             self.relay_from = self.relay_k if self.relay_next == tid and self.relay_k > 0.05 else 0.0
@@ -688,6 +715,18 @@ class Notch:
             layer.alpha_composite(scale_alpha(self.resized(nx, cs, s, r), min(1, k * 2.5)),
                                   (int(round(x + (cs - s) * 0.5 + self.relay_dx(cs) * k)), y + (cs - s) // 2))
         layer.alpha_composite(self.cover(t, cs, r), (x, y))
+
+    def fly_cover(self, pill, t):
+        """展開 / 收起的途中：同一張封面從小圓一路長成大封面 (反過來也是)，不是兩張淡入淡出。"""
+        d, k = self.d, self.exk
+        k = k * k * (3 - 2 * k)
+        big = self.cover(t, d(BIG), 0)
+        fx, fy = pill.width / d(EXP_W), pill.height / d(self.exp_height())
+        x = d(CVM) + (d(BIGM) * fx - d(CVM)) * k
+        y = d(CVM) + (d(BIGM) * fy - d(CVM)) * k
+        sw, sh = (max(8, int(round(d(CV) + (d(BIG) * f - d(CV)) * k))) for f in (fx, fy))
+        r = d(CV) / 2 + (d(30 - BIGM) - d(CV) / 2) * k
+        paste_clipped(pill, rounded(big.resize((sw, sh), Image.BILINEAR), r), int(round(x)), int(round(y)))
 
     def resized(self, t, cs, s, r):
         """動畫中每一格大小都不同：從算好的那張縮，不要每種大小都解碼、存一份。"""
@@ -720,59 +759,81 @@ class Notch:
     def vinyl_moving(self, playing):
         return self.vy_vel != (-VINYL_RPM * 6 if playing else 0.0) or self.vy_arm != (0.0 if playing else 1.0)
 
-    def draw_vinyl(self, layer, t, x, y, w, h, now):
-        """迷你唱盤：這首歌的封面當唱片標籤跟著轉，唱片反光不動 (真的唱片也是這樣)。"""
-        disc, static, arm = vinyl_layers()
+    def draw_vinyl(self, layer, t, x, y, now):
+        """唱片從封面後面滑出半張、慢慢轉；暫停時縮回去一點。x, y = 封面左上角。只畫露出來的那一半。"""
+        disc = vinyl_layers()[0]
         self.vinyl_step(now, bool(t.get("playing")))
-        sc = w / disc.width
+        cs, D = self.d(BIG), self.d(92)
+        sc = D / (2 * VINYL_R)
         c = self.vy_cache
-        if c.get("size") != (w, h):
+        if c.get("size") != D:
             c.clear()
-            c["size"] = (w, h)
-            c["deck"] = disc.resize((w, h), Image.LANCZOS)
-            c["deck"].alpha_composite(static.resize((w, h), Image.LANCZOS))
-            c["arm_src"] = arm.resize((w, h), Image.LANCZOS)
-        L = int(round(VINYL_RL * sc * 2)) + 2  # 比標籤洞大一點，邊緣不會露縫
+            c["size"] = D
+            box = [int(round(v)) for v in (VINYL_C[0] - VINYL_R, VINYL_C[1] - VINYL_R, VINYL_C[0] + VINYL_R, VINYL_C[1] + VINYL_R)]
+            im = disc.crop(box).resize((D, D), Image.LANCZOS)
+            m = Image.new("L", (D * 2, D * 2), 0)
+            ImageDraw.Draw(m).ellipse((1, 1, D * 2 - 2, D * 2 - 2), fill=255)
+            im.putalpha(ImageChops.multiply(im.getchannel("A"), m.resize((D, D), Image.LANCZOS)))
+            c["deck"] = im
+            sh = Image.new("L", (D, D), 0)  # 封面落在唱片上的影子
+            ImageDraw.Draw(sh).rectangle((0, 0, D // 2, D), fill=150)
+            c["shade"] = sh.filter(ImageFilter.GaussianBlur(self.d(5)))
+        L = int(round(VINYL_RL * sc * 2)) + 2
         lab = self.cover(t, L, L // 2)
         ang = round(self.vy_ang * 2) / 2
-        lk = (id(lab), ang)
-        if c.get("lab_key") != lk:
-            c["lab_key"] = lk
-            c["lab"] = lab.rotate(ang, resample=Image.BICUBIC)
         k = self.vy_arm
-        arm_ang = round(VINYL_PARK * k * k * (3 - 2 * k), 1)  # smoothstep
-        if c.get("arm_ang") != arm_ang:
-            c["arm_ang"] = arm_ang
-            c["arm"] = c["arm_src"].rotate(arm_ang, resample=Image.BICUBIC,
-                                           center=(VINYL_PIVOT[0] * sc, VINYL_PIVOT[1] * sc)) if arm_ang else c["arm_src"]
-        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        im.alpha_composite(c["lab"], (int(round(VINYL_C[0] * sc - L / 2)), int(round(VINYL_C[1] * sc - L / 2))))
-        im.alpha_composite(c["deck"])
-        im.alpha_composite(c["arm"])
-        layer.alpha_composite(im, (x, y))
+        out = int(round(self.d(BIG_OUT) * (1 - 0.45 * k * k * (3 - 2 * k))))  # 圓心離封面右緣多遠
+        key = (id(lab), ang, out, self.fly)
+        if c.get("key") != key:
+            im = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+            im.alpha_composite(lab.rotate(ang, resample=Image.BICUBIC), ((D - L) // 2, (D - L) // 2))
+            im.alpha_composite(c["deck"])
+            dark = Image.new("RGBA", (D, D), (0, 0, 0, 255))
+            cut = D // 2 - out          # 封面右緣在唱片上的位置
+            dark.putalpha(ImageChops.multiply(ImageChops.offset(c["shade"], cut - D // 2, 0) if cut >= D // 2 else c["shade"].transform((D, D), Image.AFFINE, (1, 0, D // 2 - cut, 0, 1, 0)), im.getchannel("A")))
+            im.alpha_composite(dark)
+            x0 = 0 if self.fly else max(0, cut - self.d(14))  # 封面還在飛的時候整張都看得到
+            c["key"], c["im"], c["cut"], c["lab"] = key, im.crop((x0, 0, D, D)), x0, lab
+        layer.alpha_composite(c["im"], (x + cs + out - D // 2 + c["cut"], y + (cs - D) // 2))
 
     def backdrop(self, t, w, h):
-        """展開時的背景：封面放大、模糊、壓暗，像 Apple Music 那種有顏色的黑。"""
-        key = (t and t["track_id"], t and t.get("art_v", 0), w, h, self.shape(), self.fillc if self.shape() != "float" else 0)
+        """展開時的背景：像封面在發光，照亮旁邊的黑玻璃，越遠越暗。"""
+        key = (t and t["track_id"], t and t.get("art_v", 0), w, h, self.shape(), self.fillc if self.shape() != "float" else 0, tuple(t.get("accent") or ()) if t else 0)
         if key in self.bgs:
             return self.bgs[key]
         im = self.art_image(t)
         if im is None:
             return None
-        # 封面打散成幾塊大色塊再放大：顏色有流動感，不會糊成一片咖啡色
-        small = im.resize((32, 32), Image.BOX).filter(ImageFilter.GaussianBlur(5))
-        small = ImageEnhance.Color(small).enhance(1.4)
-        mean = max(1, sum(small.convert("L").getdata()) / 1024)
-        small = ImageEnhance.Brightness(small).enhance(min(1.0, 54 / mean))  # 不管封面多亮多暗，底都一樣深 (白字才清楚)
-        bg = small.resize((w, h), Image.BICUBIC).convert("RGBA")
-        shade = Image.linear_gradient("L").resize((w, h)).point(lambda v: int(120 - v * 0.25))
+        px = list(im.resize((12, 12), Image.BOX).getdata())
+        sat = [max(c) - min(c) for c in px]
+        tot = sum(v + 4 for v in sat)
+        base = [sum(c[i] * (v + 4) for c, v in zip(px, sat)) / tot for i in range(3)]      # 整體的顏色 (鮮豔的地方算多一點)
+        ac = t.get("accent") or base  # 專輯主色 (音量條、小圓點也是這個顏色，整塊才是同一套)
+        vivid = [ac[i] * 0.75 + base[i] * 0.25 for i in range(3)]
+
+        def at(c, luma):  # 不管封面多亮多暗，底都一樣深 (白字才清楚)
+            y = max(1, 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2])
+            return [min(luma * 2.6, v * luma / y) for v in c]
+        near, mid, far = at(vivid, 74), at(base, 40), at(base, 17)
+        gw, gh = 48, max(8, round(48 * h / w))
+        g = Image.new("RGB", (gw, gh))
+        cx, cy = (BIGM + BIG / 2) / EXP_W * gw, (BIGM + BIG / 2) / EXP_W * gw
+        px = []
+        for y in range(gh):
+            for x in range(gw):
+                q = min(1.0, math.hypot(x + .5 - cx, (y + .5 - cy) * 1.25) / gw * 1.02)
+                k = 0.5 - 0.5 * math.cos(math.pi * q)
+                a, b, u = (near, mid, k / 0.38) if k < 0.38 else (mid, far, (k - 0.38) / 0.62)
+                px.append(tuple(int(m + (n - m) * u) for m, n in zip(a, b)))
+        g.putdata(px)
+        bg = g.resize((w, h), Image.BICUBIC)
+        noise = Image.effect_noise((w, h), 2.4)  # 一點點顆粒：深色漸層才不會看到一圈一圈的色帶
+        bg = ImageChops.add(bg, Image.merge("RGB", (noise,) * 3), 1, -128).convert("RGBA")
         if self.shape() != "float":  # 貼著螢幕上緣：最上面跟兩側的小弧、收起來的底色接得起來
-            shade = ImageChops.lighter(shade, Image.linear_gradient("L").resize((w, h)).point(lambda v: int(max(0, 255 - v * 3.2))))
-        black = Image.new("RGBA", (w, h), (self.fillc if self.shape() != "float" else (0, 0, 0)) + (255,))
-        black.putalpha(shade)
-        bg.alpha_composite(black)
-        r = self.d(30)
-        bg = self.shell(w, h, r, self.shape() == "float", (0, 0, 0), base=bg)
+            black = Image.new("RGBA", (w, h), self.fillc + (255,))
+            black.putalpha(Image.linear_gradient("L").resize((w, h)).point(lambda v: int(max(0, 255 - v * 3.2))))
+            bg.alpha_composite(black)
+        bg = self.shell(w, h, self.d(30), self.shape() == "float", (0, 0, 0), base=bg)
         if len(self.bgs) > 6:
             self.bgs.clear()
         self.bgs[key] = bg
@@ -1016,13 +1077,13 @@ class Notch:
             if not t:  # 沒在播：(睡覺的貓 +) 大時鐘 + 天氣 + 城市
                 pad = 2 * 20 + (34 if self.opt("cat") else 0)
                 return int(clamp(self.px(pad) + self.big_clock_len(True) / SS, self.px(150), self.px(MAX_W))), self.px(PILL_H)
-            base = 14 + 24 + 14 + 14 + side + 16  # 封面 … 大時鐘 … 貓 / 音量條
+            base = CVM + CV + 16 + 14 + side + 15  # 封面 … 大時鐘 … 貓 / 音量條
             return int(clamp(self.px(base) + self.big_clock_len(False) / SS, self.px(MIN_W), self.px(MAX_W))), self.px(PILL_H)
         if not t:
             return self.px(150), self.px(PILL_H)
         if not text:
             return self.px(MIN_W), self.px(PILL_H)
-        base = 14 + 24 + 12 + 12 + side + 16  # dp：左邊距 + 封面 (或倒數) + 間距 … 間距 + 貓 / 音量條 + 右邊距
+        base = CVM + CV + 11 + 12 + side + 15  # dp：左邊距 + 封面 (或倒數) + 間距 … 間距 + 貓 / 音量條 + 右邊距
         if self.opt("clock"):  # 歌詞左邊小小的時間、右邊小小的天氣
             hm = time.strftime("%H:%M")
             extra = ui_font(hm, self.d(12), 600).getlength(hm) + self.d(19)
@@ -1164,15 +1225,16 @@ class Notch:
                 else:
                     self.draw_big_clock(dr, w / 2, h / 2, k, True)
             else:
-                cs = d(24)
-                self.small_cover(layer, t, cs, d(14), (h - cs) // 2, now)
+                cs = d(CV)
+                if not self.fly:
+                    self.small_cover(layer, t, cs, d(CVM), (h - cs) // 2, now)
                 if self.opt("cat"):
                     eqw = d(24)
-                    self.draw_cat(layer, w - d(16) - eqw, h / 2, eqw, t["playing"], now)
+                    self.draw_cat(layer, w - d(15) - eqw, h / 2, eqw, t["playing"], now)
                 else:
                     eqw = d(19)
-                    self.eq(dr, w - d(16) - eqw, (h - d(14)) // 2, d(14), self.accent(t) + (255,))
-                x0, x1 = d(14) + cs + d(14), w - d(16) - eqw - d(14)
+                    self.eq(dr, w - d(15) - eqw, (h - d(14)) // 2, d(14), self.accent(t) + (255,))
+                x0, x1 = d(CVM) + cs + d(16), w - d(15) - eqw - d(14)
                 self.draw_big_clock(dr, (x0 + x1) / 2, h / 2, k, False)
         elif not t:
             f = ui_font("Hummi", d(13), 600)
@@ -1182,20 +1244,21 @@ class Notch:
             else:
                 dr.text((w / 2, h / 2), "Hummi", font=f, fill=(255, 255, 255, 110), anchor="mm")
         else:
-            cs = d(24)
-            self.small_cover(layer, t, cs, d(14), (h - cs) // 2, now)
+            cs = d(CV)
+            if not self.fly:
+                self.small_cover(layer, t, cs, d(CVM), (h - cs) // 2, now)
             ac = self.accent(t) + (255,)
             if self.opt("cat"):
                 eqw = d(24)
-                self.draw_cat(layer, w - d(16) - eqw, h / 2, eqw, t["playing"], now)
+                self.draw_cat(layer, w - d(15) - eqw, h / 2, eqw, t["playing"], now)
             else:
                 eqw = d(19)
-                self.eq(dr, w - d(16) - eqw, (h - d(14)) // 2, d(14), ac)
-            x0, x1 = d(14) + cs + d(12), w - d(16) - eqw - d(12)
+                self.eq(dr, w - d(15) - eqw, (h - d(14)) // 2, d(14), ac)
+            x0, x1 = d(CVM) + cs + d(11), w - d(15) - eqw - d(12)
             if self.opt("clock"):  # 左邊小小的時間、右邊小小的天氣，比歌詞淡
                 hm = time.strftime("%H:%M")
                 hf = ui_font(hm, d(12), 600)
-                dr.text((x0, h / 2), hm, font=hf, fill=(255, 255, 255, 135), anchor="lm")
+                self.soft_text(layer, hm, hf, x0, h / 2, 135, "l")
                 x0 += hf.getlength(hm) + d(9)
                 hair = lambda x: dr.rectangle((x, h / 2 - d(6), x + max(1, d(0.8)), h / 2 + d(6)), fill=(255, 255, 255, 46))
                 hair(x0)  # 細細一條隔開，時間才不會看起來像歌詞的一部分
@@ -1212,7 +1275,7 @@ class Notch:
                 if not txt or a <= 0.01:
                     continue
                 font, txt = fit(txt, d(14), x1 - x0, 600, min_size=d(12))
-                tw = font.getlength(txt)
+                tw = text_len(font, txt)
                 cx = x0 + max(0, (x1 - x0 - tw) / 2)
                 p = self.sung if txt_i else 1.0
                 self.sweep_text(layer, txt, font, cx, h / 2 + dy, tw, p, a)
@@ -1338,8 +1401,14 @@ class Notch:
         """一行字：唱到的地方亮、還沒唱到的淡一點 (邊界是柔的)。x = 左緣。"""
         half = int(font.size) + 2
         w, h = int(tw) + 4, half * 2
-        m = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(m).text((2, half), text, font=font, fill=255, anchor="lm")
+        c = self.__dict__.setdefault("_swept", {})  # 描好的字存起來：每格只換亮暗，不用重新描字
+        m = c.get((text, id(font), w))
+        if m is None:
+            m = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(m).text((2, half), text, font=font, fill=255, anchor="lm")
+            if len(c) > 24:
+                c.clear()
+            c[(text, id(font), w)] = m
         hi, lo = hi * alpha, lo * alpha
         if prog >= 1:
             m = m.point([int(v * hi / 255) for v in range(256)])
@@ -1378,11 +1447,74 @@ class Notch:
                 return l["text"].strip()
         return ""
 
-    def karaoke(self, layer, text, cx, cy, max_w, prog):
-        """展開後的大字歌詞 (置中)。"""
-        font, line = fit(text, self.d(17), max_w, 600, min_size=self.d(13))
-        tw = font.getlength(line)
-        self.sweep_text(layer, line, font, cx - tw / 2, cy, tw, prog, 1.0, hi=255, lo=128, edge=self.d(26))
+    def karaoke(self, layer, text, x, cy, max_w, prog):
+        """展開後的大字歌詞 (靠左)，回傳用了幾行。太長就在空格或中間附近分兩行，掃光照順序走完兩行。"""
+        d = self.d
+        font = ui_font(text, d(18), 700)
+        if text_len(font, text) <= max_w:
+            self.sweep_text(layer, text, font, x, cy, text_len(font, text), prog, 1.0, hi=255, lo=122, edge=d(26))
+            return 1
+        rows = self.two_rows(text, max_w)
+        font, rows, wd = rows
+        done, tot = 0.0, sum(wd)
+        for n, (line, tw) in enumerate(zip(rows, wd)):
+            self.sweep_text(layer, line, font, x, cy + d(n * 24 - 3), tw, clamp((prog * tot - done) / max(1, tw), 0, 1), 1.0, hi=255, lo=122, edge=d(26))
+            done += tw
+        return len(rows)
+
+    def two_rows(self, text, max_w):
+        """分成兩行：優先在空格、標點後面斷，兩行差不多長；還是放不下就縮一點字，最後才截斷。"""
+        key = (text, max_w)
+        c = self.__dict__.setdefault("_rows", {})
+        if key not in c:
+            if len(c) > 30:
+                c.clear()
+            for size in (16, 15, 14, 13):
+                f = ui_font(text, self.d(size), 700)
+                cand = []
+                for i in range(1, len(text)):
+                    a, b = text[:i].rstrip(), text[i:].lstrip()
+                    nice = text[i - 1].isspace() or text[i - 1] in "，。、！？,;；!?…"
+                    if not a or not b or not nice and (ord(text[i - 1]) < 0x2e80 or ord(text[i]) < 0x2e80) or b[0] in "，。、！？）」』,.!?)":
+                        continue
+                    wa, wb = f.getlength(a), f.getlength(b)
+                    if max(wa, wb) <= max_w:
+                        cand.append((abs(wa - wb) - (max_w * 0.35 if nice else 0), [a, b], [wa, wb]))
+                if cand:
+                    _, rows, wd = min(cand, key=lambda q: q[0])
+                    break
+            else:
+                f = ui_font(text, self.d(13), 700)
+                i = next((i for i in range(len(text), 0, -1) if f.getlength(text[:i]) <= max_w), 1)
+                f2, b = fit(text[i:].lstrip(), self.d(13), max_w, 700)
+                rows = [text[:i], b]
+                wd = [f.getlength(q) for q in rows]
+            c[key] = (f, rows, wd)
+        return c[key]
+
+    def hover_button(self, hit=None):
+        """滑鼠現在停在播放頁的哪顆按鈕上。"""
+        if not (self.expanded and self.hover_local and self.page == "main" and self.card == "main"):
+            return None
+        x, y = self.hover_local
+        for k in ("toggle", "prev", "next", "settings", "timer", "main_btn"):
+            q = (hit or self.hit).get(k)
+            if q and q[0] <= x <= q[2] and q[1] <= y <= q[3]:
+                return k
+        return None
+
+    def draw_hover(self, layer, hit):
+        """滑到按鈕上：後面浮出一塊淡淡的圓，知道按得到。"""
+        k = self.hover_button(hit)
+        q = hit.get(k) if k else None
+        if not q:
+            return
+        R = self.d(18 if k == "toggle" else 14)
+        im = Image.new("L", (R * 4, R * 4), 0)
+        ImageDraw.Draw(im).ellipse((1, 1, R * 4 - 2, R * 4 - 2), fill=34)
+        im = im.resize((R * 2, R * 2), Image.LANCZOS)
+        layer.paste((255, 255, 255, 255), (int((q[0] + q[2]) / 2) - R, int((q[1] + q[3]) / 2) - R), im) if layer.getpixel((2, layer.height // 2))[3] == 255 \
+            else layer.alpha_composite(Image.merge("RGBA", (Image.new("L", im.size, 255),) * 3 + (im,)), (int((q[0] + q[2]) / 2) - R, int((q[1] + q[3]) / 2) - R))
 
     def cards(self):
         import notch_cards
@@ -1395,6 +1527,8 @@ class Notch:
     def exp_height(self):
         if self.page == "timer" and not self.timer_end:
             return EXP_H + 44  # 多一列「自訂」
+        if self.page == "settings":
+            return EXP_H + 36  # 開關有五列
         return self.top_h() + (DEV_ROW if self.devices and self.opt("battery") else 0)
 
     def flip(self, step):
@@ -1584,52 +1718,46 @@ class Notch:
         pad = d(20)
         if t:
             ac = self.accent(t)
+            cs, m = d(BIG), d(BIGM)
+            tx = m + cs + d(16)
             if self.vinyl_on(t):
-                vw, vh = d(92), d(73)
+                tx = m + cs + d(BIG_OUT + 46 + 14)
                 if live:
-                    self.draw_vinyl(layer, t, d(14), d(14), vw, vh, now)
-                hit["main"] = (d(14), d(14), d(14) + vw, d(14) + vh)
-                tx = d(14) + vw + d(12)
-            else:
-                cs = d(64)
-                cy0 = d(18)
-                if live:  # 封面可能晚一點才到，不存進底圖
-                    layer.alpha_composite(self.cover(t, cs, d(14)), (pad, cy0))
-                hit["main"] = (pad, cy0, pad + cs, cy0 + cs)
-                tx = pad + cs + d(16)
+                    self.draw_vinyl(layer, t, m, m, now)
+            if live and not self.fly:  # 封面可能晚一點才到，不存進底圖
+                layer.alpha_composite(self.cover(t, cs, d(30 - BIGM)), (m, m))
+            hit["main"] = (m, m, m + cs, m + cs)
             eqw = 4 * d(3) + 3 * d(2.2)
             if live:
-                self.eq(dr, w - pad - d(19), d(30), d(18), ac + (255,))
-            font, title = fit(t.get("title") or "—", d(16), w - tx - pad - eqw - d(12), 600)
+                self.eq(dr, w - pad - d(19), d(21), d(16), ac + (255,))
+            font, title = fit(t.get("title") or "—", d(17), w - tx - pad - eqw - d(12), 700)
             if st:
-                dr.text((tx, d(38)), title, font=font, fill=(255, 255, 255, 250), anchor="ls")
-            font, artist = fit(t.get("artist") or "", d(13), w - tx - pad, 400)
+                dr.text((tx, d(35)), title, font=font, fill=(255, 255, 255, 255), anchor="ls")
+            font, artist = fit(t.get("artist") or "", d(13), w - tx - pad - eqw - d(12), 500)
             if st:
-                dr.text((tx, d(60)), artist, font=font, fill=(255, 255, 255, 140), anchor="ls")
-            # 這一句歌詞 (卡拉OK)
-            ly = d(103)
+                dr.text((tx, d(54)), artist, font=font, fill=(255, 255, 255, 165), anchor="ls")
+            # 這一句歌詞 (卡拉OK)：放得下就一行 + 下一句，太長就分兩行，不縮成小字
             if not live:
                 pass
             elif text:
-                self.karaoke(layer, text, w / 2, ly, w - 2 * pad, prog)
-                dr = ImageDraw.Draw(layer)
-                nx = self.next_line(pos)
+                rows = self.karaoke(layer, text, tx, d(82), w - tx - pad, prog)
+                nx = self.next_line(pos) if rows == 1 else ""
                 if nx:
-                    f, nx = fit(nx, d(12), w - 2 * pad, 500)
-                    self.soft_text(layer, nx, f, w / 2, d(125), 125, "m")
+                    f, nx = fit(nx, d(13), w - tx - pad, 500)
+                    self.soft_text(layer, nx, f, tx, d(105), 120, "l")
             else:
-                f = ui_font(note, d(14), 400)
-                self.soft_text(layer, note, f, w / 2, ly, 125, "m")
+                f = ui_font(note, d(14), 500)
+                self.soft_text(layer, note, f, tx, d(84), 125, "l")
             # 進度條
             dur = t.get("duration") or 0
-            py = d(144)
+            py = d(135)
             tf = ui_font("0:00", d(11), 500)
-            bx0, bx1 = pad + d(40), w - pad - d(40)
+            bx0, bx1 = pad + d(38), w - pad - d(38)
             if live:
                 self.soft_text(layer, fmt(pos), tf, pad, py, 145, "l")
             if st:
                 dr.text((w - pad, py), fmt(dur), font=tf, fill=(255, 255, 255, 145), anchor="rm")
-            bh = d(4) // 2 * 2
+            bh = d(5) // 2 * 2
             if st:
                 dr.rounded_rectangle((bx0, py - bh // 2, bx1, py + bh // 2), radius=bh // 2, fill=(255, 255, 255, 52))
             if dur > 0:
@@ -1639,12 +1767,12 @@ class Notch:
                                          fill=(244, 244, 246, 255))
                 hit["seek"] = (bx0, py - d(10), bx1, py + d(10), dur)
             # 按鈕
-            by = d(170)
+            by = d(163)
             cx = w // 2
             if st:
-                self.glyph(dr, "prev", cx - d(58), by, 15)
-                self.glyph(dr, "pause" if t["playing"] else "play", cx, by, 20)
-                self.glyph(dr, "next", cx + d(58), by, 15)
+                self.glyph(dr, "prev", cx - d(58), by, 17)
+                self.glyph(dr, "pause" if t["playing"] else "play", cx, by, 24)
+                self.glyph(dr, "next", cx + d(58), by, 17)
             hit["prev"] = (cx - d(78), by - d(16), cx - d(38), by + d(16))
             hit["toggle"] = (cx - d(22), by - d(18), cx + d(22), by + d(18))
             hit["next"] = (cx + d(38), by - d(16), cx + d(78), by + d(16))
@@ -1654,17 +1782,17 @@ class Notch:
             f2 = ui_font("在", d(12), 400)
             dr.text((w / 2, d(102)), "在 Spotify 或 YouTube Music 播一首歌", font=f2, fill=(255, 255, 255, 110), anchor="mm")
         # 右下：回到主視窗；左下：設定
-        mx, my = w - pad - d(6), d(170)
+        mx, my = w - pad - d(7), d(163)
         if st:
-            self.glyph(dr, "window", mx, my, 14, fill=(255, 255, 255, 150))
+            self.glyph(dr, "window", mx, my, 15, fill=(255, 255, 255, 170))
         hit["main_btn"] = (mx - d(18), my - d(16), mx + d(18), my + d(16))
-        gx = pad + d(6)
+        gx = pad + d(7)
         if st:
-            self.glyph(dr, "settings", gx, my, 14, fill=(255, 255, 255, 150))
+            self.glyph(dr, "settings", gx, my, 15, fill=(255, 255, 255, 170))
         hit["settings"] = (gx - d(18), my - d(16), gx + d(18), my + d(16))
         tx = gx + d(34)  # 計時器 (計時中是橘色)
         if st:
-            self.glyph(dr, "timer", tx, my, 14, fill=(ORANGE + (230,)) if self.timer_end else (255, 255, 255, 150))
+            self.glyph(dr, "timer", tx, my, 15, fill=(ORANGE + (235,)) if self.timer_end else (255, 255, 255, 170))
         hit["timer"] = (tx - d(16), my - d(16), tx + d(16), my + d(16))
 
     def draw_expanded(self, pill, t, pos, text, note, prog, now, alpha):
@@ -1785,6 +1913,7 @@ class Notch:
         im, hit = self._still.copy(), dict(self._still_hit)
         dr = ImageDraw.Draw(im)
         self._draw_main(im, dr, w, {}, t, pos, text, note, prog, now, part="live")
+        self.draw_hover(im, hit)
         ac = self.accent(t)
         y0 = self.d(EXP_H - 8)
         low = Image.new("RGBA", (w, h - y0), (0, 0, 0, 0))  # 小圓點和電量列有半透明的線，先畫在自己那一條上再疊
@@ -1866,8 +1995,8 @@ class Notch:
             b = self.px(5)
             m = Image.new("L", (w + 2 * b, h + 2 * b), 0)  # 外面留一圈，貼著邊的地方才算得到「外面」
             m.paste(mask.resize((w, h), Image.BILINEAR), (b, b))
-            soft = ImageChops.invert(m.filter(ImageFilter.GaussianBlur(self.px(3.2)))).crop((b, b, b + w, b + h))
-            fall = Image.linear_gradient("L").resize((w, h)).point(lambda v: 90 + v * 165 // 255)
+            soft = ImageChops.invert(m.filter(ImageFilter.GaussianBlur(1.1 * self.u))).crop((b, b, b + w, b + h))
+            fall = Image.linear_gradient("L").resize((w, h)).point(lambda v: 70 + v * 150 // 255)
             self._rim_key, self._rim_mask, self._rim_src = key, ImageChops.multiply(ImageChops.multiply(soft, fall), m.crop((b, b, b + w, b + h))), mask
         light = Image.new("RGB", (w, h), color)
         pill.paste(light, (0, 0), self._rim_mask.point([int(min(255, v * 1.5) * k) for v in range(256)]))
@@ -1959,8 +2088,11 @@ class Notch:
         self.hit = {}
         self.exp_offset = 0
         thin = self.thin_k
+        self.fly = bool(t) and 0 < self.exk < 1 and not self.activity and thin < 0.01 and self.page == "main" and self.card == "main" and not self.slide
         self.draw_collapsed(pill, t, text, now, clamp(1 - self.exk * 2.4, 0, 1) * (1 - thin))
         self.draw_expanded(pill, t, pos, text, note, prog, now, clamp((self.exk - 0.4) / 0.6, 0, 1))
+        if self.fly:
+            self.fly_cover(pill, t)
         if thin > 0.01:
             self.draw_bar(pill, t, pos, thin)
         if border and thin < 0.99:
@@ -2051,23 +2183,23 @@ class Notch:
 
     def shell(self, w, h, r, round_top, fill, k=1.0, base=None):
         """膠囊的殼：底色 (或專輯色的底) + 黑玻璃的光 (上方微亮、邊緣一圈細高光，上緣亮下緣淡)。內容畫在它上面。"""
-        key = (w, h, r, round_top, fill, id(base) if base is not None else 0)
-        im = self._shell_cache.get(key) if k >= 0.99 else None
+        key = (w, h, r, round_top, fill)
+        im = self._shell_cache.get(key) if k >= 0.99 and base is None else None
         if im is None:
             im = base.copy() if base is not None else Image.new("RGBA", (w, h), fill + (255,))
             down = Image.linear_gradient("L").resize((1, 256))
-            g = down.point([int(max(0, 1 - v / 150) ** 1.5 * 20) for v in range(256)]).resize((1, h)).resize((w, h), Image.NEAREST)
-            line = down.point([int(74 - v * 54 / 255) for v in range(256)]).resize((1, h)).resize((w, h), Image.NEAREST)
+            g = down.point([int(max(0, 1 - v / 130) ** 1.6 * (13 if base is None else 16)) for v in range(256)]).resize((1, h)).resize((w, h), Image.NEAREST)
+            line = down.point([int(66 - v * 44 / 255) for v in range(256)]).resize((1, h)).resize((w, h), Image.NEAREST)
             g = Image.composite(line, g, self.edge_mask(w, h, r, round_top, max(2, self.d(1))))
             if k < 0.99:
                 g = g.point([int(v * k) for v in range(256)])
             im.paste((255, 255, 255, 255), (0, 0, w, h), g)
+            if base is not None:
+                return im  # 專輯色的底由 backdrop 自己存
             if k >= 0.99:
                 if len(self._shell_cache) > 24:
                     self._shell_cache.clear()
                 self._shell_cache[key] = im
-                if base is not None:
-                    self._shell_src = base  # 留著參照，id 才不會被別張圖重用
         return im.copy()
 
     _tick_path = None
@@ -2338,7 +2470,7 @@ class Notch:
         hx, W = self.hover_local[0], self.d(EXP_W)
         side = -1 if hx < self.d(52) else (1 if hx > W - self.d(52) else 0)
         on = hx < self.d(30) or hx > W - self.d(30)  # 滑到光帶上：光變亮、箭頭往外推
-        return side * (2 if on else 1)
+        return side * (2 if on else 1), self.hover_button()
 
     def _card_sig(self, now):
         if not self.expanded or self.card == "main":

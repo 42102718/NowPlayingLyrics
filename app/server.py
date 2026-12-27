@@ -87,7 +87,7 @@ DEFAULT_CONFIG = {
         "gestures": True,   # 滾輪調播放器音量、觸控板左右滑切歌
         "cat": True,        # 膠囊裡的哼哼貓 (關掉就是原本的音量條)
         "clock": True,      # 膠囊常駐時間和天氣；沒在唱歌詞時變成大時鐘
-        "vinyl": True,      # 展開時封面換成迷你唱盤 (封面當唱片標籤跟著轉，暫停時唱臂收回)
+        "vinyl": True,      # 展開時唱片從封面後面滑出來轉 (暫停時縮回去)
     },
     # 膠囊展開後可以翻的頁 (notch_cards.py)
     "notch_cards": {"calendar": True, "today": True, "weather": True, "system": False, "stream": True},
@@ -4196,7 +4196,7 @@ def start_tray():
         P("膠囊選項", pystray.Menu(*[
             P(label, notch_toggle(k), checked=(lambda k: lambda it: config["notch_opts"][k])(k))
             for k, label in [("cat", "顯示哼哼貓 (關掉 = 音量條)"), ("clock", "時間和天氣"), ("peek", "換歌時彈出歌名"), ("spectrum", "真實頻譜和光暈"),
-                             ("battery", "裝置電量"), ("gestures", "滾輪調音量、左右滑切歌"), ("vinyl", "展開時顯示迷你唱盤")]
+                             ("battery", "裝置電量"), ("gestures", "滾輪調音量、左右滑切歌"), ("vinyl", "展開時封面後面有唱片在轉")]
         ])),
         S,
         P("今天開什麼台", pystray.Menu(*[

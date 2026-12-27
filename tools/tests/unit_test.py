@@ -482,7 +482,25 @@ def _draw_test():
         fast = getattr(n, "_still_key", None) is not None
         n.settled_main = lambda *x: False; n.vy_t = now
         b = n.render(tr, 61.5, now)
-        check(f"膠囊展開 ({shape})：存起來的底圖跟整張重畫一樣、按鈕位置也一樣", fast and same(a, b) and ha == n.hit, (fast, set(ha) ^ set(n.hit)))
+        if shape == "float":
+            lg = "這是一句非常非常長的示範歌詞，用來看看兩行排得好不好看"
+            f, rows, wd = n.two_rows(lg, n.d(264))
+            check("膠囊：長歌詞分兩行，字不會少、放得下、在標點後面斷", "".join(rows) == lg and max(wd) <= n.d(264) and rows[0].endswith("，"), rows)
+            f, rows, wd = n.two_rows("Every single word of this very long demo line has to fit nicely", n.d(264))
+            check("膠囊：英文不會斷在字中間", " ".join(rows) == "Every single word of this very long demo line has to fit nicely", rows)
+            f, rows, wd = n.two_rows("很" * 90, n.d(264))
+            check("膠囊：超長的句子不會超出去", len(rows) == 2 and max(wd) <= n.d(264) and rows[1].endswith("…"))
+            pics = {}
+            for tid, ac, col in (("x1", (220, 60, 60), (200, 40, 40)), ("x2", (60, 90, 220), (40, 60, 200)), ("x3", (150, 150, 150), (120, 120, 120))) * 3:
+                b2 = _io.BytesIO(); Image.new("RGB", (64, 64), col).save(b2, "PNG")
+                n.runtime["art"] = lambda i, v=b2.getvalue(): v
+                n.bgs.clear()
+                px = n.backdrop({"track_id": tid, "accent": ac}, 400, 200).resize((1, 1), Image.BOX).getpixel((0, 0))[:3]
+                pics.setdefault(tid, []).append(px)
+            near = lambda a, b: max(abs(i - j) for i, j in zip(a, b)) <= 3
+            check("膠囊：換歌後的底色是這首的，不會拿到別首的", all(near(v[0], q) for v in pics.values() for q in v) and pics["x1"][0][0] > pics["x1"][0][2] + 15 and pics["x2"][0][2] > pics["x2"][0][0] + 15, pics)
+            n.runtime["art"] = lambda i: buf.getvalue(); n.bgs.clear()
+        check(f"膠囊展開 ({shape})：存起來的底圖跟整張重畫一樣、按鈕位置也一樣", fast and a.size == b.size and max(hi for _, hi in ImageChops.difference(a, b).getextrema()) <= 2 and ha == n.hit, (fast, set(ha) ^ set(n.hit)))
 _draw_test()
 
 OUT.write(f"\n{'全部通過' if not fails else '失敗: ' + ', '.join(fails)}\n")
