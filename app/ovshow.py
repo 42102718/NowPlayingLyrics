@@ -127,6 +127,13 @@ def words_of(text):
     return out
 
 
+def soft(canvas, mask, color, x, y, k, sc, rot, p):
+    """影子和光暈本來就是糊的：字快停的時候對齊整數像素直接貼，看不出差別，省下很多運算。"""
+    if p > 0.9 and abs(sc - 1) < 0.02:
+        x, y, sc, rot = round(x), round(y), 1.0, 0.0
+    put(canvas, mask, color, x, y, k, sc, rot)
+
+
 class Glyph:
     __slots__ = ("x", "y", "t", "end", "size", "role", "side", "ink", "shadow", "glow", "line", "enter", "ch", "word")
 
@@ -543,11 +550,11 @@ class ShowLine:
             pre = wait * (1 - clamp(p * 2.4))
             put(canvas, g.shadow, DARK, x + g.x, y + g.y + (1 - wait) * fs * 0.16, alpha * pre * 0.72)
             if age > 0:
-                put(canvas, g.shadow, DARK, px, py, alpha * (0.16 + 0.84 * p), sc, rot)
+                soft(canvas, g.shadow, DARK, px, py, alpha * (0.16 + 0.84 * p), sc, rot, p)
         for g, age, wait, p, px, py, sc, rot in poses:
             if age > 0 and g.glow:
                 hit = max(0.0, 1 - age / 0.7) ** 2
-                put(canvas, g.glow, self.accent, px, py, alpha * p * ((0.16 if g.role == "hero" else 0.0) + 0.5 * hit), sc, rot)
+                soft(canvas, g.glow, self.accent, px, py, alpha * p * ((0.16 if g.role == "hero" else 0.0) + 0.5 * hit), sc, rot, p)
             if g.role == "semi" and 0 < age < 0.5:   # 配角：空心殘影往上帶一下就消失
                 q = age / 0.5
                 env = q / 0.2 if q < 0.2 else (1 - (q - 0.2) / 0.8) ** 2
@@ -561,9 +568,10 @@ class ShowLine:
                 continue
             a = alpha * (0.16 + 0.84 * p)
             ca = g.size * (0.05 if g.role == "hero" else 0.022) * (1 - 0.8 * inout(p))   # 很細的色散，最後只留一絲
-            if ca > 0.35:
-                put(canvas, g.ink, (0, 236, 255), px - ca, py + ca * 0.5, a * 0.6, sc, rot)
-                put(canvas, g.ink, (255, 30, 90), px + ca, py - ca * 0.5, a * 0.6, sc, rot)
+            fringe = clamp((ca - 0.5) / 0.35)
+            if fringe > 0.02:
+                put(canvas, g.ink, (0, 236, 255), px - ca, py + ca * 0.5, a * 0.6 * fringe, sc, rot)
+                put(canvas, g.ink, (255, 30, 90), px + ca, py - ca * 0.5, a * 0.6 * fringe, sc, rot)
             put(canvas, g.ink, INK, px, py, a, sc, rot)
 
     def draw_cut(self, canvas, x, y, tt, leave, all_on):

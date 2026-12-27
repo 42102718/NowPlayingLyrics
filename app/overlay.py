@@ -977,7 +977,7 @@ class Overlay:
             except Exception as e:
                 print("[overlay]", repr(e))
                 busy = fading = False
-            time.sleep(max(0.002, (0.2 if not busy else 1 / 60 if fading or self.fx_live or time.perf_counter() - self.switch_at < SWITCH else 1 / 30) - (time.perf_counter() - t0)))
+            time.sleep(max(0.002, (0.2 if not busy else 1 / 60 if fading or (self.fx_live and not self.fs_now) or time.perf_counter() - self.switch_at < SWITCH else 1 / 30) - (time.perf_counter() - t0)))
 
 
 FADE = 0.3  # 淡入 / 淡出秒數
