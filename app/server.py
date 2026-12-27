@@ -120,7 +120,6 @@ DEFAULT_CONFIG = {
         "show_next": True,
         "show_reading": False,     # 日文歌：主句下面多一行讀音 (跟著「日文讀音」的設定：羅馬拼音 / 其他都用平假名)
         "color": "album",          # white / album
-        "fx": "calm",              # 動畫：calm 平穩 / show 演出 / fly 飛入 / bounce 彈跳 / neon 霓虹 / spark 煙火 (ovfx.py)
         "auto_hide": True,         # 主視窗或舞台開著時自動隱藏 (避免同時好幾份歌詞)
         "monitor": "primary",      # primary / active (跟著正在用的螢幕) / mouse / 螢幕裝置名稱
         "fullscreen": "dim",       # 全螢幕遊戲時：normal 照常 / dim 變淡 / hide 隱藏

@@ -16,9 +16,6 @@ import threading
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-import ovfx
-import ovshow
-
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32")
 kernel32 = ctypes.WinDLL("kernel32")
@@ -356,8 +353,6 @@ class Overlay:
         self.state, self.config, self.runtime, self.save_config = state, config, runtime, save_config
         self.hwnd = None
         self.W = self.H = 0
-        self.head = 0  # 舞台動畫：文字上方多留的空間 (視窗往上長，文字位置不變)
-        self.fx_live = False
         self.x = self.y = 0
         self.cfg_version = -1
         self.unlocked = False
@@ -504,10 +499,6 @@ class Overlay:
 
     def paint(self, t, pos):
         """畫一格。換句的動畫中整張重畫；平常只重畫主句那一條，沒有東西變就什麼都不做。"""
-        if t is not None and not self.unlocked and self.fx():
-            self.paint_fx(t, pos)
-            return
-        self.fx_live = False
         if not self.unlocked and t is not None and self.steady and self.last_img is not None:
             key, _, _, _, timing = self.content_for(t, pos)
             if key == self.block_key and key[0] != "gap":
@@ -536,113 +527,6 @@ class Overlay:
             self.base_img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
             self.draw_block(self.base_img, self.block, None, 1, 0, skip=("main",))
 
-    # ───── 舞台動畫 (ovfx.py) ─────
-    def fx(self):
-        k = self.config["overlay"].get("fx")
-        return k if k in ovfx.NAMES else None
-
-    def build_fx(self, key, main, tr, nxt, timing, t):
-        """跟 build_block 一樣的版面，只是主句換成一個字一個字的版本。"""
-        b = self.build_block(main, tr, nxt, karaoke=key[0] == "line", accent=t.get("accent"))
-        b["fx"] = None
-        if key[0] not in ("line", "est") or not main or not ovfx.usable(main):
-            return b
-        ov = self.config["overlay"]
-        color = sung_color(t.get("accent")) if ov["color"] == "album" else (255, 255, 255)
-        args = (main, self.fs, self.W - self.pad * 2, pick_font, color, ov["color"] != "album", key[2])
-        f = ovshow.ShowLine(*args, seed=key[1]) if self.fx() == "show" else ovfx.FxLine(self.fx(), *args)
-        i = next(i for i, p in enumerate(b["placed"]) if p[0] == "main")
-        _, l, _, y = b["placed"][i]
-        x = {"left": self.pad, "right": self.W - self.pad - f.w}.get(self.align, (self.W - f.w) // 2)
-        f.at, f.all_on = (x, y + (l.h - f.h) // 2), key[0] == "est"
-        if timing:
-            lines = (self.state.get("lyrics") or {}).get("lines") or []
-            w = lines[key[2]].get("w") if key[2] < len(lines) and lines[key[2]].get("text") == main else None
-            f.set_times(timing[0], timing[1], w)
-        if b["bg"]:
-            x0, y0, x1, y1 = b["bg"]
-            b["bg"] = (max(0, min(x0, x - self.pad)), y0, min(self.W - 1, max(x1, x + f.w + self.pad)), y1)
-        b["fx"] = f
-        return b
-
-    def paint_fx(self, t, pos):
-        key, main, tr, nxt, timing = self.content_for(t, pos)
-        now = time.perf_counter()
-        cur = self.block.get("fx") if self.block and self.block_key else None
-        if t["playing"] and isinstance(cur, ovshow.ShowLine) and key == self.block_key and cur.done(pos + self.config.get("offset", 0)):
-            ahead = self.content_for(t, pos + ovshow.LEAD)  # 這句已經唱完：下一句提早一點點換上來
-            if ahead[0] != key and ahead[0][0] == "line":
-                key, main, tr, nxt, timing = ahead
-        elif isinstance(cur, ovshow.ShowLine) and key != self.block_key and key[0] == self.block_key[0] == "line" \
-                and self.block_key[1:3] == (key[1], key[2] + 1):
-            ahead = self.content_for(t, pos + ovshow.LEAD)  # 已經提早換好了，不要換回去
-            if ahead[0] == self.block_key:
-                key, main, tr, nxt, timing = ahead
-        if key != self.block_key:
-            self.prev_block = self.block if self.block and self.block_key else None
-            self.prev_tt = getattr(self, "last_tt", 0.0)
-            self.block = self.build_fx(key, main, tr, nxt, timing, t)
-            self.block_key, self.switch_at, self.steady, self.fx_sig = key, now, False, None
-        tt = pos + self.config.get("offset", 0)
-        self.last_tt = tt
-        el, b = now - self.switch_at, self.block
-        f = b["fx"]
-        changing = el < SWITCH + 0.05
-        gap = key[0] == "gap"
-        moving = f.moving(tt, el, t["playing"]) if f else False
-        self.fx_live = changing or (moving and (f.busy(tt) if hasattr(f, "busy") else True))
-        if not (changing or moving or gap):  # 沒有東西在動：看唱到哪幾個字，沒變就不重畫
-            sig = (key, sum(1 for u in f.units if tt >= u.t) if f else 0)
-            if sig == self.fx_sig:
-                if self.pushed_alpha != int(self.alpha * self.fade):
-                    self.push()
-                return
-            self.fx_sig = sig
-        else:
-            self.fx_sig = None
-        if changing or gap or not f:
-            img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
-            self.fx_frame(img, tt, el, now, gap)
-            self.last_img = img
-            self.present(img)
-            self.steady = False
-            return
-        if not self.steady:  # 換句動畫結束：主句以外的先畫好放著，之後只更新主句那一塊
-            self.base_img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
-            self.draw_block(self.base_img, b, None, 1, 0, skip=("main",))
-            self.steady = True
-            self.fx_y1 = min(self.H, f.at[1] + f.h + int(self.fs * (0.85 if self.fx() == "show" else 0.55)))
-            self.last_img = self.base_img.copy()
-            self.present(self.last_img.crop((0, self.fx_y1, self.W, self.H)), self.fx_y1) if self.fx_y1 < self.H else None
-        strip = self.base_img.crop((0, 0, self.W, self.fx_y1))
-        f.draw(strip, *f.at, tt, el, all_on=f.all_on)
-        self.last_img.paste(strip, (0, 0))
-        self.present(strip)
-
-    def fx_frame(self, img, tt, el, now, gap=False):
-        """換句中的一格：舊的那句退場，新的進場；翻譯、下一句淡入。"""
-        new, old = self.block, self.prev_block
-        k = ease(el / SWITCH)
-        if old and old["bg"] and el < SWITCH and new["bg"]:
-            box = tuple(p + (q - p) * k for p, q in zip(old["bg"], new["bg"]))
-            self.draw_block(img, {"bg": box, "placed": []}, None, 1, 0)
-        elif new["bg"]:
-            self.draw_block(img, {"bg": new["bg"], "placed": []}, None, 1 if old else k, 0)
-        breathe = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(now * 3.5)) if gap else 1.0
-        if old and el < SWITCH:
-            self.draw_block(img, old, None, max(0.0, 1 - el / SWITCH * 4), 0, skip=("bg", "main"))
-        self.draw_block(img, new, None, ease((el / SWITCH - 0.25) / 0.75) * breathe, 0, skip=("bg", "main"))
-        if old and el < SWITCH:
-            f = old.get("fx")
-            if f:
-                f.draw(img, *f.at, self.prev_tt + el, 9.0, leave=el, all_on=f.all_on)
-            else:
-                self.draw_block(img, old, (0, 1, 1), max(0.0, 1 - el / SWITCH * 2.6), 0, skip=("bg", "next", "tr", "rd"))
-        if new["fx"]:
-            new["fx"].draw(img, *new["fx"].at, tt, el, all_on=new["fx"].all_on)
-        else:
-            self.draw_block(img, new, None, k * breathe, int(self.fs * 0.3 * (1 - k)), skip=("bg", "next", "tr", "rd"))
-
     def show(self, on):
         if on != self.visible_win:
             user32.ShowWindow(self.hwnd, 4 if on else 0)  # SW_SHOWNOACTIVATE / SW_HIDE
@@ -666,8 +550,7 @@ class Overlay:
             H += int(self.fs * 0.62 * 1.45)
         if ov["show_next"]:
             H += int(self.fs * 0.6 * 1.5)
-        self.head = int(self.fs * (ovshow.HEAD if self.fx() == "show" else ovfx.HEAD)) if self.fx() else 0
-        self.ensure_dib(W, H + self.head)
+        self.ensure_dib(W, H)
 
         mon = self.monitor()
         self.mon_rect = mon["rect"]
@@ -682,7 +565,6 @@ class Overlay:
             self.x = {"left": wa.left + margin, "right": wa.right - W - margin}.get(
                 self.align, (wa.left + wa.right - W) // 2)
             self.y = wa.top + margin if p == "top-center" else wa.bottom - H - margin
-        self.y -= self.head
         self.block_key, self.steady = None, False  # 重畫
 
     # ───── 時鐘 ─────
@@ -766,7 +648,7 @@ class Overlay:
         # 底部對齊時只把有內容的行往下貼
         rows = [(k, l) for k, l in items if l is not None]
         total = sum(heights[k] for k, _ in rows)
-        y = self.head + self.pad if self.valign == "top" else self.H - self.pad - total
+        y = self.pad if self.valign == "top" else self.H - self.pad - total
         placed, maxw_used = [], 0
         for k, l in rows:
             if self.align == "left":
@@ -830,13 +712,13 @@ class Overlay:
         img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         if self.unlocked:
             d = ImageDraw.Draw(img)
-            d.rounded_rectangle((1, self.head + 1, self.W - 2, self.H - 2), radius=int(14 * self.scale),
+            d.rounded_rectangle((1, 1, self.W - 2, self.H - 2), radius=int(14 * self.scale),
                                 fill=(20, 20, 30, 140), outline=(255, 255, 255, 160), width=max(1, int(2 * self.scale)))
             hint = "拖曳移動位置　·　滾輪：音樂音量　·　Ctrl+Alt+L 鎖定"
             vn = getattr(self, "vol_note", None)
             if vn and time.perf_counter() - vn[1] < 1.6:
                 hint = vn[0] + "　·　" + hint
-            draw_text(d, (self.pad, self.head + int(8 * self.scale)), hint, pick_font(hint, int(13 * self.scale)),
+            draw_text(d, (self.pad, int(8 * self.scale)), hint, pick_font(hint, int(13 * self.scale)),
                    fill=(255, 255, 255, 200))
         if t is None:
             if self.unlocked:
@@ -930,7 +812,7 @@ class Overlay:
         self.moved = False
         r = wt.RECT()
         user32.GetWindowRect(self.hwnd, ctypes.byref(r))
-        self.config["overlay"].update(preset="custom", x=r.left, y=r.top + self.head, align=self.align)
+        self.config["overlay"].update(preset="custom", x=r.left, y=r.top, align=self.align)
         self.save_config()
         self.runtime["cfg_version"] += 1
 
@@ -977,7 +859,7 @@ class Overlay:
             except Exception as e:
                 print("[overlay]", repr(e))
                 busy = fading = False
-            time.sleep(max(0.002, (0.2 if not busy else 1 / 60 if fading or (self.fx_live and not self.fs_now) or time.perf_counter() - self.switch_at < SWITCH else 1 / 30) - (time.perf_counter() - t0)))
+            time.sleep(max(0.002, (0.2 if not busy else 1 / 60 if fading or time.perf_counter() - self.switch_at < SWITCH else 1 / 30) - (time.perf_counter() - t0)))
 
 
 FADE = 0.3  # 淡入 / 淡出秒數

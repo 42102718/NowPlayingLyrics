@@ -471,63 +471,6 @@ def _draw_test():
     check("浮動歌詞：換句時下一句升上來變主句", mid.getbbox() is not None and not same(mid, o.render(tr, 65.2)) and o.block["main"] == "下一句示範")
     lum = lambda c: 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
     check("浮動歌詞：深色專輯色也夠亮、灰封面用白色", all(lum(O.sung_color(c)) > 150 for c in ((20, 10, 90), (90, 0, 120), (255, 60, 40))) and O.sung_color((90, 92, 95)) == (255, 255, 255))
-    # 舞台動畫
-    import ovfx as F
-    from types import SimpleNamespace
-    long = "Every single word of a very long English line must still fit inside the window"
-    st["lyrics"]["lines"] = [{"t": 60, "text": "這是示範的一句", "tr": "sample"}, {"t": 70, "text": long}, {"t": 75, "text": "e\u0301👍🏽 ok"}, {"t": 80, "text": "مرحبا بكم"}, {"t": 85, "text": ""}]
-    real, clk = O.time, [500.0]
-    O.time = SimpleNamespace(perf_counter=lambda: clk[0], time=real.time, sleep=real.sleep)
-    try:
-        for kind in F.NAMES:
-            cfg["overlay"]["fx"] = kind
-            o = O.Overlay(st, cfg, {"cfg_version": 1, "unlocked": False}, lambda: None)
-            o.scale, o.fs, o.pad, o.W, o.valign, o.align = 1.0, 30, 18, 800, "bottom", "left"
-            o.head = int(30 * (O.ovshow.HEAD if kind == "show" else F.HEAD)); o.H = 140 + o.head
-            scr, cnt = Image.new("RGBA", (o.W, o.H)), [0]
-            def pres(im, top=0):
-                scr.paste(im, (0, top)); cnt[0] += 1
-            o.present, o.push, o.alpha, o.fade, o.pushed_alpha = pres, (lambda: None), 255, 1.0, 255
-            base, ok, fit = clk[0], True, True
-            for i in range(int(27 * 20)):
-                p = 60 + i / 20
-                clk[0] = base + i / 20
-                o.paint(tr, p)
-                f = o.block["fx"]
-                ok = ok and (f is not None) == (o.block_key[0] == "line" and o.block["main"] != "مرحبا بكم")
-                fit = fit and (f is None or f.at[0] + f.w <= o.W)
-                if abs(p - 68.0) < 0.01:
-                    quiet = cnt[0]
-                if abs(p - 69.0) < 0.01:
-                    quiet = cnt[0] - quiet
-                    one = o.block["fx"]
-            check(f"浮動歌詞動畫 {kind}：整首走完，長句放得下、阿拉伯文用原本的畫法", ok and fit)
-            check(f"浮動歌詞動畫 {kind}：整句唱完就不再重畫", quiet == 0, quiet)
-            if kind == "bounce":
-                a = Image.new("RGBA", (o.W, o.H)); one.draw(a, *one.at, 60.0, 2.0)
-                check("浮動歌詞動畫：還沒唱到的整句已經看得到", a.getbbox()[2] >= one.at[0] + one.w - 8)
-        n = F.FxLine("show", "ab cd", 30, 700, O.pick_font, (255, 200, 100), False)
-        n.set_times(0, 4, [[1.0, 0.4, "ab "], [3.0, 0.4, "cd"]])
-        check("浮動歌詞動畫：有逐字時間就照逐字時間", [round(u.t, 2) for u in n.units] == [1.0, 1.2, 3.0, 3.2], [u.t for u in n.units])
-        import ovshow as V
-        odd = ["…", "!?", "👍🏽👍", "字", "「夜の街」を", "W" * 60, "很" * 50, "la la la la", "  前後  空白  ", "사랑해 너를 사랑해", "再見 goodbye 再見", "再一次把手舉高"]
-        good, shots = True, []
-        for i, s in enumerate(odd):
-            v = V.ShowLine(s, 30, 700, O.pick_font, (255, 200, 100), False, i, "x")
-            v.set_times(0, 3)
-            ts, im = [g.t for g in v.glyphs], Image.new("RGBA", (760, 160))
-            v.draw(im, 20, 60, 1.0, 0.5); v.draw(im, 20, 60, 3.0, 9.0, leave=0.1)
-            good = good and "".join(g.ch for g in v.glyphs) == "".join(s.split()) and ts == sorted(ts) and v.w <= 701
-        check("浮動歌詞演出：怪句子也畫得出來，字不會少、照順序唱、放得下", good)
-        for i in range(12):
-            shots.append(V.ShowLine("城市的燈慢慢亮起來", 30, 700, O.pick_font, (255, 200, 100), False, i, "x").shot)
-        check("浮動歌詞演出：連續兩句不會是同一種版面，五種都會用到", all(a != b for a, b in zip(shots, shots[1:])) and len(set(shots)) == 5, shots)
-        check("浮動歌詞演出：疊詞不拆開", [w for w, _ in V.words_of("好遠好遠")] == ["好遠", "好遠"])
-        check("浮動歌詞動畫：附加符號和表情不拆開", F.split("e\u0301👍🏽") == ["e\u0301", "👍🏽"])
-    finally:
-        O.time = real
-        cfg["overlay"].pop("fx", None)
-    st["lyrics"]["lines"] = [{"t": 60, "text": "這是示範的一句", "tr": "sample"}, {"t": 65, "text": "下一句示範"}, {"t": 70, "text": "再下一句"}]
     for shape in ("float", "island"):
         cfg["notch_style"]["shape"] = shape
         n = N.Notch(st, cfg, {"art": lambda i: buf.getvalue()})
