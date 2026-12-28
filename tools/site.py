@@ -15,6 +15,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         self.directory = os.path.join(ROOT, "web" if top in SHARED else "site")
         return super().translate_path(path)
 
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 256   # 一次要一百多格鏡頭，預設的 5 會擋掉連線
+    daemon_threads = True
+
 def build():
     out = os.path.join(ROOT, "site-dist")
     shutil.rmtree(out, ignore_errors=True)
@@ -28,4 +32,4 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["build"]:
         build()
     else:
-        http.server.ThreadingHTTPServer(("127.0.0.1", 8790), H).serve_forever()
+        Server(("127.0.0.1", 8790), H).serve_forever()
