@@ -166,7 +166,7 @@ function paint(){ root.classList.toggle('playing', playing); deckEl.classList.to
 function drawLine(i){ const L = SONGS[song].lines; ln.textContent = L[i]; $('b', fl).textContent = L[i]; $('span', fl).textContent = L[i + 1] || '';
   const li = $$('li', big); li.forEach((e, j) => e.classList.toggle('on', j === i)); const e = li[i]; if (e) $('ol', big).style.transform = `translateY(${-(e.offsetTop + e.offsetHeight / 2)}px)`;
   st.replaceChildren(...[...L[i]].map((c, j) => { const s = document.createElement('span'); s.textContent = c; s.style.setProperty('--i', j); return s; })); }
-let sea = null; try { sea = makeSea($('#sea'), layGame, {ring(n){ Snd.pluck([72, 74, 76, 79, 81, 84, 81, 79, 76, 74][n % 10]); $('.rings').textContent = `穿過 ${n} 個光環`; }, hud(a, n, m){ $('.alt').textContent = `高度 ${a} 公尺`; const r = $('.ret'); r.style.opacity = m ? .85 : 0; if (m) r.style.transform = `translate(${m[0] * VW}px,${m[1] * VH}px)`; }}); } catch (e){ console.warn('[site] 海面', e); }
+let sea = null; try { sea = makeSea(layGame, {ring(n){ Snd.pluck([72, 74, 76, 79, 81, 84, 81, 79, 76, 74][n % 10]); $('.rings').textContent = `穿過 ${n} 個燈環`; }, hud(a){ $('.alt').textContent = `高度 ${a} 公尺`; }}); } catch (e){ console.warn('[site] 海面', e); }
 function loop(now){
   const dt = Math.min(.1, (now - lastT) / 1000), p = pos(), i = lineNow(); if (playing && p >= DUR) skip(1); if (playing) heard += dt; lastT = now;
   const ty = clamp(-film.getBoundingClientRect().top / VH, 0, END), d = ty - ys; ys = calm || Math.abs(d) < .0006 ? ty : ys + d * (1 - Math.exp(-dt * 11));
