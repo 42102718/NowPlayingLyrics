@@ -61,6 +61,8 @@ Name: "autostart"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:OtherOp
 Type: files; Name: "{app}\{#OldExe}"
 Type: files; Name: "{autoprograms}\{#OldName}.lnk"
 Type: files; Name: "{autodesktop}\{#OldName}.lnk"
+; 每次更新先清掉上一版的程式檔，不用的舊檔案才不會一直留著 (設定、紀錄、AI 模型都在別的資料夾，不會動到)
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "{#SrcDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

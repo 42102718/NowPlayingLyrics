@@ -75,7 +75,7 @@
   panel.className = 'hal-panel';
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', '對齊歌詞');
-  panel.innerHTML = `<div class="hal-hd"><b>⏱ 對齊歌詞</b><button class="hal-x" title="關閉 (Esc)" aria-label="關閉">✕</button></div>
+  panel.innerHTML = `<div class="hal-hd"><b>對齊歌詞</b><button class="hal-x" title="關閉 (Esc)" aria-label="關閉">✕</button></div>
 <div class="hal-hint">聽到哪一句<b>開始唱</b>，就點那一句 (或按它的數字鍵)。整首會跟著對好，下次播這首也會記得。</div>
 <div class="hal-list"></div>
 <div class="hal-ft"><span class="hal-st"></span>

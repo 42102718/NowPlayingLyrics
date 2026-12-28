@@ -23,5 +23,19 @@ with tempfile.TemporaryDirectory() as tmp:
             print(("OK  " if ok else "BAD ") + f"{os.path.basename(f)} script {i + 1}/{len(blocks)}")
             if not ok:
                 print(r.stderr.strip()[:800])
-print("\n全部通過" if not bad else f"\n{bad} 段有語法錯誤")
+# 精選風格用到的配色、質感、版面、背景都要真的有按鈕，不然點了會出錯；設定頁不用表情符號當圖示
+page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+styles = re.search(r"const STYLES = \{(.*?)\n\};", page, re.S).group(1)
+names = re.findall(r"^\s*(\w+):\s*\{theme: '(\w+)', look: '(\w+)', layout: '(\w+)', bg: '(\w+)'\}", styles, re.M)
+ok = len(names) == 5 and "custom" in re.findall(r'data-style="(\w+)"', page)
+for name, *vals in names:
+    ok &= f'data-style="{name}"' in page
+    ok &= all(f'data-{k}="{v}"' in page for k, v in zip(("theme", "look", "layout", "bg"), vals))
+print(("OK  " if ok else "BAD ") + "精選風格都對得到按鈕")
+bad += not ok
+pane = page[page.index('id="set-tabs"'):page.index("<script", page.index('id="set-tabs"'))]
+emoji = re.findall("[\U0001F300-\U0001FAFF]", pane)
+print(("BAD " if emoji else "OK  ") + "設定頁沒有表情符號圖示 " + "".join(emoji))
+bad += bool(emoji)
+print("\n全部通過" if not bad else f"\n{bad} 個地方有問題")
 sys.exit(1 if bad else 0)

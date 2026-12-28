@@ -18,7 +18,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-
 #bar i{display:block;height:100%;width:0;background:var(--fill)}
 #wrap{position:absolute;inset:38px 18px 22px;display:flex;flex-direction:column;justify-content:center;gap:calc(1.6 * var(--u) * var(--size));overflow:hidden}
 /* 每句最多兩行 (目前這句三行)，超過就截掉，不會擠成一坨 */
-.l{word-break:break-word;line-height:1.3;transition:opacity .25s;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;flex:none}
+.l{word-break:break-word;line-height:1.3;transition:opacity .2s;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;flex:none}
 #prev{font:700 calc(2.4 * var(--u) * var(--size))/1.3 var(--font);color:var(--dim);opacity:.7}
 #cur{font:900 calc(6 * var(--u) * var(--size))/1.3 var(--font);letter-spacing:-.01em;min-height:1.3em;-webkit-line-clamp:3}
 #cur .w{color:var(--fg)}
@@ -71,7 +71,7 @@ body.light{--card:rgba(0,0,0,.045);--line:rgba(0,0,0,.1);--acc:#6a4fe0}
 body.light #modemenu{background:rgba(250,249,245,.98);border-color:rgba(0,0,0,.1)}
 #modemenu.open{display:flex;animation:mmIn .18s ease-out}
 @keyframes mmIn{from{opacity:0;transform:translateY(-4px)}}
-#modemenu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 10px;border:0;border-radius:9px;background:none;color:var(--fg);text-align:left;cursor:pointer}
+#modemenu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 10px;border:0;border-radius:10px;background:none;color:var(--fg);text-align:left;cursor:pointer}
 #modemenu button:hover{background:var(--card)}
 #modemenu button.on{background:rgba(167,139,255,.18)}
 #modemenu b{font:700 13px var(--font)}
@@ -84,7 +84,7 @@ body.face-board #board{display:block}
 body.face-board #wrap,body.face-board #plain,body.face-board #bar,body.face-board #help{display:none!important}
 #board .cols{display:grid;grid-template-columns:1fr;gap:14px}
 @media (min-width:620px){#board .cols{grid-template-columns:1.1fr 1fr}}
-#board h4{display:flex;align-items:center;gap:8px;margin:0 2px 7px;font:700 11.5px var(--font);letter-spacing:.06em;color:var(--dim)}
+#board h4{display:flex;align-items:center;gap:8px;margin:0 2px 7px;font:700 12px var(--font);letter-spacing:.06em;color:var(--dim)}
 #board h4 em{font-style:normal;padding:0 7px;border-radius:8px;background:var(--card);color:var(--fg);font-size:11px;line-height:18px}
 #board h4 .sw{margin-left:auto}
 .bd-now{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--card);margin-bottom:12px}
@@ -97,13 +97,13 @@ body:not(.playing) .bd-now .eq i{animation:none;height:30%}
 .bd-now .t b{display:block;font:800 16px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bd-now .t span{display:block;font:500 12px var(--font);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bd-stat{display:flex;align-items:baseline;gap:6px;padding:0 4px;margin:-4px 0 12px;font:600 12px var(--font);color:var(--dim)}
-.bd-stat b{font:800 18px var(--font);color:var(--fg);font-variant-numeric:tabular-nums}
-.bd-c{display:flex;align-items:center;gap:10px;padding:9px 10px 9px 11px;border-radius:13px;background:var(--card);margin-bottom:6px}
-.bd-av{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:700 12.5px var(--font);color:#fff;background:hsl(var(--h,260) 55% 52%)}
+.bd-stat b{font:800 16px var(--font);color:var(--fg);font-variant-numeric:tabular-nums}
+.bd-c{display:flex;align-items:center;gap:10px;padding:9px 10px 9px 11px;border-radius:12px;background:var(--card);margin-bottom:6px}
+.bd-av{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:700 13px var(--font);color:#fff;background:hsl(var(--h,260) 55% 52%)}
 .bd-n{flex:none;width:16px;text-align:center;font:700 12px var(--font);color:var(--dim)}
 .bd-t{flex:1;min-width:0}
-.bd-t b{display:block;font:700 13.5px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bd-t span{display:block;font:500 11.5px var(--font);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bd-t b{display:block;font:700 13px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bd-t span{display:block;font:500 12px var(--font);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bd-b{flex:none;height:28px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--fg);font:600 12px var(--font);cursor:pointer}
 .bd-b:hover{background:var(--card)}
 .bd-b.pri{background:var(--fg);color:var(--bg);border-color:transparent}
@@ -111,12 +111,12 @@ body:not(.playing) .bd-now .eq i{animation:none;height:30%}
 .bd-c:hover .bd-i{opacity:1}
 .bd-i:hover{background:var(--card);color:var(--fg)}
 .bd-c.now{background:linear-gradient(120deg,rgba(167,139,255,.26),var(--card));border:1px solid rgba(167,139,255,.3)}
-.bd-e{padding:10px 12px;border-radius:13px;border:1px dashed var(--line);font:400 12px/1.6 var(--font);color:var(--dim);margin-bottom:6px}
+.bd-e{padding:10px 12px;border-radius:12px;border:1px dashed var(--line);font:400 12px/1.6 var(--font);color:var(--dim);margin-bottom:6px}
 .bd-note{padding:14px 16px;border-radius:16px;background:var(--card);font:500 13px/1.7 var(--font);color:var(--dim)}
 .bd-note b{color:var(--fg)}
-.sw{display:inline-flex;align-items:center;gap:6px;font:600 11.5px var(--font);letter-spacing:0;color:var(--dim);cursor:pointer}
+.sw{display:inline-flex;align-items:center;gap:6px;font:600 12px var(--font);letter-spacing:0;color:var(--dim);cursor:pointer}
 .sw input{display:none}
-.sw i{position:relative;width:30px;height:18px;border-radius:9px;background:rgba(127,127,127,.3);transition:background .2s}
+.sw i{position:relative;width:30px;height:18px;border-radius:10px;background:rgba(127,127,127,.3);transition:background .2s}
 .sw i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
 .sw input:checked + i{background:var(--acc)}
 .sw input:checked + i::after{transform:translateX(12px)}
@@ -128,7 +128,7 @@ body:not(.playing) .bd-now .eq i{animation:none;height:30%}
 [hidden]{display:none!important}
 #fd{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(0,0,0,.45);backdrop-filter:blur(6px)}
 #fd.open{display:grid;animation:mmIn .18s ease-out}
-#fd .box{width:min(620px,calc(100vw - 24px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;
+#fd .box{width:min(620px,calc(100vw - 24px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;border-radius:16px;overflow:hidden;
   background:var(--bg);border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.5);color:var(--fg);font-family:var(--font);user-select:text}
 #fd header{display:flex;gap:4px;padding:10px 10px 0 12px;align-items:center}
 #fd header .tab{height:32px;padding:0 14px;border-radius:10px;border:0;background:none;color:var(--dim);font:600 13px var(--font);cursor:pointer}
@@ -172,15 +172,15 @@ body.face-board #viewbtn,body.face-board #alignbtn{display:none}
 body.list-on #list{display:block}
 body.list-on #wrap{display:none!important}
 body.face-board #list{display:none!important}
-#list .in{will-change:transform;transition:transform .7s cubic-bezier(.22,.8,.3,1)}
+#list .in{will-change:transform;transition:transform .6s cubic-bezier(.22,.8,.3,1)}
 #list .ln{cursor:pointer;position:relative;font:800 calc(3.6 * var(--u) * var(--size))/1.32 var(--font);color:var(--fg);opacity:.5;
-  padding:calc(.7 * var(--u) * var(--size)) 0 calc(.7 * var(--u) * var(--size)) calc(2.2 * var(--u) * var(--size));word-break:break-word;transition:opacity .35s,color .35s}
+  padding:calc(.7 * var(--u) * var(--size)) 0 calc(.7 * var(--u) * var(--size)) calc(2.2 * var(--u) * var(--size));word-break:break-word;transition:opacity .3s,color .3s}
 #list .ln.past{opacity:.26}
 #list .ln.up{opacity:.78}
 #list .ln.cur{opacity:1;color:var(--fill)}
 #list .ln.cur .rd,#list .ln.cur .trl,#list .ln.cur rt{color:var(--fg);-webkit-text-fill-color:var(--fg)}
 /* 目前這句左邊的小條：一邊唱一邊往下長 (看得出這句還剩多少) */
-#list .ln::before{content:"";position:absolute;left:0;top:18%;bottom:18%;width:calc(.55 * var(--u) * var(--size));border-radius:9px;background:rgba(127,127,127,.25);opacity:0;transition:opacity .3s}
+#list .ln::before{content:"";position:absolute;left:0;top:18%;bottom:18%;width:calc(.55 * var(--u) * var(--size));border-radius:10px;background:rgba(127,127,127,.25);opacity:0;transition:opacity .3s}
 #list .ln.cur::before{opacity:1;background:linear-gradient(180deg,var(--fill) var(--lp,0%),rgba(127,127,127,.25) var(--lp,0%))}
 /* 間奏：下一句前面倒數 */
 #list .ln .cdn{display:inline-block;min-width:1.6em;margin-right:.35em;padding:0 .35em;border-radius:.4em;background:var(--fill);color:var(--bg);font-size:.62em;text-align:center;vertical-align:.18em;font-variant-numeric:tabular-nums}
@@ -188,22 +188,23 @@ body.face-board #list{display:none!important}
 #list .gap{font:700 calc(2.2 * var(--u) * var(--size)) var(--font);color:var(--dim);padding:calc(.5 * var(--u) * var(--size)) 0 calc(.5 * var(--u) * var(--size)) calc(2.2 * var(--u) * var(--size))}
 /* 上排：直播中要一眼看清楚、一下點到 (按鈕高 30px、字 13px；歌名、時間字也大一點、亮一點) */
 #top{padding:10px 16px;font-size:14px;color:color-mix(in srgb,var(--fg) 68%,transparent)}
-#top :is(#modebtn,#facebtn,#viewbtn,#findbtn,#alignbtn,#pin){height:30px;padding:0 12px;border-radius:15px;font-size:13px}
+#top :is(#modebtn,#facebtn,#viewbtn,#findbtn,#alignbtn,#pin){height:30px;padding:0 12px;border-radius:14px;font-size:13px}
 #pin{color:var(--fg)}
 #vol,#v-btn{height:30px}
-#v-btn{width:30px;font-size:15px}
+#v-btn{width:30px;font-size:14px}
 #v-range{width:84px}
 @media (min-height:191px){#wrap,#plain,#list,#board{top:52px}}
 #modemenu{top:48px}
+.ic{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-style:normal;font-weight:400;line-height:1;vertical-align:-1px}
 </style>
 </head>
 <body>
-<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="viewbtn" title="歌詞排法：多行 (整份歌詞慢慢往上滑，看得到前後好幾句) / 大字 (一次一句) (V)">☰ 多行</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (Ctrl + F 或 /)">🔍 歌詞</button><button id="alignbtn" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)。差一點點按 ← / → 微調這首">⏱ 對齊</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 / 恢復 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面，玩遊戲、開 OBS 時也看得到 (T)　·　F 全螢幕、B 淺色 / 深色、+ / − 字大小">📌 置頂</button></div>
+<div id="top"><button id="modebtn" title="今天開什麼台 (切換後點歌、看板、計數都會跟著換)">不在直播 ▾</button><span class="t" id="song">Hummi 直播看板</span><button id="facebtn" title="切換：歌詞 / 看板">看板</button><button id="viewbtn" title="歌詞排法：多行 (整份歌詞慢慢往上滑，看得到前後好幾句) / 大字 (一次一句) (V)"><i class="ic">&#xE8FD;</i> 多行</button><button id="findbtn" title="找歌詞：自動找到的不對，可以在這裡換一個 (Ctrl + F 或 /)"><i class="ic">&#xE721;</i> 歌詞</button><button id="alignbtn" title="歌詞太快 / 太慢：聽到一句開始唱時點那一句，整首對好，下次播這首也記得 (A)。差一點點按 ← / → 微調這首"><i class="ic">&#xE916;</i> 對齊</button><span class="k" id="clock"></span><span id="vol"><button id="v-btn" title="音樂音量：按一下暫時壓低 / 恢復 (Ctrl + Alt + M)">&#xE995;</button><input type="range" id="v-range" min="0" max="100" step="1" value="50" title="音樂音量"></span><button id="pin" title="讓直播看板浮在所有視窗上面，玩遊戲、開 OBS 時也看得到 (T)　·　F 全螢幕、B 淺色 / 深色、+ / − 字大小"><i class="ic">&#xE718;</i> 置頂</button></div>
 <div id="modemenu">
-  <button data-m="sing"><b>🎤 唱歌台</b><small>唱歌時顯示歌詞，休息時是點唱看板</small></button>
-  <button data-m="chat"><b>💬 聊天台</b><small>看板為主，點播可以開關</small></button>
-  <button data-m="draw"><b>🎨 畫畫台</b><small>播歌給大家聽，點播可以開關</small></button>
-  <button data-m="game"><b>🎮 遊戲台</b><small>不開放點歌，只留正在播放</small></button>
+  <button data-m="sing"><b><i class="ic">&#xE720;</i> 唱歌台</b><small>唱歌時顯示歌詞，休息時是點唱看板</small></button>
+  <button data-m="chat"><b><i class="ic">&#xE8BD;</i> 聊天台</b><small>看板為主，點播可以開關</small></button>
+  <button data-m="draw"><b><i class="ic">&#xE790;</i> 畫畫台</b><small>播歌給大家聽，點播可以開關</small></button>
+  <button data-m="game"><b><i class="ic">&#xE7FC;</i> 遊戲台</b><small>不開放點歌，只留正在播放</small></button>
   <button data-m="off"><b>不在直播</b><small>只顯示歌詞 (提詞)</small></button>
 </div>
 <div id="strip"></div>
@@ -215,14 +216,14 @@ body.face-board #list{display:none!important}
   <div class="l" id="next"></div>
   <div class="l" id="next2"></div>
   <div id="msg"></div>
-  <button id="msg-find" hidden>🔍 找歌詞</button>
+  <button id="msg-find" hidden><i class="ic">&#xE721;</i> 找歌詞</button>
 </div>
 <div id="list"><div class="in" id="list-in"></div></div>
 <div id="plain"></div>
 <div id="bar"><i></i></div>
 <div id="help">＋ ／ − 或滾輪：字的大小　← →：歌詞早 / 晚 0.25 秒　F：找歌詞　A：對齊　V：多行 / 大字　L：亮 / 暗　T：置頂</div>
 <div id="fd" role="dialog" aria-label="找歌詞"><div class="box">
-  <header><button class="tab on" data-tab="search">🔍 搜尋</button><button class="tab" data-tab="paste">📋 貼上 / 匯入</button><button class="x" id="fd-x" aria-label="關閉">×</button></header>
+  <header><button class="tab on" data-tab="search"><i class="ic">&#xE721;</i> 搜尋</button><button class="tab" data-tab="paste"><i class="ic">&#xE77F;</i> 貼上 / 匯入</button><button class="x" id="fd-x" aria-label="關閉">×</button></header>
   <div class="body" data-pane="search">
     <div class="now" id="fd-now"><span id="fd-now-t"></span><button id="fd-reset" hidden title="不用手動選的，回到自動找到的歌詞">恢復自動</button></div>
     <form id="fd-form"><input id="fd-title" placeholder="歌名"><input id="fd-artist" placeholder="歌手 (可留空)"><button class="go" type="submit">搜尋</button></form>
@@ -457,7 +458,7 @@ function setMsg(s){
 
 
 // ───── 直播看板 ─────
-const MODES = {off: '不在直播', sing: '🎤 唱歌台', chat: '💬 聊天台', draw: '🎨 畫畫台', game: '🎮 遊戲台'};
+const MODES = {off: '不在直播', sing: '唱歌台', chat: '聊天台', draw: '畫畫台', game: '遊戲台'};
 let streamMode = 'off', q = null, asks = [], faceManual = null, lastPlayAt = 0, faceShown = '';
 const bdHue = s => [...(s || '?')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const bdAgo = t => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? '剛剛' : m < 60 ? `${m} 分鐘前` : `${Math.round(m / 60)} 小時前`; };
@@ -494,7 +495,7 @@ function updateFace(){
   const pend = q ? q.items.filter(i => i.status === 'pending').length : 0;
   const st = $('#strip');
   st.classList.toggle('show', f === 'lyrics' && pend > 0);
-  if (pend) st.textContent = `🙋 ${pend} 首點歌等你決定 · 點這裡看`;
+  if (pend) st.textContent = `${pend} 首點歌等你決定 · 點這裡看`;
   if (f !== faceShown){ faceShown = f; if (f === 'board') renderBoard(true); }
 }
 function renderBoard(force){
@@ -618,7 +619,7 @@ let pinned = false;
 try { pinned = localStorage.getItem('prompter.pin') === '1'; } catch {}
 function applyPin(){
   $('#pin').classList.toggle('on', pinned);
-  $('#pin').textContent = pinned ? '📌 已置頂' : '📌 置頂';
+  $('#pin').innerHTML = pinned ? '<i class="ic">&#xE841;</i> 已置頂' : '<i class="ic">&#xE718;</i> 置頂';
   window.pywebview?.api?.set_on_top?.(pinned);
 }
 function togglePin(){ pinned = !pinned; try { localStorage.setItem('prompter.pin', pinned ? '1' : '0'); } catch {} applyPin(); }
