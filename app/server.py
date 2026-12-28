@@ -62,6 +62,12 @@ CONFIG_PATH = DATA / "config.json"
 # 介面質感 (設計風格)
 LOOKS = ('glass', 'flat', 'fluent', 'material', 'neu', 'clay', 'bento', 'swiss', 'editorial', 'brutal', 'skeuo', 'y2k', 'crt', 'aurora', 'ink', 'liquid')
 
+def clean_accent(v):
+    v = v if isinstance(v, dict) else {}
+    color = str(v.get("color") or "")
+    return {"custom": bool(v.get("custom")), "color": color.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else "#ff8a5c"}
+
+
 DEFAULT_CONFIG = {
     "offset": 0.0,
     "notch": True,   # 螢幕頂端的小膠囊 (跟主視窗分開，一直都在)
@@ -69,7 +75,8 @@ DEFAULT_CONFIG = {
     "theme": "night",  # 主視窗風格：night 夜光 / dawn 晨霧 / mono 極簡 / neon 霓虹 / paper 紙本 / oasis 綠洲 / crimson 緋紅 /
     #                    cassette 卡帶 / vapor 蒸氣波 / ocean 深海 / sakura 櫻花 / matcha 抹茶
     "ui_look": "glass",   # 介面質感 (設計風格)：見 LOOKS
-    "cover_accent": True,  # 主題色跟著封面最鮮豔的顏色
+    "cover_accent": True,  # 重點色跟著封面最鮮豔的顏色
+    "accent": {"custom": False, "color": "#ff8a5c"},  # 沒有跟著封面時：custom = 用自己選的顏色，不然用配色原本的
     "time_tint": True,     # 時間感知配色：晚上加一層很淡的暖色、稍微調暗
     "ui_sound": False,     # 操作時很輕的「咔」聲 (預設關：直播時 OBS 會錄到桌面聲音)
     "layout": "classic",  # 主視窗版面：classic 經典 / mirror 鏡像 / center 置中 / immersive 沉浸 / vinyl 唱片 / deck 3D 唱盤 / bento 便當格 / editorial 雜誌 / stack 卡片堆疊 / sidebar 側邊欄 / sheet 底部抽屜
@@ -194,6 +201,7 @@ def load_config():
                        "notch": gm.get("notch") if gm.get("notch") in ("show", "alerts", "hide") else "alerts"}
         cfg["net_alert"] = bool(saved.get("net_alert", True))
         cfg["cover_accent"] = bool(saved.get("cover_accent", True))
+        cfg["accent"] = clean_accent(saved.get("accent"))
         cfg["time_tint"] = bool(saved.get("time_tint", True))
         cfg["ui_sound"] = bool(saved.get("ui_sound", False))
         cfg["ui_look"] = saved.get("ui_look") if saved.get("ui_look") in LOOKS else "glass"
@@ -3487,6 +3495,9 @@ async def handle_msg(d, ws):
         save_config()
     elif d.get("type") == "lyr_style" and d.get("value") in ('flow', 'clear', 'center', 'spot', 'karaoke', 'type', 'pop', 'space'):
         config["lyr_style"] = d["value"]
+        config_changed()
+    elif d.get("type") == "accent":
+        config["accent"] = clean_accent(d)
         config_changed()
     elif d.get("type") in ("cover_accent", "ui_sound", "time_tint"):
         config[d["type"]] = bool(d.get("value"))
