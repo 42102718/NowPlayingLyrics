@@ -1,6 +1,8 @@
-// Hummi 介紹頁：一鏡到底。唱盤 → 唱針 → 桌上的螢幕 → 螢幕裡的 Hummi → 退回晚上的房間。
+// Hummi 介紹頁：一鏡到底。唱盤 → 唱針 → 鑽進溝槽 → 桌上的螢幕 → 螢幕裡的 Hummi → 晚上的房間 → 桌上的手機 → 下雨的窗。
 // 整頁共用一首歌：唱盤、膠囊、歌詞、浮動歌詞、舞台都看同一個播放位置。
 import { makeSea } from '/sea.js';
+import { makeGroove } from '/groove.js';
+import { makeGlass } from '/glass.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const REPO = '42102718/NowPlayingLyrics';
@@ -78,46 +80,67 @@ sndBtn.onclick = () => sound(!Snd.on);
 // ───── 鏡頭：捲動多少 = 走到哪 (單位：幾個螢幕高) ─────
 const cap = $('#cap'), ln = $('.ln', cap), big = $('#big'), st = $('#st'), fl = $('#float'), seekEl = $('.seek input'), root = document.body;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); }, mix = (a, b, k) => a + (b - a) * k;
-const Y = {lyr: [1.5, 2.45], full: 4.35, game: [5.35, 6], sty: [6.85, 7.5], live: [8.35, 8.95], out: 9.75, wide: 11.4}, NA = 108, NN = 48, small = Math.min(innerWidth, innerHeight) < 700;
+const Y = {lyr: [1.5, 2.45], full: 4.35, game: [5.35, 6], sty: [6.85, 7.5], live: [8.35, 8.95], out: 9.75, wide: 11.4}, NA = 108, NN = 48, NP = 44, small = Math.min(innerWidth, innerHeight) < 700;
+// 鑽溝槽時房間的鏡頭停著，所以後面整段往後推 1.7；到了晚上的房間再接手機和窗戶
+const DIVE = [2.35, 4.05], END = 18.5, NIGHT = {push: [13.1, 14.25], back: [15.15, 16.05]}, room = y => Math.min(Y.wide, y < DIVE[0] ? y : y < DIVE[1] ? DIVE[0] : y - DIVE[1] + DIVE[0]);
+const ph = $('#ph'), dive = $('#dive'), glass = $('#glass'), rows = $$('.five li'), PHW = 360, PHH = 791;
 const reel = $('#reel'), rx = reel.getContext('2d', {alpha: false}), deckEl = $('#cover-wrap'), desk = $('#desk'), film = $('#film'), layCap = $('.l-cap'), layGame = $('.l-game'), laySty = $('.l-sty'), layLive = $('.l-live'), win = $('.mainwin'), slats = $$('.slat');
 let VW = 0, VH = 0, ys = 0, scene = 'top', capHold = false, deckOK = false, deckRect = null, corners = null, drawn = -1, drawnSong = -1, heard = 0, lastT = performance.now(), hi = {};
 const Frames = (() => {   // 先抓骨架 (每 6 格一張)，再補齊；只留附近幾格解開的圖
-  const blob = new Map(), bmp = new Map(), busy = new Set(), order = []; for (const st of [6, 3, 1]) for (let i = 0; i < NA + NN; i++) if (i % st === 0 && !order.includes(i)) order.push(i);
-  const url = i => i < NA ? `/film/a/${String(i).padStart(3, '0')}.avif` : `/film/n/${String(i - NA).padStart(3, '0')}.avif`; let run = 0;
+  const blob = new Map(), bmp = new Map(), busy = new Set(), order = []; for (const st of [6, 3, 1]) for (let i = 0; i < NA + NN + NP; i++) if (i % st === 0 && !order.includes(i)) order.push(i);
+  const url = i => i < NA ? `/film/a/${String(i).padStart(3, '0')}.avif` : i < NA + NN ? `/film/n/${String(i - NA).padStart(3, '0')}.avif` : `/film/p/${String(i - NA - NN).padStart(3, '0')}.avif`; let run = 0;
   const next = async () => { const i = order.shift(); if (i === undefined) return; try { blob.set(i, await (await fetch(url(i))).blob()); } catch {} next(); };
   const dec = async i => { if (bmp.has(i) || busy.has(i) || !blob.has(i) || busy.size > 3) return; busy.add(i); try { bmp.set(i, await createImageBitmap(blob.get(i), small ? {resizeWidth: 1280, resizeQuality: 'medium'} : undefined)); } catch {} busy.delete(i); };
   return {start(){ if (!run++) for (let k = 0; k < 6; k++) next(); }, first(i){ order.splice(order.indexOf(i), 1); order.unshift(i); }, count: () => blob.size,
     get(i, dir){ for (const k of [0, 1, 2, 3, 4, 5, 6, -1, -2]) dec(i + k * (dir < 0 ? -1 : 1)); if (bmp.size > 26) for (const [k, b] of bmp) if (Math.abs(k - i) > 10){ b.close(); bmp.delete(k); if (bmp.size <= 20) break; }
-      const lo = i < NA ? 0 : NA, up = i < NA ? NA : NA + NN; for (let d = 0; d < 12; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up && bmp.has(j)) return [j, bmp.get(j)]; for (let d = 1; d < 7; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up) dec(j); return null; }}; })();
+      const lo = i < NA ? 0 : i < NA + NN ? NA : NA + NN, up = i < NA ? NA : i < NA + NN ? NA + NN : NA + NN + NP; for (let d = 0; d < 12; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up && bmp.has(j)) return [j, bmp.get(j)]; for (let d = 1; d < 7; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up) dec(j); return null; }}; })();
 const cover = fx => { const s = Math.max(VW / 3, VH / 2), w = s * 3, h = s * 2; return [clamp(VW / 2 - fx * w, VW - w, 0), (VH - h) / 2, w, h]; };
 function solve(w, h, x, y, q){   // 把 (x,y,w,h) 的方框貼到四個角：投影矩陣
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, D = dx1 * dy2 - dx2 * dy1, g = (sx * dy2 - dx2 * sy) / D, k = (dx1 * sy - sx * dy1) / D;
   const a = (x1 - x0 + g * x1) / w, d = (y1 - y0 + g * y1) / w, b = (x3 - x0 + k * x3) / h, e = (y3 - y0 + k * y3) / h, G = g / w, K = k / h;
   return `matrix3d(${a},${d},0,${G},${b},${e},0,${K},0,0,1,0,${x0 - a * x - b * y},${y0 - d * x - e * y},0,${1 - G * x - K * y})`; }
 const quad = (c, r) => c.map(([u, v]) => [r[0] + u * r[2], r[1] + (1 - v) * r[3]]), covers = q => q[0][0] <= 0 && q[0][1] <= 0 && q[2][0] >= VW && q[2][1] >= VH && q[1][0] >= VW && q[3][0] <= 0;
-let lastDraw = '';
-function camera(y, dy){ const dir = Math.sign(dy);
+let lastDraw = '', monQ = null, phQ = null;
+function camera(y, dy, Y0){ const dir = Math.sign(dy);
   const inA = y < (Y.full + Y.out) / 2, full = y >= Y.full && y <= Y.out;
-  let idx, fx; if (inA){ const t = y < Y.lyr[0] ? clamp((y - .1) / (Y.lyr[0] - .1)) : y < Y.lyr[1] ? 1 : 1 + 2 * clamp((y - Y.lyr[1]) / (Y.full - Y.lyr[1])); idx = Math.round(t <= 1 ? t * 43 : 43 + (t - 1) * 32); fx = t <= 1 ? mix(.5, .72, ss(0, 1, t)) : mix(.72, .5, ss(1, 1.5, t)); if (VW > VH) fx = .5; }
-  else { const t = clamp((y - Y.out) / (Y.wide - Y.out)); idx = NA + Math.round(t * (NN - 1)); fx = VW > VH ? .5 : mix(.5, .3, ss(.2, 1, t)); }
+  let idx, fx, lift = 0; if (inA){ const t = y < Y.lyr[0] ? clamp((y - .1) / (Y.lyr[0] - .1)) : y < Y.lyr[1] ? 1 : 1 + 2 * clamp((y - Y.lyr[1]) / (Y.full - Y.lyr[1])); idx = Math.round(t <= 1 ? t * 43 : 43 + (t - 1) * 32); fx = t <= 1 ? mix(.5, .72, ss(0, 1, t)) : mix(.72, .5, ss(1, 1.5, t)); if (VW > VH) fx = .5; }
+  else { const t = clamp((y - Y.out) / (Y.wide - Y.out)); idx = NA + Math.round(t * (NN - 1)); fx = VW > VH ? .5 : mix(.5, .3, ss(.2, 1, t));
+    if (Y0 > NIGHT.push[0]){ const k = clamp((Y0 - NIGHT.push[0]) / (NIGHT.push[1] - NIGHT.push[0])) * (1 - clamp((Y0 - NIGHT.back[0]) / (NIGHT.back[1] - NIGHT.back[0]))), e = k * k * (3 - 2 * k); idx = NA + NN + Math.round(e * (NP - 1)); if (VW <= VH) { fx = mix(.3, .655, ss(0, .75, e)); lift = e * .115; } } }
   const got = Frames.get(idx, dir); let shown = idx;
-  const c = cover(fx); let r = c; if (inA && deckRect && y < 1.1){ const k = ss(.1, 1, y); r = c.map((v, i) => mix(deckRect[i], v, k)); }
-  if (!full && got){ shown = got[0]; let im = got[1]; const rest = Math.abs(dy) < .004; if (rest && shown === 43 && y >= Y.lyr[0] && y <= Y.lyr[1] && hi.a) im = hi.a; if (rest && shown === NA + NN - 1 && hi.n) im = hi.n;
+  const c = cover(fx); c[1] -= lift * VH; let r = c; if (inA && deckRect && y < 1.1){ const k = ss(.1, 1, y); r = c.map((v, i) => mix(deckRect[i], v, k)); }
+  if (!full && got){ shown = got[0]; let im = got[1]; const rest = Math.abs(dy) < .004; if (rest && shown === 43 && y >= Y.lyr[0] && y <= Y.lyr[1] && hi.a) im = hi.a; if (rest && (shown === NA + NN - 1 || shown === NA + NN) && hi.n) im = hi.n; if (rest && shown === NA + NN + NP - 1 && hi.p) im = hi.p;
     const spin = im === hi.a && hi.spin, sf = spin ? Math.floor(((playing ? performance.now() - spinAt : 0) / 1800 * spin.n) % spin.n) : 0, key = [shown, im === got[1], r.map(Math.round), sf, reel.width].join(); if (key !== lastDraw){ lastDraw = key; const d = reel.width / VW; rx.imageSmoothingQuality = 'high';
-      if (r[0] > 0 || r[1] > 0){ rx.fillStyle = '#0a0503'; rx.fillRect(0, 0, reel.width, reel.height); } rx.drawImage(im, r[0] * d, r[1] * d, r[2] * d, r[3] * d);
+      if (r[0] > 0 || r[1] > 0 || lift){ rx.fillStyle = '#0a0503'; rx.fillRect(0, 0, reel.width, reel.height); } rx.drawImage(im, r[0] * d, r[1] * d, r[2] * d, r[3] * d);
       if (spin){ const b = spin.box; rx.drawImage(spin.cut[sf], (r[0] + b[0] * r[2]) * d, (r[1] + b[1] * r[3]) * d, b[2] * r[2] * d, b[3] * r[3] * d); } } }
   // 螢幕裡的東西貼到照片裡那台螢幕上；推到底就是整個視窗
-  const on = y > 2.9; desk.style.display = on && corners ? '' : 'none'; desk.classList.toggle('full', full);
+  if (shown >= NA && corners && !full){ const j = shown - NA, q = quad(j < NN ? corners.nq[j] : corners.pq[j - NN], r); phQ = q; ph.style.display = ''; ph.style.transform = solve(PHW, PHH, 0, 0, q); } else ph.style.display = 'none';
+  let on = y > 2.9; if (on && corners && shown >= NA + NN){ const c0 = corners.p[shown - NA - NN]; on = c0.every(v => v[2] > .25 && v[0] < 3) && c0.some(v => v[0] < 1.05); } desk.style.display = on && corners ? '' : 'none'; desk.classList.toggle('full', full);
   if (on && corners){ if (full){ desk.style.transform = ''; desk.style.clipPath = ''; desk.style.filter = ''; return; }
-    const cs = shown < NA ? corners.a : corners.n, j = shown < NA ? shown : shown - NA, q = quad(cs[j], r); let e = 0;
-    if (shown < NA){ let k = 107; while (k > 44 && covers(quad(cs[k], c))) k--; e = ss(k + 1, 107, j); } else { let k = 0; while (k < NN && covers(quad(cs[k], c))) k++; e = 1 - ss(0, k, j); }
+    const inP = shown >= NA + NN, cs = shown < NA ? corners.a : inP ? corners.p : corners.n, j = shown < NA ? shown : inP ? shown - NA - NN : shown - NA, q = quad(cs[j], r); let e = 0; monQ = q;
+    if (shown < NA){ let k = 107; while (k > 44 && covers(quad(cs[k], c))) k--; e = ss(k + 1, 107, j); } else if (!inP){ let k = 0; while (k < NN && covers(quad(cs[k], c))) k++; e = 1 - ss(0, k, j); }
     const V = [[0, 0], [VW, 0], [VW, VH], [0, VH]], p = q.map((a, i) => [mix(a[0], V[i][0], e), mix(a[1], V[i][1], e)]), w = mix(Math.min(VW, VH * 1.6), VW, e), h = mix(Math.min(VH, VW / 1.6), VH, e), x = (VW - w) / 2, yy = (VH - h) / 2;
     desk.style.transform = solve(w, h, x, yy, p); desk.style.clipPath = `inset(${yy}px ${x}px)`; desk.style.filter = shown < NA ? `brightness(${mix(.8, 1, e)})` : `brightness(${mix(.92, 1, e)})`; }
 }
 let spinAt = 0;
 const show = (el, o) => { el.classList.toggle('on', o > .01); el.style.opacity = o; };
-function stage(y){
-  show($('.t-top'), 1 - ss(.12, .5, y)); show($('.t-lyr'), ss(1.2, 1.55, y) * (1 - ss(2.35, 2.65, y))); show($('.t-get'), ss(10.9, 11.4, y)); $('.shade').style.opacity = Math.max(1 - ss(.2, .6, y), ss(1, 1.5, y) * (1 - ss(2.4, 2.9, y)), ss(10.8, 11.4, y) * .8);
+function snap(i){   // 窗戶那一站：把房間 (連螢幕上的歌詞) 畫成一張圖，讓雨滴去折射
+  const k = Math.min(1, 1600 / reel.width), c = snap.c ||= document.createElement('canvas'), x = c.getContext('2d'); c.width = reel.width * k; c.height = reel.height * k; x.drawImage(reel, 0, 0, c.width, c.height);
+  if (monQ){ const s = c.width / VW, [a, b, , d] = monQ.map(p => [p[0] * s, p[1] * s]); x.setTransform((b[0] - a[0]) / 1600, (b[1] - a[1]) / 1600, (d[0] - a[0]) / 1000, (d[1] - a[1]) / 1000, a[0], a[1]); x.fillStyle = '#5b3a24'; x.fillRect(0, 0, 1600, 1000); const im = $('.back'); if (im.complete){ x.globalAlpha = .4; x.filter = 'blur(14px)'; x.drawImage(im, 0, 200, 720, 450, 0, 0, 1600, 1000); x.filter = 'none'; x.globalAlpha = 1; }
+    x.fillStyle = '#fff3e6'; x.textAlign = 'center'; x.font = '700 124px "Chiron Hei HK",sans-serif'; x.fillText(SONGS[song].lines[i], 800, 440, 1480); }
+  if (phQ){ const s = c.width / VW, [a, b, , d] = phQ.map(p => [p[0] * s, p[1] * s]), im = $('.ph-art'); x.setTransform((b[0] - a[0]) / PHW, (b[1] - a[1]) / PHW, (d[0] - a[0]) / PHH, (d[1] - a[1]) / PHH, a[0], a[1]); x.fillStyle = '#4a2c1b'; x.fillRect(0, 0, PHW, PHH); if (im.complete) x.drawImage(im, 26, 85, 308, 308); } return c; }
+let groove, G, rmode = 'kana'; const mk = (f, ...a) => { try { return f(...a); } catch (e){ console.warn('[site] 3D', e); return null; } };   // 閒下來才準備；先捲到就當場準備
+const readyGroove = () => { if (groove === undefined){ groove = mk(makeGroove, $('#gv')); groove?.(performance.now(), 0, 0, false); } }, readyGlass = () => { if (G === undefined){ G = mk(makeGlass, glass, $('.t-rain')); G?.mode(rmode); } };
+function extra(y, now, beat, i){
+  if (y > 1.4) readyGroove(); if (y > 13) readyGlass();
+  const d = ss(2.5, 2.8, y) * (1 - ss(3.95, 4.2, y)), on = d > .01; dive.style.display = on ? '' : 'none'; dive.style.opacity = d;
+  const z = y < 3.4 ? 1 + 2.4 * ss(2.1, 2.8, y) : 1 + 1.4 * (1 - ss(3.9, 4.6, y)); if (z > 1.001){ const c = cover(VW > VH ? .5 : .72); reel.style.transformOrigin = `${c[0] + .81 * c[2]}px ${c[1] + .59 * c[3]}px`; reel.style.transform = `scale(${z})`; } else reel.style.transform = '';
+  if (on){ groove?.(now, clamp((y - 2.6) / 1.3), beat, playing); const m = ss(2.98, 3.4, y), a = ss(2.7, 2.85, y); rows.forEach((e, j) => { const k = j - 2, ok = j === 2, w = VW > VH ? 1 : .45; e.style.opacity = a * (ok ? mix(.62, 1, m) : .55 * (1 - ss(.45, 1, m))); e.style.transform = `translate(-50%,-50%) translate(${k * w * 7 * (1 - m) * (j % 2 ? -1 : 1)}vw,${k * 10.5 * (1 - m)}svh) scale(${ok ? mix(.62, 1, m) : mix(.62, .5, m)})`; }); }
+  show($('.t-grv'), ss(2.85, 3.1, y) * (1 - ss(3.8, 3.98, y))); show($('.t-ph'), ss(13.8, 14.2, y) * (1 - ss(15.15, 15.4, y))); show($('.t-rain'), ss(16.35, 16.7, y) * (1 - ss(17.55, 17.8, y))); show($('.t-get'), ss(18, 18.4, y));
+  ph.style.pointerEvents = y > 14 && y < 15.2 ? 'auto' : 'none';
+  const g = ss(15.95, 16.2, y); glass.style.display = g > 0 ? '' : 'none'; glass.style.opacity = g; if (g > 0 && G){ const key = [lastDraw, song, i].join('|'); G.draw(now, {fog: ss(16, 16.55, y) * (1 - ss(17.65, 18.2, y)), write: ss(16.4, 16.6, y) * (1 - ss(17.5, 17.75, y)), src: key === extra.k ? snap.c : snap(i), key, VW, VH}); extra.k = key; }
+}
+function stage(y, Y0){
+  show($('.t-top'), 1 - ss(.12, .5, y)); show($('.t-lyr'), ss(1.2, 1.55, y) * (1 - ss(2.1, 2.3, Y0))); $('.shade').style.opacity = Math.max(1 - ss(.2, .6, y), ss(1, 1.5, y) * (1 - ss(2.1, 2.3, Y0)), ss(18, 18.4, Y0) * .8, VW > VH ? 0 : ss(13.6, 14.1, Y0) * (1 - ss(15.15, 15.5, Y0)));
   deckEl.style.opacity = deckOK ? 1 - ss(.02, .1, y) : 0; deckEl.style.visibility = y > .12 ? 'hidden' : '';
   // 主視窗縮進膠囊
   const s = ss(4.45, 4.95, y), g = clamp((y - Y.game[0]) / (Y.game[1] - Y.game[0])), sl = clamp((y - Y.sty[0]) / (Y.sty[1] - Y.sty[0])), li = clamp((y - Y.live[0]) / (Y.live[1] - Y.live[0]));
@@ -128,7 +151,7 @@ function stage(y){
   { const o = ss(.75, 1, sl) * (1 - ss(0, .2, li)); laySty.style.setProperty('--s', o); $('.l-sty .copy').style.opacity = o; }
   st.style.opacity = $('.l-live .copy').style.opacity = $('.chat').style.opacity = ss(.4, .9, li); $$('.l-live .copy, .chat').forEach(x => x.style.opacity = Math.min(x.style.opacity, 1 - ss(9.7, 9.9, y)));
   const hold = y > 4.85 && y < Y.game[0]; if (hold !== capHold){ capHold = hold; cap.classList.toggle('big', hold); open(cap.matches(':hover')); }
-  const S = y < 1 ? 'top' : y < 3.4 ? 'lyrics' : y < 5.7 ? 'capsule' : y < 7.2 ? 'game' : y < 8.7 ? 'styles' : y < 10.4 ? 'live' : 'get'; if (S !== scene){ scene = S; $$('.go a').forEach(a => a.classList.toggle('at', a.hash === '#' + S)); }
+  const S = Y0 < 1 ? 'top' : Y0 < 2.4 ? 'lyrics' : Y0 < 4.6 ? 'groove' : y < 5.7 ? 'capsule' : y < 7.2 ? 'game' : y < 8.7 ? 'styles' : Y0 < 12.4 ? 'live' : Y0 < 15.7 ? 'phone' : Y0 < 17.8 ? 'rain' : 'get'; if (S !== scene){ scene = S; $$('.go a').forEach(a => a.classList.toggle('at', a.hash === '#' + S)); }
 }
 function size(){ VW = innerWidth; VH = $('.view').clientHeight; const d = Math.min(devicePixelRatio, 2); reel.width = VW * d; reel.height = VH * d; lastDraw = ''; readDeck(); }
 function readDeck(){ const v = window.hummiDeckStats?._s()?.camera?.view; deckRect = v?.enabled ? [-v.offsetX, 0, v.fullWidth, 0] : null; if (deckRect){ const h = v.fullWidth * 2 / 3; deckRect[1] = -v.offsetY + v.fullHeight / 2 - h / 2; deckRect[3] = h; } }
@@ -145,21 +168,21 @@ function drawLine(i){ const L = SONGS[song].lines; ln.textContent = L[i]; $('b',
 let sea = null; try { sea = makeSea($('#sea'), layGame, {ring(n){ Snd.pluck([72, 74, 76, 79, 81, 84, 81, 79, 76, 74][n % 10]); $('.rings').textContent = `穿過 ${n} 個光環`; }, hud(a, n, m){ $('.alt').textContent = `高度 ${a} 公尺`; const r = $('.ret'); r.style.opacity = m ? .85 : 0; if (m) r.style.transform = `translate(${m[0] * VW}px,${m[1] * VH}px)`; }}); } catch (e){ console.warn('[site] 海面', e); }
 function loop(now){
   const dt = Math.min(.1, (now - lastT) / 1000), p = pos(), i = lineNow(); if (playing && p >= DUR) skip(1); if (playing) heard += dt; lastT = now;
-  const ty = clamp(-film.getBoundingClientRect().top / VH, 0, 11.6), d = ty - ys; ys = calm || Math.abs(d) < .0006 ? ty : ys + d * (1 - Math.exp(-dt * 11));
-  camera(ys, d); stage(ys);
+  const ty = clamp(-film.getBoundingClientRect().top / VH, 0, END), d = ty - ys; ys = calm || Math.abs(d) < .0006 ? ty : ys + d * (1 - Math.exp(-dt * 11));
+  const yr = room(ys), beat = playing && !calm ? (1 - (p % BEAT) / BEAT) ** 3 : 0; camera(yr, d, ys); stage(yr, ys); extra(ys, now, beat, i); if (scene === 'phone') phone(p);
   if (i !== drawn || song !== drawnSong){ drawn = i; drawnSong = song; drawLine(i); }
   if (scene === 'lyrics') $('.on button', big)?.style.setProperty('--p', `${clamp(((p + offset) % LINE) / (LINE * .72)) * 104}%`);
   if (cap.classList.contains('open')){ if (!seekEl.matches(':active')) seekEl.value = p / DUR * 1000; seekEl.style.setProperty('--p', p / DUR * 100 + '%'); $('.t0').textContent = fmt(p); $('.heard b').textContent = `${heard / 60 | 0} 分 ${heard % 60 | 0} 秒`; }
-  const beat = playing && !calm ? (1 - (p % BEAT) / BEAT) ** 3 : 0; if (layLive.classList.contains('on')) layLive.style.setProperty('--b', beat.toFixed(2)); if (sea && layGame.classList.contains('on') && !(calm && sea.once)){ sea(now, beat); sea.once = 1; }
+  if (layLive.classList.contains('on')) layLive.style.setProperty('--b', beat.toFixed(2)); if (sea && layGame.classList.contains('on') && !(calm && sea.once)){ sea(now, beat); sea.once = 1; }
   requestAnimationFrame(loop);
 }
 // 方向鍵：直接走到下一站
-const STOP = [0, 1.8, 4.95, 6.3, 7.8, 9.3, 11.6]; let go = 0;
+const STOP = [0, 1.8, 3.5, 6.65, 8, 9.5, 11, 14.65, 17.1, 18.5]; let go = 0;
 const glide = y1 => { const y0 = scrollY / VH, t0 = performance.now(), T = clamp(Math.abs(y1 - y0) * 620, 700, 2600), id = ++go; const f = n => { if (id !== go) return; const k = clamp((n - t0) / T), e = k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2; scrollTo(0, mix(y0, y1, e) * VH); if (k < 1) requestAnimationFrame(f); }; calm ? scrollTo(0, y1 * VH) : requestAnimationFrame(f); };
 ['wheel', 'touchstart', 'pointerdown'].forEach(n => addEventListener(n, () => go++, {passive: true, capture: true}));
-const PLACE = {top: 0, lyrics: 1.8, capsule: 4.95, game: 6.3, styles: 7.8, live: 9.3, get: 11.6}, goTo = id => id in PLACE ? glide(PLACE[id]) : document.getElementById(id)?.scrollIntoView({behavior: 'smooth'});
+const PLACE = {top: 0, lyrics: 1.8, groove: 3.5, capsule: 6.65, game: 8, styles: 9.5, live: 11, phone: 14.65, rain: 17.1, get: END}, goTo = id => id in PLACE ? glide(PLACE[id]) : document.getElementById(id)?.scrollIntoView({behavior: 'smooth'});
 $$('a[href^="#"]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); goTo(a.hash.slice(1)); }));
-addEventListener('keydown', e => { if (e.target.closest('input,#float,summary') || e.ctrlKey || e.altKey || e.metaKey) return; const d = {ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1}[e.key], y = scrollY / VH; if (!d || (y > 11.55 && (d > 0 || y > 11.8))) return;
+addEventListener('keydown', e => { if (e.target.closest('input,#float,summary') || e.ctrlKey || e.altKey || e.metaKey) return; const d = {ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1}[e.key], y = scrollY / VH; if (!d || (y > END - .05 && (d > 0 || y > END + .2))) return;
   const n = d > 0 ? STOP.find(s => s > y + .05) : STOP.findLast(s => s < y - .05); if (n !== undefined){ e.preventDefault(); glide(n); } });
 
 // ───── 膠囊 ─────
@@ -195,8 +218,17 @@ const off = $('#off'); const setOff = () => { offset = off.value / 10; off.style
 // ───── 風格：點一個就展開 ─────
 slats.forEach(b => { const f = () => slats.forEach(x => x.classList.toggle('on', x === b)); b.onclick = f; b.onpointerenter = e => { if (e.pointerType === 'mouse') f(); }; });
 
+// ───── 桌上的手機、窗上的字 ─────
+const five = ['[00:12.00] 唱到哪裡它跟到哪裡', '唱到哪里，它跟到哪里', '唱到哪裡，它跟到哪裡', '唱到那裡 它跟到那裡', '唱到哪裡，它跟到…']; rows.forEach((e, i) => e.textContent = five[i]);
+const phSeek = $('.ph-seek'), phOl = $('.ph-l ol'), phT = $('.ph-t'), phTabs = $$('#ph nav button'), phP = $$('.ph-p'), phVol = $('.ph-vol input'); let phLine = -1, phSong = -1;
+phTabs.forEach((b, i) => b.onclick = () => { phTabs.forEach((x, j) => x.classList.toggle('on', i === j)); phP.forEach((x, j) => x.classList.toggle('on', i === j)); });
+phSeek.oninput = () => seek(phSeek.value / 1000 * DUR); phVol.oninput = () => { vol = phVol.value / 100; phVol.style.setProperty('--p', phVol.value + '%'); if (!Snd.on) sound(true); else Snd.vol(); }; phVol.style.setProperty('--p', '70%');
+function phone(p){ const i = lineNow(); if (song !== phSong){ phSong = song; phLine = -1; $('.ti2').textContent = SONGS[song].title; $('.ph-top time').textContent = new Date().toLocaleTimeString('zh-TW', {hour: '2-digit', minute: '2-digit', hour12: false}); phOl.replaceChildren(...SONGS[song].lines.map((t, j) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = t; b.onclick = () => { seek(j * LINE - offset); if (!playing) toggle(); }; li.append(b); return li; })); }
+  if (i !== phLine){ phLine = i; [...phOl.children].forEach((e, j) => e.className = j === i ? 'on' : ''); } if (!phSeek.matches(':active')) phSeek.value = p / DUR * 1000; phSeek.style.setProperty('--p', p / DUR * 100 + '%'); phT.firstElementChild.textContent = fmt(p); }
+$$('.t-rain .fx button').forEach(b => b.onclick = () => { if (b.dataset.r === 'next') return G?.next(); $$('.t-rain .fx button').forEach(x => x.classList.toggle('on', x === b)); G?.mode(rmode = b.dataset.r); });
+
 // ───── 舞台和聊天室 ─────
-$$('.fx button').forEach(b => b.onclick = () => { $$('.fx button').forEach(x => x.classList.toggle('on', x === b)); st.dataset.fx = b.dataset.fx; drawLine(lineNow()); });
+$$('.l-live .fx button').forEach(b => b.onclick = () => { $$('.l-live .fx button').forEach(x => x.classList.toggle('on', x === b)); st.dataset.fx = b.dataset.fx; drawLine(lineNow()); });
 { const ol = $('.chat ol'), inp = $('.chat input'), say = (who, text, color, bot) => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = who; b.style.setProperty('--c', color); li.append(b, text); if (bot) li.className = 'bot'; ol.append(li); while (ol.children.length > 9) ol.firstChild.remove(); };
   const TALK = [['阿凱', '這首好舒服', '#9fdcf0'], ['Mori', '副歌要來了', '#ffb48a'], ['小滿', '跟著哼了哈哈', '#c8e6a0'], ['Rin', '字幕也太好看', '#e6b0e0'], ['阿凱', '下一首！', '#9fdcf0'], ['豆漿', '剛下班，來聽歌', '#ffe08a']]; let i = 0;
   const next = () => say(...TALK[i++ % TALK.length]); next(); next(); setInterval(() => { if (scene === 'live' && !document.hidden) next(); }, 3600);
@@ -232,9 +264,9 @@ if (matchMedia('(hover:none)').matches && innerWidth < 900) $$('.btn[data-dl]').
   b.onclick = async e => { e.preventDefault(); const url = location.origin + location.pathname; try { if (navigator.share) await navigator.share({title: document.title, url}); else { await navigator.clipboard.writeText(url); b.textContent = '網址複製好了'; } } catch {} }; });
 
 const img = async (u, o) => createImageBitmap(await (await fetch(u)).blob(), o);
-size(); ys = clamp(scrollY / VH, 0, 11.6); loadSong(); Frames.first(0); Frames.start(); requestAnimationFrame(loop);
-fetch('/film/corners.json').then(r => r.json()).then(async c => { corners = c; if (!small){ hi.a = await img('/film/hi-a.avif'); hi.n = await img('/film/hi-n.avif'); } else hi.a = await img('/film/a/043.avif'); const s = c.spin; if (s){ const im = await img('/film/spin.avif'), cut = await Promise.all(Array.from({length: s.n}, (_, i) => createImageBitmap(im, i % 6 * s.w, (i / 6 | 0) * s.h, s.w, s.h))); im.close(); hi.spin = {...s, cut}; }
-  for (const b of [hi.n, hi.a]) if (b) rx.drawImage(b, 0, 0, 1, 1); lastDraw = '';
-  setTimeout(() => { sea?.(performance.now(), 0); $$('#desk img').forEach(i => i.decode().catch(() => {})); }, 2500);   /* 先暖好，第一次捲到才不會頓 */ }).catch(e => console.warn('[site]', e));
+size(); ys = clamp(scrollY / VH, 0, END); loadSong(); Frames.first(0); Frames.start(); requestAnimationFrame(loop);
+fetch('/film/corners.json').then(r => r.json()).then(async c => { corners = c; if (!small){ hi.a = await img('/film/hi-a.avif'); hi.n = await img('/film/hi-n.avif'); hi.p = await img('/film/hi-p.avif'); } else hi.a = await img('/film/a/043.avif'); const s = c.spin; if (s){ const im = await img('/film/spin.avif'), cut = await Promise.all(Array.from({length: s.n}, (_, i) => createImageBitmap(im, i % 6 * s.w, (i / 6 | 0) * s.h, s.w, s.h))); im.close(); hi.spin = {...s, cut}; }
+  document.fonts.load('40px "Zen Kurenaido"', '雨夜歌'); document.fonts.load('40px "Nanum Pen Script"', '창밖'); for (const b of [hi.n, hi.p, hi.a]) if (b) rx.drawImage(b, 0, 0, 1, 1); lastDraw = '';
+  setTimeout(() => { sea?.(performance.now(), 0); setTimeout(readyGroove, 900); setTimeout(readyGlass, 2200); $$('#desk img').forEach(i => i.decode().catch(() => {})); }, 2500);   /* 先暖好，第一次捲到才不會頓 */ }).catch(e => console.warn('[site]', e));
 if (location.hash) setTimeout(() => scrollTo(0, (PLACE[location.hash.slice(1)] ?? 0) * VH), 60);
 startDeck();

@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#0b0706">
 <link rel="icon" href="/img/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+Hei+HK:wght@350..700&family=Chiron+Sung+HK:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+Hei+HK:wght@350..700&family=Chiron+Sung+HK:wght@400..600&family=Nanum+Pen+Script&family=Zen+Kurenaido&display=swap">
 <link rel="preload" as="image" href="/film/a/000.avif">
 <link rel="stylesheet" href="/style.css">
 <script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
@@ -32,12 +32,12 @@
       <section class="pg" aria-label="今天聽了"><div class="heard"><b>0 分 0 秒</b><span>你在這頁聽了這麼久</span></div></section>
     </div>
     <div class="dots" role="tablist"><button class="on" aria-label="正在播放"></button><button aria-label="時間"></button><button aria-label="月曆"></button><button aria-label="今天聽了"></button></div>
-    <div class="go"><a href="#lyrics">歌詞</a><a href="#capsule">膠囊</a><a href="#game">遊戲</a><a href="#styles">風格</a><a href="#live">開台</a><a href="#get" class="dl">下載</a></div>
+    <div class="go"><a href="#lyrics">歌詞</a><a href="#capsule">膠囊</a><a href="#game">遊戲</a><a href="#styles">風格</a><a href="#live">開台</a><a href="#phone">手機</a><a href="#get" class="dl">下載</a></div>
   </div>
 </nav>
 <main>
 <div id="film">
-  <i id="top" class="mk"></i><i id="lyrics" class="mk"></i><i id="capsule" class="mk"></i><i id="game" class="mk"></i><i id="styles" class="mk"></i><i id="live" class="mk"></i><i id="get" class="mk"></i>
+  <i id="top" class="mk"></i><i id="lyrics" class="mk"></i><i id="groove" class="mk"></i><i id="capsule" class="mk"></i><i id="game" class="mk"></i><i id="styles" class="mk"></i><i id="live" class="mk"></i><i id="phone" class="mk"></i><i id="rain" class="mk"></i><i id="get" class="mk"></i>
   <div class="view">
     <!-- 房間：第一格是會動的 3D 唱盤，往下滑換成同一個房間拍的鏡頭 -->
     <canvas id="reel"></canvas>
@@ -61,20 +61,37 @@
         <div class="copy"><h2>同一首歌，五種房間</h2><p>點一個換上。顏色跟著封面走，換歌時整個畫面一起換。</p></div></div>
     </div>
 
+    <!-- 桌上的手機：照真的遙控器做的，按了整頁跟著動 -->
+    <div id="ph"><div class="ph-in">
+      <img class="cv ph-bg" alt=""><div class="ph-top"><span><i></i>已連上電腦</span><time></time></div>
+      <section class="ph-p on"><img class="cv ph-art" alt="" draggable="false"><b class="ti2"></b><span class="ar">Hummi 示範曲</span>
+        <input class="ph-seek" type="range" min="0" max="1000" value="0" aria-label="播放進度"><div class="ph-t"><span class="t0">0:00</span><span class="t1">0:48</span></div>
+        <div class="ph-ct"><button data-act="prev" aria-label="上一首"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button><button data-act="play" class="pl" aria-label="播放或暫停"><svg viewBox="0 0 24 24" class="i-play"><path d="M7 4.5v15l12-7.5z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg></button><button data-act="next" aria-label="下一首"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button></div>
+        <label class="ph-vol"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/></svg><input type="range" min="0" max="100" value="70" aria-label="音量"></label></section>
+      <section class="ph-p ph-l"><ol></ol></section>
+      <nav><button class="on">播放</button><button>歌詞</button></nav>
+    </div></div>
+
+    <canvas id="glass"></canvas>
+    <div id="dive"><canvas id="gv"></canvas><ol class="five" aria-hidden="true"><li></li><li></li><li></li><li></li><li></li></ol></div>
+
     <!-- 房間裡的字 -->
     <div class="t t-top"><div class="l"><h1>跟著哼就好</h1><p>Spotify、YouTube Music 播到哪，Hummi 就把歌詞亮到哪。</p></div>
       <div class="r"><a class="btn" data-dl href="https://github.com/42102718/NowPlayingLyrics/releases/latest">下載 Hummi</a><p class="fine">Windows 10、11，免費，<span data-size>128 MB</span></p>
         <div class="tools"><button id="snd" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4.5v-15L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>開聲音</span></button><div class="light" role="group" aria-label="房間的光"><button data-l="morning">早晨</button><button data-l="day">白天</button><button data-l="dusk">傍晚</button><button data-l="night">晚上</button></div></div></div></div>
     <div class="t t-lyr"><div class="lyr" id="big" aria-label="示範歌詞"></div>
-      <div class="side"><h2>針走到哪，字就亮到哪</h2><p>五個歌詞庫一起找，自動轉成繁體；都找不到，AI 就在你的電腦上把這首歌聽寫下來。點任何一句，歌就從那裡唱。</p>
+      <div class="side"><h2>針走到哪，字就亮到哪</h2><p>點任何一句，歌就從那裡唱。字太早或太晚，拉一下就對上，下次播這首也記得。</p>
         <label class="nudge"><span>字太早或太晚</span><input id="off" type="range" min="-20" max="20" value="0"><output>剛好</output></label></div></div>
+    <div class="t t-grv"><div class="l"><h2>找五份，留對的那份</h2><p>五個歌詞庫同時找，核對歌名和歌手，自動轉成繁體。都找不到，AI 就在你的電腦上聽著歌寫出來。</p></div></div>
+    <div class="t t-ph"><div class="l"><h2><span>躺著，</span><span>也能換歌</span></h2><p>手機連同一個 Wi-Fi，掃一下 QR 碼就是遙控器。不用裝 App。按按看，這一頁的歌會跟著動。</p></div></div>
+    <div class="t t-rain"><div class="l"><h2>看不懂的歌，也唱得出來</h2><p>日文標上假名或羅馬拼音，韓文也有拼音，下面再加一行翻譯。</p></div>
+      <div class="fx" role="group" aria-label="讀音"><button data-r="kana" class="on">平假名</button><button data-r="roma">羅馬拼音</button><button data-r="next">換一句</button></div></div>
     <div class="t t-get"><h2>今晚，放一首歌試試</h2><div><a class="btn" data-dl href="https://github.com/42102718/NowPlayingLyrics/releases/latest">下載 Hummi</a><p class="fine"><span data-ver>最新版</span>，Windows 10、11，免費</p></div></div>
   </div>
 </div>
 
 <section id="more">
-  <dl class="use"><div><dt>手機當遙控器</dt><dd>同一個 Wi-Fi，掃 QR 碼就能切歌、調音量、看歌詞。</dd></div>
-    <div><dt>耳機快沒電會說</dt><dd>耳機、滑鼠、鍵盤、手把的電量都看得到，支援 30 多個牌子。</dd></div>
+  <dl class="use"><div><dt>耳機快沒電會說</dt><dd>耳機、滑鼠、鍵盤、手把的電量都看得到，支援 30 多個牌子。</dd></div>
     <div><dt>離開就暫停</dt><dd>鎖定電腦、拔掉耳機時停下來，回來接著播。</dd></div>
     <div><dt>記得一句就找得到</dt><dd>打一句歌詞，找出是哪首歌。</dd></div></dl>
   <div class="faq"><details><summary>安裝時 Windows 跳出警告</summary><p>Hummi 還沒有付費的數位簽章，所以會出現「Windows 已保護您的電腦」。點「其他資訊」，再點「仍要執行」。原始碼全部公開，可以自己檢查。</p></details>
