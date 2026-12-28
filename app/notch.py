@@ -676,7 +676,11 @@ class Notch:
                 ImageDraw.Draw(img).text((size / 2, size / 2), "♪", font=f, fill=(255, 255, 255, 230), anchor="mm")
                 self.covers[pk] = rounded(img, radius)
             return self.covers[pk]
-        img = rounded(im.resize((size, size), Image.LANCZOS).convert("RGBA"), radius)
+        img = im.resize((size, size), Image.LANCZOS).convert("RGBA")
+        lit = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        ImageDraw.Draw(lit).rounded_rectangle((0, 0, size - 1, size - 1), radius=radius, outline=(255, 255, 255, 34), width=max(1, self.d(0.8)))
+        img.alpha_composite(lit)
+        img = rounded(img, radius)
         if len(self.covers) > 16:
             self.covers.clear()
         self.covers[key] = img
@@ -776,8 +780,8 @@ class Notch:
             im.putalpha(ImageChops.multiply(im.getchannel("A"), m.resize((D, D), Image.LANCZOS)))
             c["deck"] = im
             sh = Image.new("L", (D, D), 0)  # 封面落在唱片上的影子
-            ImageDraw.Draw(sh).rectangle((0, 0, D // 2, D), fill=150)
-            c["shade"] = sh.filter(ImageFilter.GaussianBlur(self.d(5)))
+            ImageDraw.Draw(sh).rectangle((0, 0, D // 2 + self.d(3), D), fill=225)
+            c["shade"] = sh.filter(ImageFilter.GaussianBlur(self.d(6)))
         L = int(round(VINYL_RL * sc * 2)) + 2
         lab = self.cover(t, L, L // 2)
         ang = round(self.vy_ang * 2) / 2
@@ -814,8 +818,7 @@ class Notch:
         def at(c, luma):  # 不管封面多亮多暗，底都一樣深 (白字才清楚)
             y = max(1, 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2])
             return [min(luma * 2.6, v * luma / y) for v in c]
-        near, mid, far = at(vivid, 74), at(base, 40), at(base, 17)
-        gw, gh = 48, max(8, round(48 * h / w))
+        gw, gh = 64, max(8, round(64 * h / w))
         g = Image.new("RGB", (gw, gh))
         cx, cy = (BIGM + BIG / 2) / EXP_W * gw, (BIGM + BIG / 2) / EXP_W * gw
         px = []
@@ -823,8 +826,7 @@ class Notch:
             for x in range(gw):
                 q = min(1.0, math.hypot(x + .5 - cx, (y + .5 - cy) * 1.25) / gw * 1.02)
                 k = 0.5 - 0.5 * math.cos(math.pi * q)
-                a, b, u = (near, mid, k / 0.38) if k < 0.38 else (mid, far, (k - 0.38) / 0.62)
-                px.append(tuple(int(m + (n - m) * u) for m, n in zip(a, b)))
+                px.append(tuple(int(round(v)) for v in at([m + (n - m) * k for m, n in zip(vivid, base)], 17 + 57 * (1 - k) ** 1.7)))
         g.putdata(px)
         bg = g.resize((w, h), Image.BICUBIC)
         noise = Image.effect_noise((w, h), 2.4)  # 一點點顆粒：深色漸層才不會看到一圈一圈的色帶
@@ -1068,10 +1070,10 @@ class Notch:
             if k == "timer":
                 return self.px(320), self.px(PILL_H + 6)
             if k in ("net_off", "net_on"):
-                return self.px(250), self.px(PILL_H + 6)
+                return int(self.px(14 + 26 + 12 + ui_font("網路", self.d(13), 600).getlength("網路斷線了") / (self.d(100) / 100) + 20)), self.px(PILL_H + 6)
             if k in ("note", "alert"):
                 f, txt = fit(act.get("text") or "", self.d(13), self.d(460), 600)
-                return int(self.px(clamp(14 + 26 + 12 + f.getlength(txt) / SS + 18, 250, 540))), self.px(PILL_H + 6)
+                return int(self.px(clamp(14 + 26 + 12 + f.getlength(txt) / (self.d(100) / 100) + 20, 150, 540))), self.px(PILL_H + 6)
         side = 24 if self.opt("cat") else 19  # 右邊的貓 / 音量條
         if self.clock_mode(t, text):
             if not t:  # 沒在播：(睡覺的貓 +) 大時鐘 + 天氣 + 城市
@@ -1088,7 +1090,7 @@ class Notch:
             hm = time.strftime("%H:%M")
             extra = ui_font(hm, self.d(12), 600).getlength(hm) + self.d(19)
             wl = self.wx_len(12)
-            base += (extra + (wl + self.d(19) if wl else 0)) / self.d(1)
+            base += (extra + (wl + self.d(19) if wl else 0)) / (self.d(100) / 100)  # d(1) 會被取整，拿來除會多算一截空白
         font, body = fit(text, self.d(14), self.d(MAX_W - base), 600, min_size=self.d(12))
         return int(clamp(self.px(base) + font.getlength(body) / SS, self.px(MIN_W), self.px(MAX_W))), self.px(PILL_H)
 
@@ -1560,9 +1562,8 @@ class Notch:
         t = min(self.dot_w.setdefault("t", i), last)
         lab = names.get(self.card, "") if self.card != "main" else ""
         lfont = ui_font(lab, d(10), 600) if lab else None
-        lw = lfont.getlength(lab) + d(6) if lab else 0
         total = pitch * last + worm
-        x0 = (w - total - lw) / 2 + worm / 2  # 第一顆的中心；小圓點和頁名當成一組置中
+        x0 = (w - total) / 2 + worm / 2  # 第一顆的中心；小圓點永遠置中，頁名接在右邊 (換頁時圓點才不會左右跳)
         for n, k in enumerate(cs):
             cx = x0 + pitch * n
             dr.ellipse((cx - small / 2, y - small / 2, cx + small / 2, y + small / 2), fill=(255, 255, 255, 80))

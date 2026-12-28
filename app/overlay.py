@@ -93,8 +93,8 @@ SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
 
 FONT_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 FONT_FILES = {
-    "zh": ["msjhbd.ttc", "msyhbd.ttc", "segoeuib.ttf"],
-    "ja": ["YuGothB.ttc", "meiryob.ttc", "msjhbd.ttc"],
+    "zh": ["NotoSansTC-VF.ttf", "msjhbd.ttc", "msyhbd.ttc", "segoeuib.ttf"],  # Windows 11 內建 Noto；Windows 10 沒有就用正黑體
+    "ja": ["NotoSansJP-VF.ttf", "YuGothB.ttc", "meiryob.ttc", "msjhbd.ttc"],
     "ko": ["malgunbd.ttf", "msjhbd.ttc"],
 }
 _font_cache = {}
@@ -108,17 +108,20 @@ def ease(x):  # easeOutCubic
 CUSTOM_FONT = None  # fonts.get(...) \u7684\u7d50\u679c\uff1b\u7531 Overlay.layout() \u8a2d\u5b9a
 
 
-def _load_custom(info, size):
-    key = ("custom", info["path"], info["index"], size)
+def _set_weight(f, weight):
+    """可變字體 (例如 Noto Sans TC VF) 預設很細，調成要的粗細；一般字體不用動。"""
+    try:
+        axes = f.get_variation_axes()
+        f.set_variation_by_axes([weight if a.get("name") in (b"Weight", "Weight") else a["default"] for a in axes])
+    except Exception:
+        pass
+    return f
+
+
+def _load_custom(info, size, weight=700):
+    key = ("custom", info["path"], info["index"], size, weight)
     if key not in _font_cache:
-        f = ImageFont.truetype(info["path"], size, index=info["index"])
-        try:  # \u53ef\u8b8a\u5b57\u9ad4 (\u4f8b\u5982 Noto Sans TC VF) \u9810\u8a2d\u5f88\u7d30\uff0c\u8abf\u6210\u7c97\u9ad4
-            axes = f.get_variation_axes()
-            f.set_variation_by_axes([700 if a.get("name") in (b"Weight", "Weight") else a["default"]
-                                     for a in axes])
-        except Exception:
-            pass
-        _font_cache[key] = f
+        _font_cache[key] = _set_weight(ImageFont.truetype(info["path"], size, index=info["index"]), weight)
     return _font_cache[key]
 
 
@@ -174,11 +177,11 @@ def _default_path(lang):
     return None
 
 
-def _default_font(lang, size):
-    key = (lang, size)
+def _default_font(lang, size, weight=700):
+    key = (lang, size, weight)
     if key not in _font_cache:
         p = _default_path(lang)
-        _font_cache[key] = ImageFont.truetype(p, size) if p else ImageFont.load_default(size)
+        _font_cache[key] = _set_weight(ImageFont.truetype(p, size), weight) if p else ImageFont.load_default(size)
     return _font_cache[key]
 
 
@@ -193,7 +196,7 @@ def _symbol_font(size):
     return _font_cache[key]
 
 
-def pick_font(text, size):
+def pick_font(text, size, weight=700):
     """這行字用哪個字體：自選字體 → 預設字體 (依語言) → 符號字體，逐字挑「有這個字」的那個，
     有字缺的時候分段畫 (不會變方框)。"""
     lang = "ko" if any("\uac00" <= c <= "\ud7af" for c in text) else \
@@ -202,11 +205,11 @@ def pick_font(text, size):
     cf = CUSTOM_FONT
     if cf:
         try:
-            chain.append((_load_custom(cf, size), _cmap(cf)))
+            chain.append((_load_custom(cf, size, weight), _cmap(cf)))
         except Exception:
             pass
     dp = _default_path(lang)
-    chain.append((_default_font(lang, size), _cmap({"path": dp, "index": 0}) if dp else None))
+    chain.append((_default_font(lang, size, weight), _cmap({"path": dp, "index": 0}) if dp else None))
     sym = _symbol_font(size)
     if sym is not None:
         chain.append((sym, _cmap({"path": os.path.join(FONT_DIR, SYMBOL_FILE), "index": 0})))
@@ -260,32 +263,44 @@ def sung_color(accent):
     return int(r), int(g), int(b)
 
 
+def shade_color(accent):
+    """影子和背景板用的顏色：很深的專輯色 (比死黑自然，字跟背景像同一個光)。"""
+    if not accent:
+        return (8, 8, 14)
+    hi = max(1, *(int(v) for v in accent[:3]))
+    return tuple(int(5 + int(v) / hi * 17) for v in accent[:3])
+
+
 class TextLayer:
     """一行字預先畫好：陰影、暗色版、亮色版。每幀只做合成。"""
 
-    def __init__(self, text, size, max_w, bright=(255, 255, 255), dim_alpha=1.0, karaoke=False):
-        font = pick_font(text, size)
+    def __init__(self, text, size, max_w, bright=(255, 255, 255), dim_alpha=1.0, karaoke=False, weight=700, tint=(8, 8, 14), plate=0.0):
+        """tint：影子的顏色 (很深的專輯色，比純黑自然)；plate：背景板多深 (0~1)，板子越深，細邊和影子就越輕。"""
+        font = pick_font(text, size, weight)
         w = font.getlength(text)
         if w > max_w and w > 0:  # 太長就縮小到放得下
             size = max(12, int(size * max_w / w))
-            font = pick_font(text, size)
+            font = pick_font(text, size, weight)
             w = font.getlength(text)
         asc, desc = font.getmetrics()
         self.w, self.h = int(w) + 2, asc + desc
-        self.m = m = max(6, int(size * 0.4))
+        self.m = m = max(6, int(size * 0.5))
         self.W, self.H = self.w + 2 * m, self.h + 2 * m
         self.size = size
         self.karaoke = karaoke
 
-        # 影子分兩層：貼著字的深色細邊 (亮背景上看得出字形) + 往下偏一點、很散很淡的影子 (不會變成一團髒髒的黑霧)
-        ink = Image.new("L", (self.W, self.H), 0)
-        draw_text(ImageDraw.Draw(ink), (m, m + max(1, size // 18)), text, font, fill=255, stroke_width=max(1, size // 16), stroke_fill=255)
-        soft = ink.filter(ImageFilter.GaussianBlur(max(2.0, size / 7))).point(lambda v: v * 150 // 255)
-        ol = Image.new("L", (self.W, self.H), 0)
-        draw_text(ImageDraw.Draw(ol), (m, m), text, font, fill=255, stroke_width=max(1.35, size / 21), stroke_fill=255)
-        ol = ol.filter(ImageFilter.GaussianBlur(0.6)).point(lambda v: v * 205 // 255)
-        self.shadow = Image.new("RGBA", (self.W, self.H), (8, 8, 14, 0))
-        self.shadow.putalpha(ImageChops.screen(soft, ol))
+        # 影子三層，由近到遠越來越散：貼著字的細邊 (亮背景上看得出字形)、緊貼的柔影 (把字托起來)、往下偏的大影子 (離開背景)
+        def ink(stroke, dy, blur, k):
+            im = Image.new("L", (self.W, self.H), 0)
+            draw_text(ImageDraw.Draw(im), (m, m + dy), text, font, fill=255, stroke_width=stroke, stroke_fill=255)
+            return im.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(v * k))
+        need = 1 - 0.6 * plate
+        far = ink(max(1, size / 20), max(1, size / 14), max(2.5, size / 6), 0.52 * need)
+        near = ink(max(1, size / 24), size / 40, max(1.2, size / 18), 0.72 * need)
+        edge = ink(max(0.9, size / 38), 0, max(0.55, size / 70), 0.56 * need)
+        sh = ImageChops.screen(ImageChops.screen(far, near), edge)
+        self.shadow = Image.new("RGBA", (self.W, self.H), tuple(tint) + (0,))
+        self.shadow.putalpha(sh)
 
         base = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         draw_text(ImageDraw.Draw(base), (m, m), text, font, fill=(255, 255, 255, 255))
@@ -305,8 +320,10 @@ class TextLayer:
             strip.paste(grad, (self.W * 2, 0))
             self.strip = strip
         else:
-            self.dim = scale_alpha(base, dim_alpha)
-            self.shadow = scale_alpha(self.shadow, max(dim_alpha, 0.8))  # 字淡、陰影不要跟著淡，不然亮背景上整行消失
+            # 小字淡一點是把顏色調灰，不是變透明 (透明會把底下的影子透出來，變成髒灰色)
+            v = 255 * dim_alpha
+            self.dim = Image.new("RGBA", (self.W, self.H), (int(v), int(v), int(min(255, v * 1.02)), 0))
+            self.dim.putalpha(base.getchannel("A"))
 
     def edge_px(self, progress):
         """掃光邊界在第幾個像素 (沒變就不用重畫)。"""
@@ -366,6 +383,7 @@ class Overlay:
         # 目前/上一個畫面區塊 (淡入淡出)
         self.block_key = None
         self.block = None
+        self.plates = {}  # 畫好的背景板
         self.steady, self.base_img, self.edge_seen, self.pushed_alpha = False, None, None, -1
         self.prev_block = None
         self.switch_at = 0.0
@@ -636,14 +654,16 @@ class Overlay:
         ov = self.config["overlay"]
         maxw = self.W - self.pad * 2
         color = sung_color(accent) if ov["color"] == "album" else (255, 255, 255)
-        items = [("main", TextLayer(main, self.fs, maxw, bright=color, karaoke=karaoke) if main else None)]
+        tint = shade_color(accent)
+        look = {"tint": tint, "plate": ov["bg_opacity"] / 100}
+        items = [("main", TextLayer(main, self.fs, maxw, bright=color, karaoke=karaoke, **look) if main else None)]
         if ov.get("show_reading") and karaoke and main:  # 日文讀音 (一行小字)
             rd = self.reading(main)
-            items.append(("rd", TextLayer(rd, int(self.fs * 0.5), maxw, dim_alpha=0.8) if rd else None))
+            items.append(("rd", TextLayer(rd, int(self.fs * 0.5), maxw, dim_alpha=0.86, weight=600, **look) if rd else None))
         if ov["show_translation"]:
-            items.append(("tr", TextLayer(tr, int(self.fs * 0.56), maxw, dim_alpha=0.92) if tr else None))
+            items.append(("tr", TextLayer(tr, int(self.fs * 0.54), maxw, dim_alpha=0.9, weight=600, **look) if tr else None))
         if ov["show_next"]:
-            items.append(("next", TextLayer(nxt, int(self.fs * 0.54), maxw, dim_alpha=0.7) if nxt else None))
+            items.append(("next", TextLayer(nxt, int(self.fs * 0.54), maxw, dim_alpha=0.74, weight=600, **look) if nxt else None))
         heights = {"main": int(self.fs * 1.45), "rd": int(self.fs * 0.5 * 1.45), "tr": int(self.fs * 0.62 * 1.45), "next": int(self.fs * 0.6 * 1.5)}
         # 底部對齊時只把有內容的行往下貼
         rows = [(k, l) for k, l in items if l is not None]
@@ -664,10 +684,10 @@ class Overlay:
         if ov["bg_opacity"] > 0 and rows:
             bx0 = min(x for _, _, x, _ in placed) - self.pad
             bx1 = max(x + l.w for _, l, x, _ in placed) + self.pad
-            by0 = placed[0][3] - self.pad * 0.6
-            by1 = placed[-1][3] + placed[-1][1].h + self.pad * 0.6
+            by0 = placed[0][3] - self.pad * 0.35
+            by1 = placed[-1][3] + placed[-1][1].h + self.pad * 0.35
             bg = (max(0, bx0), max(0, by0), min(self.W - 1, bx1), min(self.H - 1, by1))
-        return {"placed": placed, "bg": bg, "main": main, "next": nxt}
+        return {"placed": placed, "bg": bg, "main": main, "next": nxt, "tint": tint}
 
     @staticmethod
     def progress(timing):
@@ -676,14 +696,37 @@ class Overlay:
         start, dur, tt = timing
         return min(1.0, max(0.0, (tt - start) / max(dur, 0.3)))
 
+    def plate(self, w, h, tint, op, rim=70):
+        """背景板：很深的專輯色玻璃，跟膠囊同一種圓角和細亮邊 (上緣亮、下緣淡)。畫好的記著，換句動畫時才不會每格重畫。"""
+        key = (w, h, tint, op, rim)
+        if key in self.plates:
+            return self.plates[key]
+        r = min(h / 2, 18 * self.scale)
+        S = 2
+        m = Image.new("L", (w * S, h * S), 0)
+        ImageDraw.Draw(m).rounded_rectangle((0, 0, w * S - 1, h * S - 1), radius=r * S, fill=255)
+        e = max(1, round(self.scale)) * S
+        inner = Image.new("L", (w * S, h * S), 0)
+        ImageDraw.Draw(inner).rounded_rectangle((e, e, w * S - 1 - e, h * S - 1 - e), radius=max(1, r * S - e), fill=255)
+        edge = ImageChops.subtract(m, inner).resize((w, h), Image.LANCZOS)
+        m = m.resize((w, h), Image.LANCZOS)
+        im = Image.new("RGBA", (w, h), tuple(tint) + (0,))
+        im.putalpha(m.point(lambda v: int(v * op)))
+        light = Image.linear_gradient("L").resize((w, h)).point(lambda v: int(rim * (1 - v * 0.74 / 255)))
+        line = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+        line.putalpha(ImageChops.multiply(edge, light))
+        im.alpha_composite(line)
+        if len(self.plates) > 4:
+            self.plates.clear()
+        self.plates[key] = im
+        return im
+
     def draw_block(self, canvas, block, timing, fade, dy, skip=()):
         ov = self.config["overlay"]
         if block["bg"] and "bg" not in skip:
-            layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
             x0, y0, x1, y1 = block["bg"]
-            ImageDraw.Draw(layer).rounded_rectangle((x0, y0 + dy, x1, y1 + dy), radius=int(14 * self.scale),
-                                                    fill=(10, 10, 16, int(255 * ov["bg_opacity"] / 100 * fade)))
-            canvas.alpha_composite(layer)
+            plate = self.plate(int(x1 - x0), int(y1 - y0), block.get("tint") or (10, 10, 16), ov["bg_opacity"] / 100)
+            canvas.alpha_composite(scale_alpha(plate, fade), (int(x0), max(0, int(y0 + dy))))
         for k, l, x, y in reversed(block["placed"]):  # 主句最後畫，疊在最上面 (paint 只更新主句那一條時結果才一樣)
             if k not in skip:
                 l.draw(canvas, x, y + dy, self.progress(timing) if k == "main" and l.karaoke else None, fade)
@@ -697,7 +740,7 @@ class Overlay:
         if old["bg"] or new["bg"]:
             a, b = old["bg"] or new["bg"], new["bg"] or old["bg"]
             box = tuple(p + (q - p) * k for p, q in zip(a, b))
-            self.draw_block(canvas, {"bg": box, "placed": []}, None, 1, 0)
+            self.draw_block(canvas, {"bg": box, "placed": [], "tint": new.get("tint")}, None, 1, 0)
         self.draw_block(canvas, old, (0, 1, 1), out, 0, skip=("bg", "next", "tr", "rd"))
         self.draw_block(canvas, old, None, max(0.0, 1 - x * 5), 0, skip=("bg", "next", "main"))  # 小字先讓開，不要跟升上來的那句疊在一起
         self.draw_block(canvas, new, None, ease((x - 0.35) / 0.65), 0, skip=("bg", "main"))
@@ -712,14 +755,13 @@ class Overlay:
         img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         if self.unlocked:
             d = ImageDraw.Draw(img)
-            d.rounded_rectangle((1, 1, self.W - 2, self.H - 2), radius=int(14 * self.scale),
-                                fill=(20, 20, 30, 140), outline=(255, 255, 255, 160), width=max(1, int(2 * self.scale)))
+            img.alpha_composite(self.plate(self.W, self.H, shade_color((t or {}).get("accent")), 0.55, rim=210))
             hint = "拖曳移動位置　·　滾輪：音樂音量　·　Ctrl+Alt+L 鎖定"
             vn = getattr(self, "vol_note", None)
             if vn and time.perf_counter() - vn[1] < 1.6:
                 hint = vn[0] + "　·　" + hint
-            draw_text(d, (self.pad, int(8 * self.scale)), hint, pick_font(hint, int(13 * self.scale)),
-                   fill=(255, 255, 255, 200))
+            draw_text(d, (self.pad, int(4 * self.scale)), hint, pick_font(hint, int(11 * self.scale), 600),
+                   fill=(255, 255, 255, 200))  # 擠在上緣那條空白裡，不會壓到歌詞
         if t is None:
             if self.unlocked:
                 txt = TextLayer("浮動歌詞預覽", self.fs, self.W, karaoke=False)

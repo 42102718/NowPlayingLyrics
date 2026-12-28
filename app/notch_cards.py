@@ -137,7 +137,7 @@ def draw_calendar(n, layer, dr, w, h, hit, now, t):
     for i, wd in enumerate("日一二三四五六"):
         col = RED_DAY + (170,) if i == 0 else (255, 255, 255, 120)
         dr.text((gx0 + cw * (i + 0.5), d(46)), wd, font=ui_font(wd, d(10), 600), fill=col, anchor="mm")
-    top, bottom = d(60), d(184)
+    top, bottom = d(57), d(178)
     rh = (bottom - top) / len(grid)
     for r, week in enumerate(grid):
         for c, day in enumerate(week):
