@@ -150,3 +150,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;heigh
 @media (max-width:899px){.t-ph{align-items:end;top:auto;bottom:clamp(36px,7svh,84px)}.t-ph .l{max-width:none}.t-ph h2{font-size:30px}.five li{font-size:7.4vw;left:50%;top:24%}.t-rain{flex-direction:column;align-items:flex-start;justify-content:flex-end}}
 .t .l h2+p{margin-top:12px}
 @media (max-width:899px){#dive::before{content:"";z-index:1;position:absolute;inset:0 0 45%;background:linear-gradient(#1a0a03c0,#1a0a0390 60%,transparent)}}
+
+/* 真實截圖：情境站的右上角 */
+#real{position:absolute;z-index:6;right:var(--m);top:clamp(20px,3.4svh,34px);width:clamp(170px,17vw,320px);padding:0;border:0;background:none;color:#fff;text-align:left;cursor:zoom-in;opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
+#real.on{opacity:1;visibility:visible}#real img{display:block;width:100%;aspect-ratio:9/5;object-fit:cover;border-radius:8px;box-shadow:0 0 0 1px #ffffff40,0 14px 34px #0009;transition:transform .25s}#real:hover img{transform:scale(1.03)}
+#real[data-s=phone]{width:clamp(80px,7.4vw,140px)}#real[data-s=phone] img{aspect-ratio:390/844}
+#real span{display:block;margin-top:8px;text-align:right;font-size:13px;white-space:nowrap;text-shadow:0 1px 6px #000b}#real.only{width:auto;cursor:default}#real.only img{display:none}#real.only span{margin:0;opacity:.8}
+#shot{max-width:none;max-height:none;margin:auto;padding:0;border:0;background:none;color:#fff;text-align:center;cursor:zoom-out}#shot::backdrop{background:#080504e6}#shot img{display:block;max-width:min(1200px,92vw);max-height:78svh;margin:auto;border-radius:12px}#shot p{margin:18px auto 14px;max-width:34em;font-size:16px}#shot button{padding:9px 22px;border:1px solid #ffffff55;border-radius:99px;background:none;color:#fff;font:inherit;cursor:pointer}#shot button:hover{background:#ffffff1f}
+@media (max-width:760px){#real,#real[data-s=phone]{top:62px;width:auto}#real img{display:none}#real span{margin:0;font-size:12px;line-height:1;padding:8px 12px;border-radius:99px;background:#0b0706b8}#real.only span{padding:8px 0;background:none}}

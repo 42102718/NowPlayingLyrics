@@ -32,7 +32,7 @@
       <section class="pg" aria-label="今天聽了"><div class="heard"><b>0 分 0 秒</b><span>你在這頁聽了這麼久</span></div></section>
     </div>
     <div class="dots" role="tablist"><button class="on" aria-label="正在播放"></button><button aria-label="時間"></button><button aria-label="月曆"></button><button aria-label="今天聽了"></button></div>
-    <div class="go"><a href="#lyrics">歌詞</a><a href="#capsule">膠囊</a><a href="#game">遊戲</a><a href="#styles">風格</a><a href="#live">開台</a><a href="#phone">手機</a><a href="#get" class="dl">下載</a></div>
+    <div class="go"><a href="#lyrics">歌詞</a><a href="#capsule">膠囊</a><a href="#game">浮動</a><a href="#styles">風格</a><a href="#live">開台</a><a href="#phone">手機</a><a href="#get" class="dl">下載</a></div>
   </div>
 </nav>
 <main>
@@ -51,10 +51,10 @@
         <div class="copy ink"><h2><span>關掉視窗，</span><span>歌還在</span></h2><p>Hummi 縮成螢幕頂端的一顆膠囊，只露出正在唱的這句。滑鼠碰到就打開，往旁邊滑是時間、月曆和今天聽了多久。</p></div></div>
       <div class="lay l-game">
         <div id="float" tabindex="0" aria-label="浮動歌詞，可以拖曳"><b></b><span></span></div>
-        <div class="copy"><h2>打遊戲，也跟得上這句</h2><p>歌詞浮在遊戲上面，拖到你習慣看的位置。移動滑鼠轉轉看。</p></div></div>
+        <div class="copy"><h2>不管在看什麼，歌詞都在</h2><p>歌詞浮在別的視窗上面。按 Ctrl+Alt+L 解鎖，就能拖到你習慣看的位置。玩遊戲請用無邊框視窗。</p></div></div>
       <div class="lay l-live"><img class="back" alt="" src="/film/stage.avif"><div class="st-line" id="st" data-fx="fly"></div>
         <form class="chat" id="chat"><ol></ol><div class="ci"><input value="!song" maxlength="40" aria-label="聊天室訊息" autocomplete="off"><button>送出</button></div></form>
-        <div class="copy"><h2>整個螢幕都是舞台</h2><p>一個網址就能放進 OBS。觀眾想知道歌名，在聊天室打 !song。</p><div class="fx" role="group" aria-label="歌詞效果"><button data-fx="fly" class="on">飛入</button><button data-fx="pop">彈跳</button><button data-fx="neon">霓虹</button><button data-fx="step">階梯</button></div></div></div>
+        <div class="copy"><h2>整個螢幕都是舞台</h2><p>一個網址就能放進 OBS。觀眾想知道歌名，在 Twitch 聊天室打 !song。</p><div class="fx" role="group" aria-label="歌詞效果"><button data-fx="fly" class="on">飛入</button><button data-fx="pop">彈跳</button><button data-fx="neon">霓虹</button><button data-fx="step">階梯</button></div></div></div>
       <div class="lay l-sty">
         <button class="slat" data-s="light"><img src="/img/style-light.avif" alt=""><b>日光</b></button><button class="slat" data-s="hummi"><img src="/img/style-hummi.avif" alt=""><b>Hummi</b></button><button class="slat on" data-s="deck"><img src="/img/style-deck.avif" alt=""><b>唱盤</b></button><button class="slat" data-s="ink"><img src="/img/style-ink.avif" alt=""><b>水墨</b></button><button class="slat" data-s="mono"><img src="/img/style-mono.avif" alt=""><b>純黑</b></button>
         <div class="copy"><h2>同一首歌，五種房間</h2><p>點一個換上。顏色跟著封面走，換歌時整個畫面一起換。</p></div></div>
@@ -74,6 +74,9 @@
     <canvas id="glass"></canvas>
     <div id="dive"><canvas id="gv"></canvas><ol class="five" aria-hidden="true"><li></li><li></li><li></li><li></li><li></li></ol></div>
 
+    <!-- 有情境畫面的站，都附一張程式的真實截圖 -->
+    <button id="real" type="button" aria-haspopup="dialog"><img alt=""><span></span></button>
+
     <!-- 房間裡的字 -->
     <div class="t t-top"><div class="l"><h1>跟著哼就好</h1><p>Spotify、YouTube Music 播到哪，Hummi 就把歌詞亮到哪。</p></div>
       <div class="r"><a class="btn" data-dl href="https://github.com/42102718/NowPlayingLyrics/releases/latest">下載 Hummi</a><p class="fine">Windows 10、11，免費，<span data-size>128 MB</span></p>
@@ -81,9 +84,9 @@
     <div class="t t-lyr"><div class="lyr" id="big" aria-label="示範歌詞"></div>
       <div class="side"><h2>針走到哪，字就亮到哪</h2><p>點任何一句，歌就從那裡唱。字太早或太晚，拉一下就對上，下次播這首也記得。</p>
         <label class="nudge"><span>字太早或太晚</span><input id="off" type="range" min="-20" max="20" value="0"><output>剛好</output></label></div></div>
-    <div class="t t-grv"><div class="l"><h2>找五份，留對的那份</h2><p>五個歌詞庫同時找，核對歌名和歌手，自動轉成繁體。都找不到，AI 就在你的電腦上聽著歌寫出來。</p></div></div>
+    <div class="t t-grv"><div class="l"><h2>找五份，留對的那份</h2><p>五個歌詞庫同時找，核對歌名和歌手，自動轉成繁體。挑錯了可以自己換一份。都找不到，AI 就在你的電腦上聽著歌寫，偶爾會聽錯字。</p></div></div>
     <div class="t t-ph"><div class="l"><h2><span>躺著，</span><span>也能換歌</span></h2><p>手機連同一個 Wi-Fi，掃一下 QR 碼就是遙控器。不用裝 App。按按看，這一頁的歌會跟著動。</p></div></div>
-    <div class="t t-rain"><div class="l"><h2>看不懂的歌，也唱得出來</h2><p>日文標上假名或羅馬拼音，韓文也有拼音，下面再加一行翻譯。</p></div>
+    <div class="t t-rain"><div class="l"><h2>看不懂的歌，也唱得出來</h2><p>日文標上假名或羅馬拼音，韓文也有拼音，下面再加一行翻譯。讀音在設定裡打開。</p></div>
       <div class="fx" role="group" aria-label="讀音"><button data-r="kana" class="on">平假名</button><button data-r="roma">羅馬拼音</button><button data-r="next">換一句</button></div></div>
     <div class="t t-get"><h2>今晚，放一首歌試試</h2><div><a class="btn" data-dl href="https://github.com/42102718/NowPlayingLyrics/releases/latest">下載 Hummi</a><p class="fine"><span data-ver>最新版</span>，Windows 10、11，免費</p></div></div>
   </div>
@@ -93,13 +96,15 @@
   <dl class="use"><div><dt>耳機快沒電會說</dt><dd>耳機、滑鼠、鍵盤、手把的電量都看得到，支援 30 多個牌子。</dd></div>
     <div><dt>離開就暫停</dt><dd>鎖定電腦、拔掉耳機時停下來，回來接著播。</dd></div>
     <div><dt>記得一句就找得到</dt><dd>打一句歌詞，找出是哪首歌。</dd></div></dl>
-  <div class="faq"><details><summary>安裝時 Windows 跳出警告</summary><p>Hummi 還沒有付費的數位簽章，所以會出現「Windows 已保護您的電腦」。點「其他資訊」，再點「仍要執行」。原始碼全部公開，可以自己檢查。</p></details>
-    <details><summary>會不會把我聽的東西傳出去</summary><p>找歌詞時會把歌名、歌手和長度傳給歌詞服務。AI 聽歌、電量和聽歌紀錄都只在你的電腦上處理。</p></details>
+  <div class="faq"><details><summary>網頁上的畫面，程式裡都有嗎</summary><p>唱盤和五種風格都是程式的畫面。書桌、溝槽、海面、麥克風和雨窗是為了介紹拍的情境，程式裡沒有。那幾站的右上角有 Hummi 的實際畫面，歌名和歌詞是示範用的。</p></details>
+    <details><summary>安裝時 Windows 跳出警告</summary><p>Hummi 還沒有付費的數位簽章，所以會出現「Windows 已保護您的電腦」。點「其他資訊」，再點「仍要執行」。原始碼全部公開，可以自己檢查。</p></details>
+    <details><summary>會不會把我聽的東西傳出去</summary><p>找歌詞時會把歌名、歌手、專輯和長度傳給歌詞服務。用一句歌詞找歌，會把那句送去搜尋。機器翻譯會把歌詞送給翻譯服務。</p><p>Hummi 也會查其他人修正過的歌詞。你換歌詞或對時間時，會分享選了哪一份、移了幾秒，附一組隨機編號，歌名和歌手只送換算過的代碼。不想分享，可以在設定裡關掉。</p><p>AI 聽歌、電量和聽歌紀錄只在你的電腦上處理。</p></details>
     <details><summary>支援哪些播放器</summary><p>Spotify、YouTube Music、Apple Music，還有瀏覽器裡的音樂平台。</p></details>
     <details><summary>AI 歌詞要多下載什麼</summary><p>第一次用到時會下載大約 1.6 GB 的模型，NVIDIA 顯示卡再加 0.6 GB。不想用可以在設定裡關掉。</p></details></div>
   <footer><a href="https://github.com/42102718/NowPlayingLyrics">原始碼</a><a href="https://github.com/42102718/NowPlayingLyrics/issues">回報問題</a><a href="https://github.com/42102718/NowPlayingLyrics/releases">更新紀錄</a><a href="/deck/CREDITS.txt">3D 素材來源</a><span>AGPL-3.0 開放原始碼。和 Spotify、YouTube 沒有關係。</span></footer>
 </section>
 </main>
+<dialog id="shot" aria-label="Hummi 實際畫面"><img alt=""><p></p><button type="button">關閉</button></dialog>
 <script type="module" src="/main.js"></script>
 </body>
 </html>
