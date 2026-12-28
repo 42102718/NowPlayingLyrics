@@ -1,7 +1,6 @@
 // Hummi 介紹頁：一鏡到底。唱盤 → 唱針 → 鑽進溝槽 → 桌上的螢幕 → 螢幕裡的 Hummi → 晚上的房間 → 桌上的手機 → 下雨的窗。
 // 整頁共用一首歌：唱盤、膠囊、歌詞、浮動歌詞、舞台都看同一個播放位置。
 import { makeSea } from '/sea.js';
-import { makeGroove } from '/groove.js';
 import { makeGlass } from '/glass.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -80,20 +79,20 @@ sndBtn.onclick = () => sound(!Snd.on);
 // ───── 鏡頭：捲動多少 = 走到哪 (單位：幾個螢幕高) ─────
 const cap = $('#cap'), ln = $('.ln', cap), big = $('#big'), st = $('#st'), fl = $('#float'), seekEl = $('.seek input'), root = document.body;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); }, mix = (a, b, k) => a + (b - a) * k;
-const Y = {lyr: [1.5, 2.45], full: 4.35, game: [5.35, 6], sty: [6.85, 7.5], live: [8.35, 8.95], out: 9.75, wide: 11.4}, NA = 108, NN = 48, NP = 44, small = Math.min(innerWidth, innerHeight) < 700;
+const Y = {lyr: [1.5, 2.45], full: 4.35, game: [5.35, 6], sty: [6.85, 7.5], live: [8.35, 8.95], out: 9.75, wide: 11.4}, NA = 108, NN = 48, NP = 44, NG = 48, small = Math.min(innerWidth, innerHeight) < 700;
 // 鑽溝槽時房間的鏡頭停著，所以後面整段往後推 1.7；到了晚上的房間再接手機和窗戶
 const DIVE = [2.35, 4.05], END = 18.5, NIGHT = {push: [13.1, 14.25], back: [15.15, 16.05]}, room = y => Math.min(Y.wide, y < DIVE[0] ? y : y < DIVE[1] ? DIVE[0] : y - DIVE[1] + DIVE[0]);
 const ph = $('#ph'), dive = $('#dive'), glass = $('#glass'), rows = $$('.five li'), PHW = 360, PHH = 791;
 const reel = $('#reel'), rx = reel.getContext('2d', {alpha: false}), deckEl = $('#cover-wrap'), desk = $('#desk'), film = $('#film'), layCap = $('.l-cap'), layGame = $('.l-game'), laySty = $('.l-sty'), layLive = $('.l-live'), win = $('.mainwin'), slats = $$('.slat');
 let VW = 0, VH = 0, ys = 0, scene = 'top', capHold = false, deckOK = false, deckRect = null, corners = null, drawn = -1, drawnSong = -1, heard = 0, lastT = performance.now(), hi = {};
 const Frames = (() => {   // 先抓骨架 (每 6 格一張)，再補齊；只留附近幾格解開的圖
-  const blob = new Map(), bmp = new Map(), busy = new Set(), order = []; for (const st of [6, 3, 1]) for (let i = 0; i < NA + NN + NP; i++) if (i % st === 0 && !order.includes(i)) order.push(i);
-  const url = i => i < NA ? `/film/a/${String(i).padStart(3, '0')}.avif` : i < NA + NN ? `/film/n/${String(i - NA).padStart(3, '0')}.avif` : `/film/p/${String(i - NA - NN).padStart(3, '0')}.avif`; let run = 0;
+  const blob = new Map(), bmp = new Map(), busy = new Set(), order = []; for (const st of [6, 3, 1]) for (let i = 0; i < NA + NN + NP + NG; i++) if (i % st === 0 && !order.includes(i)) order.push(i);
+  const url = i => i < NA ? `/film/a/${String(i).padStart(3, '0')}.avif` : i < NA + NN ? `/film/n/${String(i - NA).padStart(3, '0')}.avif` : i < NA + NN + NP ? `/film/p/${String(i - NA - NN).padStart(3, '0')}.avif` : `/film/g/${String(i - NA - NN - NP).padStart(3, '0')}.avif`; let run = 0;
   const next = async () => { const i = order.shift(); if (i === undefined) return; try { blob.set(i, await (await fetch(url(i))).blob()); } catch {} next(); };
   const dec = async i => { if (bmp.has(i) || busy.has(i) || !blob.has(i) || busy.size > 3) return; busy.add(i); try { bmp.set(i, await createImageBitmap(blob.get(i), small ? {resizeWidth: 1280, resizeQuality: 'medium'} : undefined)); } catch {} busy.delete(i); };
   return {start(){ if (!run++) for (let k = 0; k < 6; k++) next(); }, first(i){ order.splice(order.indexOf(i), 1); order.unshift(i); }, count: () => blob.size,
     get(i, dir){ for (const k of [0, 1, 2, 3, 4, 5, 6, -1, -2]) dec(i + k * (dir < 0 ? -1 : 1)); if (bmp.size > 26) for (const [k, b] of bmp) if (Math.abs(k - i) > 10){ b.close(); bmp.delete(k); if (bmp.size <= 20) break; }
-      const lo = i < NA ? 0 : i < NA + NN ? NA : NA + NN, up = i < NA ? NA : i < NA + NN ? NA + NN : NA + NN + NP; for (let d = 0; d < 12; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up && bmp.has(j)) return [j, bmp.get(j)]; for (let d = 1; d < 7; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up) dec(j); return null; }}; })();
+      const E = [0, NA, NA + NN, NA + NN + NP, NA + NN + NP + NG], z = E.findLastIndex(e => e <= i), lo = E[z], up = E[z + 1]; for (let d = 0; d < 12; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up && bmp.has(j)) return [j, bmp.get(j)]; for (let d = 1; d < 7; d++) for (const j of [i - d, i + d]) if (j >= lo && j < up) dec(j); return null; }}; })();
 const cover = fx => { const s = Math.max(VW / 3, VH / 2), w = s * 3, h = s * 2; return [clamp(VW / 2 - fx * w, VW - w, 0), (VH - h) / 2, w, h]; };
 function solve(w, h, x, y, q){   // 把 (x,y,w,h) 的方框貼到四個角：投影矩陣
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, D = dx1 * dy2 - dx2 * dy1, g = (sx * dy2 - dx2 * sy) / D, k = (dx1 * sy - sx * dy1) / D;
@@ -125,16 +124,18 @@ let spinAt = 0;
 const show = (el, o) => { el.classList.toggle('on', o > .01); el.style.opacity = o; };
 function snap(i){   // 窗戶那一站：把房間 (連螢幕上的歌詞) 畫成一張圖，讓雨滴去折射
   const k = Math.min(1, 1600 / reel.width), c = snap.c ||= document.createElement('canvas'), x = c.getContext('2d'); c.width = reel.width * k; c.height = reel.height * k; x.drawImage(reel, 0, 0, c.width, c.height);
-  if (monQ){ const s = c.width / VW, [a, b, , d] = monQ.map(p => [p[0] * s, p[1] * s]); x.setTransform((b[0] - a[0]) / 1600, (b[1] - a[1]) / 1600, (d[0] - a[0]) / 1000, (d[1] - a[1]) / 1000, a[0], a[1]); x.fillStyle = '#5b3a24'; x.fillRect(0, 0, 1600, 1000); const im = $('.back'); if (im.complete){ x.globalAlpha = .4; x.filter = 'blur(14px)'; x.drawImage(im, 0, 200, 720, 450, 0, 0, 1600, 1000); x.filter = 'none'; x.globalAlpha = 1; }
+  if (monQ){ const s = c.width / VW, [a, b, , d] = monQ.map(p => [p[0] * s, p[1] * s]); x.setTransform((b[0] - a[0]) / 1600, (b[1] - a[1]) / 1600, (d[0] - a[0]) / 1000, (d[1] - a[1]) / 1000, a[0], a[1]); x.fillStyle = '#0b0a10'; x.fillRect(0, 0, 1600, 1000); const im = $('.back'); if (im.complete){ x.drawImage(im, 0, 50, 2400, 1500, 0, 0, 1600, 1000); }
     x.fillStyle = '#fff3e6'; x.textAlign = 'center'; x.font = '700 124px "Chiron Hei HK",sans-serif'; x.fillText(SONGS[song].lines[i], 800, 440, 1480); }
   if (phQ){ const s = c.width / VW, [a, b, , d] = phQ.map(p => [p[0] * s, p[1] * s]), im = $('.ph-art'); x.setTransform((b[0] - a[0]) / PHW, (b[1] - a[1]) / PHW, (d[0] - a[0]) / PHH, (d[1] - a[1]) / PHH, a[0], a[1]); x.fillStyle = '#4a2c1b'; x.fillRect(0, 0, PHW, PHH); if (im.complete) x.drawImage(im, 26, 85, 308, 308); } return c; }
-let groove, G, rmode = 'kana'; const mk = (f, ...a) => { try { return f(...a); } catch (e){ console.warn('[site] 3D', e); return null; } };   // 閒下來才準備；先捲到就當場準備
-const readyGroove = () => { if (groove === undefined){ groove = mk(makeGroove, $('#gv')); groove?.(performance.now(), 0, 0, false); } }, readyGlass = () => { if (G === undefined){ G = mk(makeGlass, glass, $('.t-rain')); G?.mode(rmode); } };
+let G, rmode = 'kana'; const mk = (f, ...a) => { try { return f(...a); } catch (e){ console.warn('[site] 3D', e); return null; } };   // 閒下來才準備；先捲到就當場準備
+const readyGlass = () => { if (G === undefined){ G = mk(makeGlass, glass, $('.t-rain')); G?.mode(rmode); } };
+const gv = $('#gv'), gx = gv.getContext('2d', {alpha: false}); let gkey = '';
 function extra(y, now, beat, i){
-  if (y > 1.4) readyGroove(); if (y > 13) readyGlass();
+  if (y > 13) readyGlass();
   const d = ss(2.5, 2.8, y) * (1 - ss(3.95, 4.2, y)), on = d > .01; dive.style.display = on ? '' : 'none'; dive.style.opacity = d;
   const z = y < 3.4 ? 1 + 2.4 * ss(2.1, 2.8, y) : 1 + 1.4 * (1 - ss(3.9, 4.6, y)); if (z > 1.001){ const c = cover(VW > VH ? .5 : .72); reel.style.transformOrigin = `${c[0] + .81 * c[2]}px ${c[1] + .59 * c[3]}px`; reel.style.transform = `scale(${z})`; } else reel.style.transform = '';
-  if (on){ groove?.(now, clamp((y - 2.6) / 1.3), beat, playing); const m = ss(2.98, 3.4, y), a = ss(2.7, 2.85, y); rows.forEach((e, j) => { const k = j - 2, ok = j === 2, w = VW > VH ? 1 : .45; e.style.opacity = a * (ok ? mix(.62, 1, m) : .55 * (1 - ss(.45, 1, m))); e.style.transform = `translate(-50%,-50%) translate(${k * w * 7 * (1 - m) * (j % 2 ? -1 : 1)}vw,${k * 10.5 * (1 - m)}svh) scale(${ok ? mix(.62, 1, m) : mix(.62, .5, m)})`; }); }
+  if (on || y > 2 && y < 5){ const j = Math.round(clamp((y - 2.6) / 1.3) * (NG - 1)), f = Frames.get(NA + NN + NP + j, y - (extra.y ?? y)); extra.y = y; if (on && f && gkey !== f[0] + '|' + gv.width){ gkey = f[0] + '|' + gv.width; const c = cover(VW > VH ? .5 : .665), d = gv.width / VW; gx.imageSmoothingQuality = 'high'; gx.drawImage(f[1], c[0] * d, c[1] * d, c[2] * d, c[3] * d); } }
+  if (on){ const m = ss(2.98, 3.4, y), a = ss(2.7, 2.85, y); rows.forEach((e, j) => { const k = j - 2, ok = j === 2, w = VW > VH ? 1 : .45; e.style.opacity = a * (ok ? mix(.62, 1, m) : .55 * (1 - ss(.45, 1, m))); e.style.transform = `translate(-50%,-50%) translate(${k * w * 4.5 * (1 - m) * (j % 2 ? -1 : 1)}vw,${k * 10.5 * (1 - m)}svh) scale(${ok ? mix(.62, 1, m) : mix(.62, .5, m)})`; }); }
   show($('.t-grv'), ss(2.85, 3.1, y) * (1 - ss(3.8, 3.98, y))); show($('.t-ph'), ss(13.8, 14.2, y) * (1 - ss(15.15, 15.4, y))); show($('.t-rain'), ss(16.35, 16.7, y) * (1 - ss(17.55, 17.8, y))); show($('.t-get'), ss(18, 18.4, y));
   ph.style.pointerEvents = y > 14 && y < 15.2 ? 'auto' : 'none';
   const g = ss(15.95, 16.2, y); glass.style.display = g > 0 ? '' : 'none'; glass.style.opacity = g; if (g > 0 && G){ const key = [lastDraw, song, i].join('|'); G.draw(now, {fog: ss(16, 16.55, y) * (1 - ss(17.65, 18.2, y)), write: ss(16.4, 16.6, y) * (1 - ss(17.5, 17.75, y)), src: key === extra.k ? snap.c : snap(i), key, VW, VH}); extra.k = key; }
@@ -153,13 +154,13 @@ function stage(y, Y0){
   const hold = y > 4.85 && y < Y.game[0]; if (hold !== capHold){ capHold = hold; cap.classList.toggle('big', hold); open(cap.matches(':hover')); }
   const S = Y0 < 1 ? 'top' : Y0 < 2.4 ? 'lyrics' : Y0 < 4.6 ? 'groove' : y < 5.7 ? 'capsule' : y < 7.2 ? 'game' : y < 8.7 ? 'styles' : Y0 < 12.4 ? 'live' : Y0 < 15.7 ? 'phone' : Y0 < 17.8 ? 'rain' : 'get'; if (S !== scene){ scene = S; $$('.go a').forEach(a => a.classList.toggle('at', a.hash === '#' + S)); }
 }
-function size(){ VW = innerWidth; VH = $('.view').clientHeight; const d = Math.min(devicePixelRatio, 2); reel.width = VW * d; reel.height = VH * d; lastDraw = ''; readDeck(); }
+function size(){ VW = innerWidth; VH = $('.view').clientHeight; const d = Math.min(devicePixelRatio, 2); reel.width = VW * d; reel.height = VH * d; gv.width = VW * d; gv.height = VH * d; gkey = ''; lastDraw = ''; readDeck(); }
 function readDeck(){ const v = window.hummiDeckStats?._s()?.camera?.view; deckRect = v?.enabled ? [-v.offsetX, 0, v.fullWidth, 0] : null; if (deckRect){ const h = v.fullWidth * 2 / 3; deckRect[1] = -v.offsetY + v.fullHeight / 2 - h / 2; deckRect[3] = h; } }
 addEventListener('resize', () => setTimeout(size, 60));
 
 // ───── 每一格 ─────
 big.innerHTML = '<ol></ol>';
-function loadSong(){ const S = SONGS[song]; document.documentElement.style.setProperty('--accent', S.accent); $$('.cv,.back').forEach(i => i.src = S.art); $('#cover').src = S.art; deckEl.style.color = S.accent; $('.ti').textContent = S.title; $('.t1').textContent = fmt(DUR);
+function loadSong(){ const S = SONGS[song]; document.documentElement.style.setProperty('--accent', S.accent); $$('.cv').forEach(i => i.src = S.art); $('#cover').src = S.art; deckEl.style.color = S.accent; $('.ti').textContent = S.title; $('.t1').textContent = fmt(DUR);
   $('ol', big).replaceChildren(...S.lines.map((t, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = t; b.onclick = () => { seek(i * LINE - offset); if (!playing) toggle(); }; li.append(b); return li; })); drawn = -1; paint(); }
 function paint(){ root.classList.toggle('playing', playing); deckEl.classList.toggle('paused', !playing); }
 function drawLine(i){ const L = SONGS[song].lines; ln.textContent = L[i]; $('b', fl).textContent = L[i]; $('span', fl).textContent = L[i + 1] || '';
@@ -267,6 +268,6 @@ const img = async (u, o) => createImageBitmap(await (await fetch(u)).blob(), o);
 size(); ys = clamp(scrollY / VH, 0, END); loadSong(); Frames.first(0); Frames.start(); requestAnimationFrame(loop);
 fetch('/film/corners.json').then(r => r.json()).then(async c => { corners = c; if (!small){ hi.a = await img('/film/hi-a.avif'); hi.n = await img('/film/hi-n.avif'); hi.p = await img('/film/hi-p.avif'); } else hi.a = await img('/film/a/043.avif'); const s = c.spin; if (s){ const im = await img('/film/spin.avif'), cut = await Promise.all(Array.from({length: s.n}, (_, i) => createImageBitmap(im, i % 6 * s.w, (i / 6 | 0) * s.h, s.w, s.h))); im.close(); hi.spin = {...s, cut}; }
   document.fonts.load('40px "Zen Kurenaido"', '雨夜歌'); document.fonts.load('40px "Nanum Pen Script"', '창밖'); for (const b of [hi.n, hi.p, hi.a]) if (b) rx.drawImage(b, 0, 0, 1, 1); lastDraw = '';
-  setTimeout(() => { sea?.(performance.now(), 0); setTimeout(readyGroove, 900); setTimeout(readyGlass, 2200); $$('#desk img').forEach(i => i.decode().catch(() => {})); }, 2500);   /* 先暖好，第一次捲到才不會頓 */ }).catch(e => console.warn('[site]', e));
+  setTimeout(() => { sea?.(performance.now(), 0); setTimeout(readyGlass, 2200); $$('#desk img').forEach(i => i.decode().catch(() => {})); }, 2500);   /* 先暖好，第一次捲到才不會頓 */ }).catch(e => console.warn('[site]', e));
 if (location.hash) setTimeout(() => scrollTo(0, (PLACE[location.hash.slice(1)] ?? 0) * VH), 60);
 startDeck();

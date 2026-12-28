@@ -1,0 +1,27 @@
+// 玻璃上的水：凝結的小水珠、會長大的水珠、滑下來的大水珠。畫成一張「法線圖」給雨窗的著色器折射。
+const mkc = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, R = (a, b) => a + Math.random() * (b - a);
+function sprite(n, wob, flat){   // 一顆水珠：紅綠是斜面方向、藍是厚度、透明度用來讓相鄰的水珠黏在一起
+  const c = mkc(n), x = c.getContext('2d'), im = x.createImageData(n, n), d = im.data, ph = [R(0, 6), R(0, 6), R(0, 6)], am = [R(.03, .10) * wob, R(.02, .07) * wob, R(.01, .05) * wob];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++){ const u = (i + .5) / n * 2 - 1, v = (j + .5) / n * 2 - 1, a = Math.atan2(v, u), e = .72 * (1 + am[0] * Math.cos(2 * a + ph[0]) + am[1] * Math.cos(3 * a + ph[1]) + am[2] * Math.cos(5 * a + ph[2])) * (1 + flat * .16 * Math.sin(a)), q = Math.hypot(u, v) / e, k = (j * n + i) * 4, s = Math.min(1, q) ** 1.7;
+    d[k] = 127.5 + 127.5 * Math.cos(a) * s; d[k + 1] = 127.5 + 127.5 * Math.sin(a) * s; d[k + 2] = 255 * Math.sqrt(Math.max(0, 1 - Math.min(1, q) ** 2.4)); d[k + 3] = 255 * Math.max(0, Math.min(1, (1.36 - q) / .72)); }
+  x.putImageData(im, 0, 0); return c; }
+export function condensation(n = 1024){   // 起霧其實是密密麻麻的小水珠：做一塊可以重複鋪的
+  const c = mkc(n), x = c.getContext('2d'), S = Array.from({length: 6}, () => sprite(32, 1.4, 0)); x.fillStyle = 'rgb(128,128,0)'; x.fillRect(0, 0, n, n); const cell = 16, g = new Map(), at = (i, j) => g.get(((i + 64) % 64) * 64 + (j + 64) % 64) || [];
+  for (const [m, a, b] of [[500, 5, 8.5], [3600, 2.8, 5], [15000, 1.3, 2.8]]) for (let k = 0; k < m; k++){ const X = R(0, n), Y = R(0, n), r = R(a, b), i = X / cell | 0, j = Y / cell | 0; let ok = true;
+    for (let p = -1; p < 2 && ok; p++) for (let q = -1; q < 2 && ok; q++) for (const o of at(i + p, j + q)){ let dx = Math.abs(o[0] - X), dy = Math.abs(o[1] - Y); dx = Math.min(dx, n - dx); dy = Math.min(dy, n - dy); if (dx * dx + dy * dy < ((o[2] + r) * .92) ** 2){ ok = false; break; } }
+    if (!ok) continue; const key = i * 64 + j; g.has(key) ? g.get(key).push([X, Y, r]) : g.set(key, [[X, Y, r]]); const w = r * 2.9; for (const ox of X < 12 ? [0, n] : X > n - 12 ? [0, -n] : [0]) for (const oy of Y < 12 ? [0, n] : Y > n - 12 ? [0, -n] : [0]) x.drawImage(S[k % 6], X + ox - w / 2, Y + oy - w / 2, w, w); }
+  return c; }
+export function makeDrops(){
+  const S = Array.from({length: 7}, () => sprite(96, 1.5, .9)), D = mkc(2), d = D.getContext('2d'), B = mkc(2), b = B.getContext('2d'), C = mkc(2), c = C.getContext('2d', {alpha: false}); let W = 0, H = 0, q = 1, run = [], due = 0, fade = 0, grow = 0;
+  const put = (x, X, Y, r, sy = 1, s = 0) => { const w = r * 2.78, h = w * sy; x.drawImage(S[s % 7], X - w / 2, Y - h * .56, w, h); }, cut = (X, Y, r) => { b.globalCompositeOperation = 'destination-out'; b.beginPath(); b.ellipse(X, Y, r, r * 1.2, 0, 0, 7); b.fill(); b.globalCompositeOperation = 'source-over'; };
+  const bead = () => { const k = Math.random(), r = (k < .7 ? R(1.8, 4) : k < .95 ? R(4, 8) : R(8, 13)), X = R(0, W), Y = R(0, H); if (r > 4) cut(X, Y, r * 1.25); put(b, X, Y, r, R(1, 1.14), Math.random() * 7 | 0); };
+  const spawn = (Y = R(-.05, .6) * H, r = R(9, 19)) => run.push({x: R(0, W), y: Y, r, v: 0, go: R(.1, 1.6), w: R(0, 9), t: 0, l: 0, s: Math.random() * 7 | 0});
+  return {D, C, size(w, h){ const k = Math.min(1, 1600 / w); if (Math.abs(w - W) < 1 && Math.abs(h - H) < 1) return; W = w; H = h; q = k; for (const e of [D, B]){ e.width = w * k; e.height = h * k; } C.width = w * k / 2; C.height = h * k / 2; d.setTransform(k, 0, 0, k, 0, 0); b.setTransform(k, 0, 0, k, 0, 0); c.setTransform(k / 2, 0, 0, k / 2, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, w, h); run = []; const n = w * h / 1000; for (let i = 0; i < n * .72; i++) bead(); for (let i = 0; i < 9; i++) spawn(); for (let i = 0; i < 260; i++) this.step(1 / 30); },
+    step(dt){ grow += dt * W * H / 60000; while (grow > 1){ grow--; bead(); } due -= dt; if (due < 0 && run.length < 26){ due = R(.25, .9) * 1.2e6 / Math.max(3e5, W * H); spawn(); }
+      fade += dt; if (fade > .25){ fade = 0; c.fillStyle = 'rgba(0,0,0,.075)'; c.fillRect(0, 0, W, H); }
+      for (const o of run){ o.go -= dt; if (o.go < 0){ o.go = R(.15, 1.5); o.goal = Math.random() < .3 ? R(0, 12) : R(40, 260) * (o.r / 14); } o.v += ((o.goal || 0) - o.v) * Math.min(1, dt * 5); const dy = o.v * dt; o.t += dy; const dx = Math.sin(o.t * .021 + o.w) * dy * .16 + Math.sin(o.t * .07 + o.w * 3) * dy * .10; c.strokeStyle = '#fff'; c.lineCap = 'round'; c.lineWidth = o.r * 1.15; if (dy > .05){ c.beginPath(); c.moveTo(o.x, o.y - o.r * .3); c.lineTo(o.x + dx, o.y + dy); c.stroke(); cut(o.x, o.y, o.r * 1.12); } o.x += dx; o.y += dy; o.l += dy; o.r += dy * .0016;
+        if (o.l > o.nx){ o.l = 0; o.nx = R(5, 46); const r = o.r * R(.12, .36); put(b, o.x + R(-.35, .35) * o.r, o.y - o.r * R(1.4, 2), r, R(1, 1.5), Math.random() * 7 | 0); o.r -= r * .10; } o.nx ??= 20; }
+      for (let i = 0; i < run.length; i++) for (let j = i + 1; j < run.length; j++){ const o = run[i], p = run[j]; if (!p.dead && !o.dead && Math.hypot(o.x - p.x, o.y - p.y) < (o.r + p.r) * .9){ const [a, e] = o.y > p.y ? [o, p] : [p, o]; a.r = Math.min(26, Math.hypot(a.r, e.r * .7)); a.goal = R(160, 420); a.go = .7; e.dead = true; } } run = run.filter(o => !o.dead && o.y < H + 60 && o.r > 4); },
+    draw(){ d.clearRect(0, 0, W, H); d.drawImage(B, 0, 0, W, H); for (const o of run){ const k = Math.min(1, o.v / 260); if (k > .06) put(d, o.x, o.y - o.r * (.7 + k), o.r * .66, 1 + k, o.s + 1); put(d, o.x, o.y, o.r, 1.08 + k * .3, o.s); } },
+    wipe(X, Y, r){ cut(X, Y, r); }};
+}
