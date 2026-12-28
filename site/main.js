@@ -128,7 +128,7 @@ function snap(i){   // 窗戶那一站：把房間 (連螢幕上的歌詞) 畫�
     x.fillStyle = '#fff3e6'; x.textAlign = 'center'; x.font = '700 124px "Chiron Hei HK",sans-serif'; x.fillText(SONGS[song].lines[i], 800, 440, 1480); }
   if (phQ){ const s = c.width / VW, [a, b, , d] = phQ.map(p => [p[0] * s, p[1] * s]), im = $('.ph-art'); x.setTransform((b[0] - a[0]) / PHW, (b[1] - a[1]) / PHW, (d[0] - a[0]) / PHH, (d[1] - a[1]) / PHH, a[0], a[1]); x.fillStyle = '#4a2c1b'; x.fillRect(0, 0, PHW, PHH); if (im.complete) x.drawImage(im, 26, 85, 308, 308); } return c; }
 // 情境畫面旁邊的真實截圖：點一下放大
-const REAL = {groove: ['', '這是情境畫面'], game: ['float', '浮動歌詞的實際樣子。背景換成你正在看的東西，字的顏色跟著封面。'], live: ['stage', '舞台的霓虹效果。背景會跟著音樂動。'], phone: ['remote', '手機遙控器的實際畫面。'], rain: ['jp', '日文歌在主視窗裡的樣子：上面是讀音，下面是翻譯。']}, real = $('#real'), shot = $('#shot');
+const REAL = {groove: ['', '這是情境畫面'], game: ['float', '我浮在你的畫面上，就是這個樣子。字的顏色跟著封面走。'], live: ['stage', '我的舞台，霓虹效果。背景會跟著音樂動。'], phone: ['remote', '你在手機上打開我，看到的就是這樣。'], rain: ['jp', '日文歌我這樣給你看：上面是讀音，下面是翻譯。']}, real = $('#real'), shot = $('#shot');
 function showReal(s){ const r = REAL[s]; real.classList.toggle('on', !!r); if (!r) return; real.dataset.s = s; real.classList.toggle('only', !r[0]); real.disabled = !r[0]; $('span', real).textContent = r[0] ? 'Hummi 實際畫面' : r[1]; if (r[0]) $('img', real).src = `/img/real-${r[0]}-s.avif`; }
 real.onclick = () => { const r = REAL[real.dataset.s]; $('img', shot).src = `/img/real-${r[0]}.avif`; $('p', shot).textContent = r[1]; shot.showModal(); };
 shot.onclick = () => shot.close();
