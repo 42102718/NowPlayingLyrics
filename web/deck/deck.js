@@ -1254,7 +1254,13 @@ function frame(now) {
   if (!s.full && s.interval && !(s.drag || s.orbit || s.press || s.knobDrag) && now - s.last < s.interval - s.vsync * 0.5) { s.raf = requestAnimationFrame(frame); return; }
   let fullFrame = s.full || !!s.lidFade?.t; s.full = false; s.last = now;
   const dt = Math.max(0, Math.min(0.1, (now - s.t) / 1000)); s.t = Math.max(s.t, now);   // 時間不會倒退 (不同來源的時間戳差一點點時，負的 dt 會讓動畫爆掉)
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 剛切回來：看不到的時候唱臂、換唱片都停著，這時才從頭演會慢好幾秒 → 前幾格直接跳到現在該有的樣子
+  // (播放中一定每格都在畫，中間斷掉就是剛剛看不到；暫停時本來就不畫，不能這樣判斷，要靠 s.awayAt)
+  if ((s.awayAt && now - s.awayAt > 1200) || (s.seenPlay && now - s.seenAt > 1200)) {
+    s.snap = 4; if (s.swap) { s.swap = null; setArt(s, true); }
+  }
+  s.awayAt = 0; s.seenAt = now; s.seenPlay = s.playing;
+  const calm = s.snap > 0 || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const approach = (cur, tgt, tau) => calm ? tgt : cur + (tgt - cur) * (1 - Math.exp(-dt / tau));
 
   // 轉速：慢慢轉起來 / 慢慢停 (順時針 = 繞 Y 負方向)
@@ -1307,6 +1313,7 @@ function frame(now) {
   const naWait = !!s.photo && !(s.photo.naReady === true && naAll(s.photo));   // 「沒有唱臂」的小塊還沒好 (剛開)：先照舊用照片，好了再淡成即時畫的
   if (B) { const xT = naWait ? 0 : bakeT; B.x = (s.drag || calm) && !naWait ? xT : stepTo(B.x ?? 0, xT, 0.25); setArmBake(s, B.x); }
   const hold = B && bakeT === 1 && (B.x < 1 || naWait);   // 「沒有唱臂」的小塊還沒好：唱臂先別離開托架 (不然照片裡那支會露出來)
+  if (s.snap && !hold) s.snap--;   // 照片還沒好就先等，好了再跳
   if (!hold) { s.lift = stepTo(s.lift, liftT, liftT ? 0.28 : 0.4); s.rest = stepTo(s.rest || 0, restT, 0.4); }
   if (s.drag) s.armA = approach(s.armA, tgtA, 0.05);
   else if (!hold && (!far || (s.lift === 1 && !s.rest))) {
@@ -2587,12 +2594,13 @@ export function start() {
     new MutationObserver(() => setArt(S)).observe(img, { attributes: true, attributeFilter: ['src'] });
     new ResizeObserver(resize).observe(wrap);
     wire(s);
-    document.addEventListener('visibilitychange', () => kick());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) S.awayAt ||= performance.now(); else { poll(); kick(); } });
     let perfKey = '';
     window.addEventListener('deckperf', () => {
       const k = `${!!PERF().game}|${!!PERF().hidden}`; if (k === perfKey || !S) return;
       const gameChanged = perfKey.split('|')[0] !== k.split('|')[0]; perfKey = k;
-      if (PERF().hidden) { if (S.raf) cancelAnimationFrame(S.raf); S.raf = 0; return; }
+      if (PERF().hidden) { S.awayAt ||= performance.now(); if (S.raf) cancelAnimationFrame(S.raf); S.raf = 0; return; }
+      poll();   // 先看是不是換歌了，再畫第一格
       S.dispKey = ''; wake(S); if (gameChanged) resize(); kick();
     });
     S.active = want;

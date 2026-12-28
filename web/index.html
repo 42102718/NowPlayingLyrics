@@ -767,7 +767,8 @@ body[data-ls="pop"] .line.active .txt{filter:drop-shadow(0 0 14px color-mix(in s
 #settings.searching .adv-btn{display:none}
 .pane{padding-bottom:20px}
 /* 捲軸：整個程式都用細的、半透明的 */
-*{scrollbar-width:thin;scrollbar-color:rgba(var(--ink),.22) transparent}
+body{scrollbar-color:rgba(var(--ink),.22) transparent}  /* 會往下傳；不能寫成 *，每一格動畫都會多算一次全部元件 */
+.dialog .body,#right.scroll,#settings,#font-list,.keys,.new-list,#set-tabs,.set-main,.lq-menu .lq-list{scrollbar-width:thin}
 /* 風格選擇卡片 */
 #themes{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}  /* 12 個剛好排滿：寬 6 欄、窄 4 欄 */
 @container (max-width:540px){#themes{grid-template-columns:repeat(4,1fr)}}
