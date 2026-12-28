@@ -877,7 +877,7 @@ async function build(wrap) {
     cue = { o: hub, q0: hub.quaternion.clone(), ax: new THREE.Vector3(1, 0, 0), ang: -0.38 };
   }
   // 唱臂收好、躺在托槽上 (暫停時大部分時間都是這樣)：用照片裡 Blender 光線追蹤渲的唱臂 —— 即時畫的金屬再怎麼調都看得出是 CG；
-  // 唱臂一動 (抬起、拖曳、播放) 才換成即時畫，同時照片裡那一塊換成「沒有唱臂」的版本 (noarm_*.webp)
+  // 唱臂一動 (抬起、拖曳、播放) 才換成即時畫，同時照片裡那一塊換成「沒有唱臂」的版本 (noarm_*.avif)
   let armBake = null;
   if (photo) {
     const meshes = [];
@@ -2007,7 +2007,7 @@ function resize() {
 // 照片模式：照片在背景解碼、上傳成貼圖；只留目前角度附近幾張，其他的釋放掉 (不吃記憶體)
 const pad2 = i => String(i).padStart(2, '0');
 function roomSrc(P, set, i) { const tw = P.texW, th = Math.round(tw * P.meta.h / P.meta.w);
-  return [`/deck/room_${set}_${pad2(i)}.webp`, tw < P.meta.w ? { imageOrientation: 'flipY', resizeWidth: tw, resizeHeight: th, resizeQuality: 'high', strip: 1 } : { imageOrientation: 'flipY', strip: 1 }]; }
+  return [`/deck/room_${set}_${pad2(i)}.avif`, tw < P.meta.w ? { imageOrientation: 'flipY', resizeWidth: tw, resizeHeight: th, resizeQuality: 'high', strip: 1 } : { imageOrientation: 'flipY', strip: 1 }]; }
 function needPhoto(renderer, P, set, i) {
   i = Math.max(0, Math.min(P.meta.frames.length - 1, i));
   const key = set + i;
@@ -2084,7 +2084,7 @@ function pumpLo(R, P, sets) {
     }
     if (!best || slow && bd > 1.6) break;
     const [set, j] = best, key = set + j, e = P.lo.get(key) || { key, tex: null }; e.nv = mood.v; P.lo.set(key, e); P.loBusy++; const nv = mood.v;
-    loadBmp(`/deck/room_${set}_${String(j).padStart(2, '0')}.webp`, roomLo(P))
+    loadBmp(`/deck/room_${set}_${String(j).padStart(2, '0')}.avif`, roomLo(P))
       .then(bmp => { P.loBusy--; if (e.nv !== nv) bmp.close(); else { e.bmp?.close(); if (!P.loq.includes(e)) P.loq.push(e); e.bmp = bmp; } kick(); })
       .catch(() => { P.loBusy--; setTimeout(() => { if (P.lo.get(key) === e && e.nv === nv) { if (e.tex) e.nv = -1; else P.lo.delete(key); kick(); } }, 1000); });
   }
@@ -2106,7 +2106,7 @@ function pumpNaLo(R, P) {
     if (!best) break;
     const [set, j] = best, key = set + j, e = P.naLo.get(key) || { tex: null, bmp: null }; e.nv = mood.v; P.naLo.set(key, e); P.naLoBusy++; const nv = mood.v;
     const c = P.projU.xcrop.value, w = Math.max(8, Math.round(c.z * P.meta.w * sc)), h = Math.max(8, Math.round(c.w * P.meta.h * sc));
-    loadBmp(`/deck/noarm_${set}_${String(j).padStart(2, '0')}.webp`, loOpt(w, h))
+    loadBmp(`/deck/noarm_${set}_${String(j).padStart(2, '0')}.avif`, loOpt(w, h))
       .then(bmp => { P.naLoBusy--; if (e.nv !== nv) bmp.close(); else { e.bmp?.close(); e.bmp = bmp; } kick(); })
       .catch(() => { P.naLoBusy--; setTimeout(() => { if (P.naLo.get(key) === e && e.nv === nv) { if (e.tex) e.nv = -1; else P.naLo.delete(key); kick(); } }, 1000); });
   }
@@ -2177,8 +2177,8 @@ function moodTick(s) {   // 每 0.2 秒 (poll)：該換光了沒
   for (const [key, e] of P.cache) if (e.tex && near(e.i) && (e.set === 'none' || e.set === P.lidSet)) job(roomSrc(P, e.set, e.i), srgb, t => { kill(e.tex); e.bmp?.close(); e.bmp = null; e.tex = t; e.gen = P.gen; e.loading = false; }, e);
   const X = [...P.lo.keys()].filter(k => near(+k.replace(/\D+/g, '')) && (k.startsWith('none') || k.startsWith(P.lidSet)));
   for (const key of X) { const set = key.replace(/\d+$/, ''), i = +key.slice(set.length), e = P.lo.get(key); if (!e.tex) continue;
-    job([`/deck/room_${set}_${pad2(i)}.webp`, roomLo(P)], photoTex, t => { kill(e.tex); e.tex = t; e.mv = e.nv = mood.v; }); }
-  for (const [key, t0] of P.na) if (t0) { const set = key.replace(/\d+$/, ''), i = +key.slice(set.length); if (near(i)) job([`/deck/noarm_${set}_${pad2(i)}.webp`, { imageOrientation: 'flipY' }], srgb, t => P.na.set(key, t)); }
+    job([`/deck/room_${set}_${pad2(i)}.avif`, roomLo(P)], photoTex, t => { kill(e.tex); e.tex = t; e.mv = e.nv = mood.v; }); }
+  for (const [key, t0] of P.na) if (t0) { const set = key.replace(/\d+$/, ''), i = +key.slice(set.length); if (near(i)) job([`/deck/noarm_${set}_${pad2(i)}.avif`, { imageOrientation: 'flipY' }], srgb, t => P.na.set(key, t)); }
   const cur = s.lid.open ? 'open' : 'closed';
   if (K) for (const [map, full] of [[K.hi, true], [K.tex, false]]) for (const k in map) if (map[k] && k.includes(cur) && (K.near || []).some(i => k.endsWith('_' + pad2(i)))) job(armSrc(K, k, full), b => armTex(k, b), t => { kill(map[k]); map[k] = t; if (!full) K.tv[k] = mood.v; });
   for (const L of ['open', 'closed']) { sw.left++; moodEnv(sp, L).then(t => { if (MS.sw === sw) { sw.left--; (sw.env ||= {})[L] = t; kick(); } }).catch(() => { if (MS.sw === sw) { MS.sw = null; MS.at = performance.now() + 5000; } }); }
@@ -2280,7 +2280,7 @@ function showPhotos(s, want, fN, next, lidE) {
   if (s.swap && NRMAT) {
     const nr = (set, i) => { const key = set + i; let t = P.nr.get(key);
       if (t === undefined) { P.nr.set(key, null);
-        loadBmp(`/deck/norec_${set}_${String(i).padStart(2, '0')}.webp`, { imageOrientation: 'flipY' }).then(bmp => {
+        loadBmp(`/deck/norec_${set}_${String(i).padStart(2, '0')}.avif`, { imageOrientation: 'flipY' }).then(bmp => {
           if (!P.nr.has(key)) { bmp.close(); return; }
           const tx = new THREE.Texture(bmp); tx.flipY = false; tx.colorSpace = THREE.SRGBColorSpace; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
           R.initTexture(tx); drop(tx); P.nr.set(key, tx); kick(); }).catch(() => P.nr.delete(key)); }
@@ -2295,7 +2295,7 @@ function showPhotos(s, want, fN, next, lidE) {
     pumpNaLo(R, P);
     const hi = (set, i) => { const key = set + i; let t = P.na.get(key);
       if (t === undefined && settled) { P.na.set(key, null); const nv = mood.v;
-        loadBmp(`/deck/noarm_${set}_${String(i).padStart(2, '0')}.webp`, { imageOrientation: 'flipY' }).then(bmp => {
+        loadBmp(`/deck/noarm_${set}_${String(i).padStart(2, '0')}.avif`, { imageOrientation: 'flipY' }).then(bmp => {
           if (!P.na.has(key) || nv !== mood.v) { bmp.close(); if (P.na.get(key) === null) P.na.delete(key); kick(); return; }
           const tx = new THREE.Texture(bmp); tx.flipY = false; tx.colorSpace = THREE.SRGBColorSpace; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
           R.initTexture(tx); drop(tx); P.na.set(key, tx); kick(); }).catch(() => P.na.delete(key)); }

@@ -503,6 +503,18 @@ def _draw_test():
         check(f"膠囊展開 ({shape})：存起來的底圖跟整張重畫一樣、按鈕位置也一樣", fast and a.size == b.size and max(hi for _, hi in ImageChops.difference(a, b).getextrema()) <= 2 and ha == n.hit, (fast, set(ha) ^ set(n.hit)))
 _draw_test()
 
+
+def _notes_test():
+    import server
+    import whatsnew as wn
+    n = wn.NOTES[server.VERSION]
+    check("更新公告：這一版有寫，大重點不超過 5 個", 0 < len(n["items"]) <= 5, len(n["items"]))
+    check("更新公告：重點 60 字內、小更新 24 字內", all(len(d) <= 60 for *_, d in n["items"]) and all(len(m) <= 24 for m in n["minor"]))
+    a = wn.notes_for("1.8.8", "1.8.5")
+    check("更新公告：跳過幾版的人，舊版縮成一行一個", a["items"] == wn.NOTES["1.8.8"]["items"] and len(a["minor"]) > len(wn.NOTES["1.8.8"]["minor"]) and any("v1.8.7" in m for m in a["minor"]))
+    check("更新公告：看過這版就不再跳", wn.notes_for("1.8.8", "1.8.8") is None)
+_notes_test()
+
 OUT.write(f"\n{'全部通過' if not fails else '失敗: ' + ', '.join(fails)}\n")
 OUT.flush()  # 背景執行緒還在時，結束程式不一定會把剩下的字寫出來
 sys.exit(1 if fails else 0)

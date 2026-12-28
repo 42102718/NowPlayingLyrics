@@ -447,15 +447,21 @@ body.focus .line{font-size:clamp(30px,4.2vw,64px)}
 #tour .back{background:rgba(var(--ink),.08);color:var(--hi)}
 #tour .next{background:var(--accent2);color:#fff}
 #tour button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.new-hero{padding:26px 24px 6px;text-align:center}
-.new-hero img{width:72px;height:72px;border-radius:20px;box-shadow:0 10px 30px rgba(160,90,255,.45)}
-.new-hero .v{display:inline-block;margin-top:12px;padding:3px 10px;border-radius:999px;background:rgba(255,214,102,.15);color:#ffd666;font:700 12px var(--font)}
+.new-hero{padding:18px 24px 2px;text-align:center}
+.new-hero img{display:block;margin:0 auto;width:52px;height:52px;border-radius:15px;box-shadow:0 10px 30px rgba(160,90,255,.45)}
+.new-hero .v{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;background:rgba(255,214,102,.15);color:#ffd666;font:700 12px var(--font)}
 .new-hero h2{font:800 20px/1.35 var(--font);margin:8px 0 0}
-.new-list{display:flex;flex-direction:column;gap:8px;padding:14px 20px;overflow:auto;min-height:0}
-.new-item{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(var(--ink),.04)}
+.new-list{display:flex;flex-direction:column;gap:6px;padding:10px 20px 14px;overflow:auto;min-height:0}
+.new-item{display:flex;gap:12px;align-items:flex-start;padding:8px 14px 9px;border-radius:14px;background:rgba(var(--ink),.04)}
 .new-item .e{font-size:22px;line-height:1.2}
 .new-item b{display:block;font:700 14px var(--font);margin-bottom:2px}
-.new-item span{font:400 13px/1.6 var(--font);color:rgba(var(--ink),.7)}
+.new-item span{font:400 13px/1.5 var(--font);color:rgba(var(--ink),.7)}
+.new-minor{padding:6px 14px 2px}
+.new-minor h3{font:700 12px var(--font);color:rgba(var(--ink),.55);margin:0 0 6px}
+.new-minor ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:3px 18px}
+.new-minor li{font:400 12px/1.6 var(--font);color:rgba(var(--ink),.62);padding-left:11px;position:relative}
+.new-minor li::before{content:"";position:absolute;left:0;top:.72em;width:4px;height:4px;border-radius:50%;background:rgba(var(--ink),.3)}
+@media (max-width:480px){.new-minor ul{grid-template-columns:1fr}}
 .new-foot{display:flex;gap:10px;justify-content:flex-end;padding:4px 20px 20px}
 .new-foot .msg{margin-right:auto;align-self:center;font:500 12px var(--font);color:#8fe3a6}
 
@@ -3249,7 +3255,8 @@ function showWhatsNew(w){
   whatsNewShown = true;
   $('#new-v').textContent = 'v' + w.version + ' 新功能';
   $('#new-title').textContent = w.title || '';
-  $('#new-list').innerHTML = (w.items || []).map(([e, t, d]) => `<div class="new-item"><div class="e">${e}</div><div><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`).join('');
+  $('#new-list').innerHTML = (w.items || []).map(([e, t, d]) => `<div class="new-item"><div class="e">${e}</div><div><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`).join('')
+    + ((w.minor || []).length ? `<div class="new-minor"><h3>小更新與修正</h3><ul>${w.minor.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
   $('#new-dialog').classList.add('open');
 }
 const doUpdate = () => {
