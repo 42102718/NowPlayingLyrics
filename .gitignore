@@ -39,3 +39,4 @@ cloud/fix/.salt
 tools/lyrics_tests/.audd_token
 tools/lyrics_tests/.acr_*
 tools/lyrics_tests/.autoalign_*.npz
+site-dist/

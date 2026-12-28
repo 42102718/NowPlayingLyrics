@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hummi 哼哼：Windows 的同步歌詞</title>
+<meta name="description" content="Spotify、YouTube Music 播到哪，歌詞就亮到哪。螢幕頂端的膠囊、遊戲上的浮動歌詞、開台用的舞台。Windows 10、11 免費。">
+<meta property="og:title" content="Hummi 哼哼：Windows 的同步歌詞">
+<meta property="og:description" content="Spotify、YouTube Music 播到哪，歌詞就亮到哪。Windows 10、11 免費。">
+<meta name="theme-color" content="#2a1710">
+<link rel="icon" href="/img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400..800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+</head>
+<body>
+
+<!-- 導覽列就是 Hummi 的膠囊：平常是正在唱的那句，碰一下打開 -->
+<nav id="cap" aria-label="導覽">
+  <button class="cap-line" aria-expanded="false" aria-controls="cap-body"><img class="cv" alt=""><span class="ln"></span><span class="eq"><i></i><i></i><i></i><i></i></span></button>
+  <div id="cap-body">
+    <div class="pages">
+      <section class="pg on" aria-label="正在播放">
+        <div class="now"><span class="art"><img class="disc" src="/img/disc.svg" alt=""><img class="cv" alt=""></span>
+          <div class="tx"><b class="ti"></b><span class="ar">Hummi 示範曲</span></div>
+          <div class="ct"><button data-act="prev" aria-label="上一首"><svg viewBox="0 0 24 24"><path d="M19 5v14l-10-7zM5 5h2.4v14H5z"/></svg></button><button data-act="play" aria-label="播放或暫停"><svg viewBox="0 0 24 24" class="i-play"><path d="M7 4.5v15l12-7.5z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg></button><button data-act="next" aria-label="下一首"><svg viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16.6 5H19v14h-2.4z"/></svg></button><button class="snd" data-act="snd" aria-label="聲音"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4.5v-15L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div></div>
+        <div class="seek"><span class="t0">0:00</span><input type="range" min="0" max="1000" value="0" aria-label="播放進度"><span class="t1">0:48</span></div>
+      </section>
+      <section class="pg" aria-label="時間"><div class="clk"><b></b><span></span></div></section>
+      <section class="pg" aria-label="月曆"><div class="cal"></div></section>
+      <section class="pg" aria-label="今天聽了"><div class="heard"><b>0 分 0 秒</b><span>你在這頁聽了這麼久</span></div></section>
+    </div>
+    <div class="dots" role="tablist"><button class="on" aria-label="正在播放"></button><button aria-label="時間"></button><button aria-label="月曆"></button><button aria-label="今天聽了"></button></div>
+    <div class="go"><a href="#lyrics">歌詞</a><a href="#capsule">膠囊</a><a href="#game">遊戲</a><a href="#styles">風格</a><a href="#live">開台</a><a href="#get" class="dl">下載</a></div>
+  </div>
+</nav>
+
+<main>
+<section class="slot" id="top"><div class="scene s-top">
+  <div id="cover-wrap" class="paused"><img id="cover" alt="" src="/img/cover-a.svg"></div>
+  <img class="poster" src="/img/style-deck.avif" alt="Hummi 的 3D 唱盤，歌詞投在打開的蓋子上">
+  <div class="wash" aria-hidden="true"></div>
+  <div class="flank l"><h1>跟著哼就好</h1><p>Spotify、YouTube Music 播到哪，Hummi 就把歌詞亮到哪。</p></div>
+  <div class="flank r">
+    <a class="btn" data-dl href="https://github.com/42102718/NowPlayingLyrics/releases/latest">下載 Hummi</a>
+    <p class="fine">Windows 10、11，免費，<span data-size>128 MB</span></p>
+    <div class="tools"><button id="snd" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4.5v-15L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>開聲音</span></button>
+      <div class="light" role="group" aria-label="房間的光"><button data-l="morning">早晨</button><button data-l="day">白天</button><button data-l="dusk">傍晚</button><button data-l="night">晚上</button></div></div>
+  </div>
+  <p class="try">這就是程式裡的那台唱盤。拉唱針換段落，點蓋子開關，前面的按鍵會帶你去看其他功能。</p>
+</div></section>
+
+<section class="slot" id="lyrics"><div class="scene s-lyr">
+  <div class="lyr" id="big" aria-label="示範歌詞"></div>
+  <div class="side"><h2>唱到哪，亮到哪</h2>
+    <p>點任何一句，歌就從那裡唱。覺得字太早或太晚，拉一下就對上，下次播這首也記得。</p>
+    <label class="nudge"><span>歌詞時間</span><input id="off" type="range" min="-20" max="20" value="0"><output>剛好</output></label>
+    <dl><dt>找歌詞</dt><dd>同時問五個歌詞庫，核對歌名和歌手，自動轉成繁體。</dd>
+      <dt>找不到</dt><dd>AI 在你的電腦上聽這首歌，把歌詞寫出來。</dd>
+      <dt>外文歌</dt><dd>可以加上翻譯，日文和韓文還能標讀音。</dd></dl></div>
+</div></section>
+
+<section class="slot" id="capsule"><div class="scene s-cap">
+  <div class="desk" aria-hidden="true"></div>
+  <div class="cap-copy"><h2>縮成一顆膠囊</h2><p>關掉主視窗，歌還在螢幕頂端。平常只露出現在這句，滑鼠碰到就打開，左右換頁看時間、月曆和今天聽了多久。</p></div>
+</div></section>
+
+<section class="slot" id="game"><div class="scene s-game">
+  <canvas id="sky"></canvas>
+  <div class="g-copy"><h2>玩遊戲也看得到</h2><p>歌詞浮在遊戲上面，拖到你習慣看的位置就好。開著聲音駕駛這架紙飛機，撿到的光點會彈出旋律。</p></div>
+  <div id="float" tabindex="0" aria-label="浮動歌詞，可以拖曳"><b></b><span></span></div>
+  <p class="score" aria-live="off"></p>
+</div></section>
+
+<section class="slot" id="styles"><div class="scene s-sty">
+  <div class="sty-bar"><h2>換一個樣子</h2><div class="pick" role="group" aria-label="風格"><button data-s="hummi">Hummi</button><button data-s="deck">唱盤</button><button data-s="light">日光</button><button data-s="ink">水墨</button><button data-s="mono">純黑</button></div></div>
+  <div class="win"><img src="/img/style-hummi.avif" alt="Hummi 主視窗"><img class="top" src="/img/style-hummi.avif" alt=""></div>
+</div></section>
+
+<section class="slot" id="live"><div class="scene s-live">
+  <div class="ring" aria-hidden="true"></div>
+  <div class="st-line" id="st" data-fx="fly"></div>
+  <div class="live-copy"><h2>開台唱歌，交給舞台</h2><p>歌詞全螢幕演出，一個網址就能放進 OBS。觀眾想知道歌名，打 !song 就好。</p>
+    <div class="fx" role="group" aria-label="歌詞效果"><button data-fx="fly" class="on">飛入</button><button data-fx="pop">彈跳</button><button data-fx="neon">霓虹</button><button data-fx="step">階梯</button></div></div>
+  <form class="chat" id="chat"><ol></ol><div class="ci"><input value="!song" maxlength="40" aria-label="聊天室訊息" autocomplete="off"><button>送出</button></div></form>
+</div></section>
+
+<section class="slot" id="more"><div class="scene s-more">
+  <div class="m-in"><h2>裝好之後，你還會用到</h2>
+  <dl class="use"><div><dt>手機當遙控器</dt><dd>同一個 Wi-Fi，掃 QR 碼就能切歌、調音量、看歌詞。</dd></div>
+    <div><dt>耳機快沒電會說</dt><dd>耳機、滑鼠、鍵盤、手把的電量都看得到，支援 30 多個牌子。</dd></div>
+    <div><dt>離開就暫停</dt><dd>鎖定電腦、拔掉耳機時停下來，回來接著播。</dd></div>
+    <div><dt>記得一句就找得到</dt><dd>打一句歌詞，找出是哪首歌。</dd></div></dl>
+  <div class="faq"><details><summary>安裝時 Windows 跳出警告</summary><p>Hummi 還沒有付費的數位簽章，所以會出現「Windows 已保護您的電腦」。點「其他資訊」，再點「仍要執行」。原始碼全部公開，可以自己檢查。</p></details>
+    <details><summary>會不會把我聽的東西傳出去</summary><p>找歌詞時會把歌名、歌手和長度傳給歌詞服務。AI 聽歌、電量和聽歌紀錄都只在你的電腦上處理。</p></details>
+    <details><summary>支援哪些播放器</summary><p>Spotify、YouTube Music、Apple Music，還有瀏覽器裡的音樂平台。</p></details>
+    <details><summary>AI 歌詞要多下載什麼</summary><p>第一次用到時會下載大約 1.6 GB 的模型，NVIDIA 顯示卡再加 0.6 GB。不想用可以在設定裡關掉。</p></details></div></div>
+</div></section>
+
+<section class="slot" id="get"><div class="scene s-get">
+  <img class="g-ic" src="/img/icon.png" alt=""><h2>放一首歌試試</h2>
+  <a class="btn" data-dl href="https://github.com/42102718/NowPlayingLyrics/releases/latest">下載 Hummi</a>
+  <p class="fine"><span data-ver>最新版</span>，Windows 10、11，免費</p>
+  <footer><a href="https://github.com/42102718/NowPlayingLyrics">原始碼</a><a href="https://github.com/42102718/NowPlayingLyrics/issues">回報問題</a><a href="https://github.com/42102718/NowPlayingLyrics/releases">更新紀錄</a><a href="/deck/CREDITS.txt">3D 素材來源</a><span>AGPL-3.0 開放原始碼。和 Spotify、YouTube 沒有關係。</span></footer>
+</div></section>
+</main>
+<noscript><style>.scene{opacity:1}</style></noscript>
+<script type="module" src="/main.js"></script>
+</body>
+</html>
