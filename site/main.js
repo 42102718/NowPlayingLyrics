@@ -7,8 +7,8 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const REPO = '42102718/NowPlayingLyrics';
 
-// ───── 歌 (詞曲都是自己寫的)：64 拍、16 小節、48 秒，一句兩小節 ─────
-const LINE = 6;
+// ───── 歌 (詞曲都是自己寫的)：64 拍、16 小節、32 秒，一句兩小節 ─────
+const LINE = DUR / 8;
 const SONGS = [
   {title: '跟著哼', art: '/img/cover-a.avif', accent: '#ffb48a',
    lines: ['把今天放在唱盤上', '針一落下，字就亮了', '唱到哪裡，它跟到哪裡', '漏掉的那句，它替你記', '窗外慢慢暗下來', '檯燈自己打開', '不會唱也沒有關係', '你先跟著哼']},
@@ -182,7 +182,7 @@ const off = $('#off'); const setOff = () => { offset = off.value / 10; off.style
 slats.forEach(b => { const f = () => slats.forEach(x => x.classList.toggle('on', x === b)); b.onclick = f; b.onpointerenter = e => { if (e.pointerType === 'mouse') f(); }; });
 
 // ───── 桌上的手機、窗上的字 ─────
-const five = ['[00:12.00] 唱到哪裡它跟到哪裡', '唱到哪里，它跟到哪里', '唱到哪裡，它跟到哪裡', '唱到那裡 它跟到那裡', '唱到哪裡，它跟到…']; rows.forEach((e, i) => e.textContent = five[i]);
+const five = ['[00:08.00] 唱到哪裡它跟到哪裡', '唱到哪里，它跟到哪里', '唱到哪裡，它跟到哪裡', '唱到那裡 它跟到那裡', '唱到哪裡，它跟到…']; rows.forEach((e, i) => e.textContent = five[i]);
 const phSeek = $('.ph-seek'), phOl = $('.ph-l ol'), phT = $('.ph-t'), phTabs = $$('#ph nav button'), phP = $$('.ph-p'), phVol = $('.ph-vol input'); let phLine = -1, phSong = -1;
 phTabs.forEach((b, i) => b.onclick = () => { phTabs.forEach((x, j) => x.classList.toggle('on', i === j)); phP.forEach((x, j) => x.classList.toggle('on', i === j)); });
 phSeek.oninput = () => seek(phSeek.value / 1000 * DUR); phVol.oninput = () => { vol = phVol.value / 100; phVol.style.setProperty('--p', phVol.value + '%'); if (!Snd.on) sound(true); else Snd.vol(); }; phVol.style.setProperty('--p', '70%');
