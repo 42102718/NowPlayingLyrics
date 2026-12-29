@@ -1,5 +1,5 @@
 // 下雨的窗：玻璃起霧，歌詞像用手指寫上去的；滑鼠一擦，後面的房間就露出來。水珠會折射真的房間畫面。
-import { shader } from '/gl.js';
+import { shader, build, linked, warm } from '/gl.js';
 import { makeDrops, condensation } from '/drops.js';
 const FS = `#version 300 es
 precision highp float;uniform vec2 R;uniform float T,F,W;uniform sampler2D S,K,D,C,B,L;uniform vec4 V;out vec4 O;
@@ -27,11 +27,13 @@ export const FOREIGN = [   // 自己寫的句子
   {t: [['曇', 'くも'], ['った'], ['窓', 'まど'], ['に '], ['君', 'きみ'], ['の'], ['歌', 'うた'], ['を']], r: 'kumotta mado ni kimi no uta o', z: '在起霧的窗上，寫你的歌'},
   {t: [['창밖엔 비, 방 안엔 노래']], r: 'changbakken bi, bang anen norae', z: '窗外是雨，房裡是歌'},
   {t: [['読', 'よ'], ['めなくても '], ['歌', 'うた'], ['えるよ']], r: 'yomenakute mo utaeru yo', z: '看不懂，也唱得出來'}];
+let dew = null;
+export async function warmGlass(cv){ await warm(cv, {v2: true}, [FS, FL]); dew ||= condensation(); await new Promise(r => setTimeout(r, 60)); }   // 分幾次準備，畫面才不會停
 export function makeGlass(cv, box, on = {}){
   const E = shader(cv, FS, ['R', 'T', 'F', 'W', 'S', 'K', 'V', 'D', 'C', 'B', 'L'], {v2: true}); if (!E) return null; const {gl, u} = E;
-  const P2 = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, '#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'], [gl.FRAGMENT_SHADER, FL]]){ const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(P2, o); } gl.bindAttribLocation(P2, 0, 'a'); gl.linkProgram(P2); if (!gl.getProgramParameter(P2, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(P2)); const u2 = {R: gl.getUniformLocation(P2, 'R'), V: gl.getUniformLocation(P2, 'V'), S: gl.getUniformLocation(P2, 'S')};
+  const P2 = linked(gl, build(gl, FL, true)); const u2 = {R: gl.getUniformLocation(P2, 'R'), V: gl.getUniformLocation(P2, 'V'), S: gl.getUniformLocation(P2, 'S')};
   const tex = (unit, mip) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
-  const tS = tex(0, true), tK = tex(1, false); gl.uniform1i(u.S, 0); gl.uniform1i(u.K, 1); const tD = tex(2), tC = tex(3), tB = tex(4, true); for (const [n, i] of [['D', 2], ['C', 3], ['B', 4]]) gl.uniform1i(u[n], i); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, tB); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, condensation()); gl.generateMipmap(gl.TEXTURE_2D);
+  const tS = tex(0, true), tK = tex(1, false); gl.uniform1i(u.S, 0); gl.uniform1i(u.K, 1); const tD = tex(2), tC = tex(3), tB = tex(4, true); for (const [n, i] of [['D', 2], ['C', 3], ['B', 4]]) gl.uniform1i(u[n], i); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, tB); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, (dew ||= condensation())); gl.generateMipmap(gl.TEXTURE_2D);
   const tL = tex(5); gl.uniform1i(u.L, 5); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 320, 200, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tL, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   const blur = (W, H, zoom, VW) => { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(P2); gl.uniform1i(u2.S, 0); gl.uniform2f(u2.R, W, H); gl.uniform4f(u2.V, 0, 0, zoom, VW); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, 320, 200); E.draw(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(E.p); gl.bindTexture(gl.TEXTURE_2D, tL); }; let maskKey = '';
   const W2 = makeDrops(), up = (unit, t, c) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); };

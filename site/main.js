@@ -1,7 +1,7 @@
 // Hummi 介紹頁：一鏡到底。唱盤 → 唱針 → 鑽進溝槽 → 桌上的螢幕 → 螢幕裡的 Hummi → 晚上的房間 → 桌上的手機 → 下雨的窗。
 // 整頁共用一首歌：唱盤、膠囊、歌詞、浮動歌詞、舞台都看同一個播放位置。
 import { makeSea } from '/sea.js';
-import { makeGlass } from '/glass.js';
+import { makeGlass, warmGlass } from '/glass.js';
 import { Player, TRACKS } from '/music.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -215,7 +215,7 @@ const weakGPU = () => { try { const g = document.createElement('canvas').getCont
 async function startDeck(){   // 內建顯示卡畫不動即時 3D：直接看同一個房間的照片，歌詞照樣亮在蓋子上
   if (innerWidth < 900 || weakGPU() || navigator.connection?.saveData || !document.createElement('canvas').getContext('webgl2')){ $$('.light').forEach(e => e.hidden = true); return; }
   setLight('dusk'); store('deckHintN', '9'); store('deckLid', 'open');
-  try { const m = await import('/deck/deck.js?v=2'); await m.start();
+  try { const m = await import('/deck/deck.js?v=3'); await m.start();
     for (let i = 0; i < 80 && !window.hummiDeckStats?._s()?.photo; i++) await new Promise(r => setTimeout(r, 100));
     await new Promise(r => setTimeout(r, 900)); readDeck(); deckOK = true; lastDraw = ''; let off = false, ratio = 1.5, n0 = ticks, t0 = performance.now(), bad = 0;
     const tell = () => { window.deckPerf = {game: false, hidden: off, ratio}; dispatchEvent(new Event('deckperf')); };
@@ -238,6 +238,6 @@ const img = async (u, o) => createImageBitmap(await (await fetch(u)).blob(), o);
 size(); ys = clamp(scrollY / VH, 0, END); loadSong(); Frames.first(0); Frames.start(); requestAnimationFrame(loop);
 fetch('/film/corners.json').then(r => r.json()).then(async c => { corners = c; if (!small){ hi.a = await img('/film/hi-a.avif'); hi.n = await img('/film/hi-n.avif'); hi.p = await img('/film/hi-p.avif'); } else hi.a = await img('/film/a/043.avif'); const s = c.spin; if (s){ const im = await img('/film/spin.avif'), cut = await Promise.all(Array.from({length: s.n}, (_, i) => createImageBitmap(im, i % 6 * s.w, (i / 6 | 0) * s.h, s.w, s.h))); im.close(); hi.spin = {...s, cut}; }
   document.fonts.load('40px "Zen Kurenaido"', '雨夜歌'); document.fonts.load('40px "Nanum Pen Script"', '창밖'); for (const b of [hi.n, hi.p, hi.a]) if (b) rx.drawImage(b, 0, 0, 1, 1); lastDraw = '';
-  setTimeout(() => { sea?.(performance.now(), 0); setTimeout(readyGlass, 2200); $$('#desk img').forEach(i => i.decode().catch(() => {})); }, 2500);   /* 先暖好，第一次捲到才不會頓 */ }).catch(e => console.warn('[site]', e));
+  setTimeout(() => { sea?.(performance.now(), 0); setTimeout(() => warmGlass(glass).catch(() => {}).then(readyGlass), 2200); $$('#desk img').forEach(i => i.decode().catch(() => {})); }, 2500);   /* 先暖好，第一次捲到才不會頓 */ }).catch(e => console.warn('[site]', e));
 if (location.hash) setTimeout(() => scrollTo(0, (PLACE[location.hash.slice(1)] ?? 0) * VH), 60);
 startDeck();

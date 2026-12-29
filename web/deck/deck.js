@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/three/GLTFLoader.js';
 import { RGBELoader } from '/vendor/three/RGBELoader.js';
-import { mood, DAY, MODES, makeSpec, lampFromCover, route, WORKER_SRC } from '/deck/relight.js';
+import { mood, DAY, MODES, makeSpec, lampFromCover, route, WORKER_SRC } from '/deck/relight.js?v=2';
 
 window.deckLoaded = true;
 const RPM = 100 / 3;
@@ -177,11 +177,13 @@ function planarUV(geo) {
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+// 小圖用處理器畫：用顯示卡畫的話，第一次畫模糊、光暈時瀏覽器要現場編程式，整個畫面會停 0.3 秒
+const CPU2D = { willReadFrequently: true };
 // 畫在 canvas 上的貼圖 (印字、按鍵圖示、顯示窗、蓋子上的歌詞)
 function canvasTex(w, h) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return { c, g: c.getContext('2d'), t };
+  return { c, g: c.getContext('2d', CPU2D), t };
 }
 async function build(wrap) {
   const canvas = document.createElement('canvas');
@@ -1054,14 +1056,14 @@ function drawLyrics(s, cv, style) {
   g.globalAlpha = 1; g.shadowBlur = 0; g.filter = 'none';
 }
 function mixHex(a, b, t) {   // 兩個顏色 (#rrggbb 或 rgb()) 混合
-  const p = c => { const cv = mixHex.cv || (mixHex.cv = document.createElement('canvas').getContext('2d')); cv.fillStyle = c; const v = cv.fillStyle;
+  const p = c => { const cv = mixHex.cv || (mixHex.cv = document.createElement('canvas').getContext('2d', CPU2D)); cv.fillStyle = c; const v = cv.fillStyle;
     return v[0] === '#' ? [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)) : v.match(/\d+/g).slice(0, 3).map(Number); };
   const x = p(a), y = p(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',')})`;
 }
 function drawLid(s) {
   // 背景 + 歌名：換歌、換顏色時才畫 (兩張都畫好，開關蓋子時不用重畫)
   drawLyrics(s, s.lidCv, 'lid');
-  if (s.wallCv) drawLyrics(s, s.wallCv, 'wall');
+  s.wallDue = !!s.wallCv;   // 兩張都很大：牆上那張下一格再畫，不要擠在同一格
   for (const st of ['lid', 'wall']) clearLines(s, st);
 }
 
@@ -1075,7 +1077,7 @@ const LINE = {
 function lineTex(s, st, text, cur) {
   const P = LINE[st], wall = st === 'wall', W = P.W, H = P.H, base = P.base * H;   // 兩種 (目前 / 其他句) 同樣大小畫，縮放才對得齊
   const h = Math.ceil(base * 1.7), c = document.createElement('canvas'); c.width = W; c.height = h;
-  const g = c.getContext('2d'), col = accentHex(s), font = uiFont(), maxW = W - P.pad * W * 2, y = h / 2;
+  const g = c.getContext('2d', CPU2D), col = accentHex(s), font = uiFont(), maxW = W - P.pad * W * 2, y = h / 2;
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `700 ${base}px ${font}`; const tw = g.measureText(text).width; let size = base;
   if (tw > maxW) { size *= maxW / tw; g.font = `700 ${size}px ${font}`; }
@@ -1109,10 +1111,12 @@ function updateLines(s, st, parent) {
   const want = new Set();
   if (show) for (let i = Math.max(0, Math.floor(L.pos - P.up)); i <= Math.min(L.lines.length - 1, Math.ceil(L.pos + P.down)); i++) want.add(i);
   for (const [i, e] of pool) if (!want.has(i)) { for (const m of [e.cur, e.norm]) { m.removeFromParent(); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); } pool.delete(i); }
-  const ph = P.pw * P.H / P.W;
-  for (const i of want) {
+  const ph = P.pw * P.H / P.W; let made = false;
+  for (const i of [...want].sort((a, b) => Math.abs(a - L.pos) - Math.abs(b - L.pos))) {   // 目前這句先畫
     let e = pool.get(i);
     if (!e) {
+      if (made) { s.moreLines = true; continue; }   // 一格只畫一句：剛打開、換歌時要畫好幾句，擠在一起會停一下
+      made = true;
       const text = (L.lines[i] || '').trim() || '♪';
       const mk = cur => { const { t, h, size } = lineTex(s, st, text, cur);
         const m = new THREE.Mesh(new THREE.PlaneGeometry(P.pw, P.pw * h / P.W), new THREE.MeshBasicMaterial({ map: t, color: wall ? WALL_TINT : 0xffffff, transparent: true, blending: THREE.AdditiveBlending,
@@ -1184,7 +1188,7 @@ function drawDisplay(s) {
   g.shadowBlur = 0;
   // 螢光在玻璃裡暈開 (Bloom)：把亮的部分模糊後再疊一次，很淡
   const bl = s.dispBloom || (s.dispBloom = document.createElement('canvas'));
-  bl.width = W; bl.height = H; const bg = bl.getContext('2d'); bg.clearRect(0, 0, W, H); bg.drawImage(c, 0, 0);
+  bl.width = W; bl.height = H; const bg = bl.getContext('2d', CPU2D); bg.clearRect(0, 0, W, H); bg.drawImage(c, 0, 0);
   g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.28; g.filter = `blur(${Math.round(H * 0.07)}px)`; g.drawImage(bl, 0, 0); g.restore();
   // 螢光管前面的細網 (控制柵極)
   g.globalAlpha = 0.22; g.fillStyle = '#000';
@@ -1310,7 +1314,7 @@ function frame(now) {
   // 光追的唱臂 (照片) ↔ 即時畫的唱臂：0.25 秒交叉淡化；要動之前先淡成即時畫的 (淡完才抬起來)，躺回托槽後再淡回照片
   const B = s.armBake?.ok ? s.armBake : null;
   const bakeT = B ? (B.force != null ? (B.force ? 0 : 1) : (parkHere && s.rest === 1 && s.lift === 0 ? 0 : 1)) : 1;
-  const naWait = !!s.photo && !(s.photo.naReady === true && naAll(s.photo));   // 「沒有唱臂」的小塊還沒好 (剛開)：先照舊用照片，好了再淡成即時畫的
+  const naWait = !!s.photo && !(s.photo.naReady === true && naAll(s.photo) && s.passOk);   // 「沒有唱臂」的小塊還沒好 (剛開)：先照舊用照片，好了再淡成即時畫的
   if (B) { const xT = naWait ? 0 : bakeT; B.x = (s.drag || calm) && !naWait ? xT : stepTo(B.x ?? 0, xT, 0.25); setArmBake(s, B.x); }
   const hold = B && bakeT === 1 && (B.x < 1 || naWait);   // 「沒有唱臂」的小塊還沒好：唱臂先別離開托架 (不然照片裡那支會露出來)
   if (s.snap && !hold) s.snap--;   // 照片還沒好就先等，好了再跳
@@ -1352,6 +1356,7 @@ function frame(now) {
   if (Math.abs(tgtPos - L.pos) > 3.5) L.pos = tgtPos;     // 跳很遠 (拖曳 / 換歌) 直接到
   if (L.pos !== tgtPos) { L.pos = approach(L.pos, tgtPos, 0.16); if (Math.abs(L.pos - tgtPos) < 0.002) L.pos = tgtPos; }
   if (L.dirty) { L.dirty = false; drawLid(s); }
+  else if (s.wallDue) { s.wallDue = false; drawLyrics(s, s.wallCv, 'wall'); s.full = true; }
 
   // 蓋子：照片模式要先換成「沒有蓋子」的照片，即時畫的蓋子才開始轉
   const ld = s.lid, lt = ld.open ? 1 : 0, P = s.photo;
@@ -1362,6 +1367,7 @@ function frame(now) {
   s.lyric.material.opacity = Math.max(0, (e - 0.7) / 0.3);
   if (s.wallLyric) s.wallLyric.material.opacity = Math.max(0, 1 - e / 0.3) * 0.9;
   updateLines(s, 'lid', s.lyric); if (s.wallLyric) updateLines(s, 'wall', s.wallLyric);
+  const more = !!s.wallDue || !!s.moreLines; s.moreLines = false; if (more) s.full = true;   // 還有沒畫好的：下一格接著畫
   if (s.lidRefl?.userData.lidC0) { s.hinge.updateWorldMatrix(true, false); s.lidRefl.userData.lidC.value.copy(s.lidRefl.userData.lidC0).applyMatrix4(s.hinge.matrixWorld);
     s.lidRefl.envMapIntensity = LID_REFL[0] + (LID_REFL[1] - LID_REFL[0]) * e;
     s.lidRefl.userData.innerK.value = 4 * e * (1 - e) * LID_INNER; }
@@ -1432,7 +1438,7 @@ function frame(now) {
     else { s.lastFull = now; s.dirty = dirtyRect(s); }
   } else { gpuBegin(s); s.renderer.render(s.scene, s.camera); gpuEnd(s, 1); }
 
-  const busy = s.armA !== tgtA || s.lift !== liftT || (s.rest || 0) !== restT || (B && B.x !== bakeT) || s.swap || s.drag || s.orbit || keysMoving
+  const busy = more || s.armA !== tgtA || s.lift !== liftT || (s.rest || 0) !== restT || (B && B.x !== bakeT) || s.swap || s.drag || s.orbit || keysMoving
     || L.pos !== tgtPos || Math.abs(led.emissiveIntensity - ledT) > 0.01 || ld.k !== lt
     || photoBusy || !!s.lidFade?.t
     || Math.abs(v.az - v.taz) > 1e-4 || Math.abs(v.el - v.tel) > 1e-4 || Math.abs(v.zoom - v.tzoom) > 1e-4;
@@ -1670,8 +1676,9 @@ function armBakeMat(U, cue) {
 }
 function loadArmBake(s) {
   const B = s.armBake; if (!B || B.bk) return;
+  const skip = () => { if (!s.passOk) { s.passOk = true; kick(); } }; setTimeout(skip, 12000);   // 再慢也不等超過 12 秒
   fetch('/deck/arm_meta.json').then(r => r.ok ? r.json() : null).then(m => {
-    if (!m) return;
+    if (!m) return skip();
     const V = () => [0, 1, 2, 3].map(() => new THREE.Vector4()), t = s.photo.meta;
     const U = { aA: { value: null }, aB: { value: null }, aC: { value: null }, aD: { value: null }, aL: { value: 0 }, lit: { value: 0 }, hk: { value: 1.02 }, aW: { value: new THREE.Vector4() },
       aM: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, aM0: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, aBox: { value: V() }, aCell: { value: V() } };
@@ -1688,8 +1695,8 @@ function loadArmBake(s) {
     s.pivot.quaternion.copy(q[0]); s.swing.quaternion.copy(q[1]); if (s.cue) s.cue.o.quaternion.copy(q[2]); s.scene.updateMatrixWorld(true);
     const K = { m, U, vp, w0, c0, M, C, mats: B.meshes.map(n => inSwing.has(n) ? M : C), tex: {}, hi: {}, up: [], on: false, t1: new THREE.Matrix4() };
     FX.fP.value.set(s.pivotW.x, 0, s.pivotW.z, 0); FX.fO.value.set(s.recC.x, s.recTop - 0.004, s.recC.z, REC_R);
-    B.bk = K; kick();
-  }).catch(() => {});
+    B.bk = K; kick(); prePass(s);
+  }).catch(skip);
 }
 // 小圖 (三分之一大)：每個角度 × 兩組蓋子全部載好放著 → 左右轉、開關蓋子、唱臂走到哪裡都不用等；停下來才換現在這兩個角度的大圖
 const armSrc = (K, k, full) => [`/deck/${k}.avif`, { imageOrientation: 'flipY', ...(full ? { strip: 1 } : { resizeWidth: Math.round(K.m.size[k.split('_')[0]][0] / 3), resizeQuality: 'high' }) }];
@@ -1776,7 +1783,7 @@ function armMirror(s, R) {
   LB.raT.value = M.rt.texture; R.setRenderTarget(null); R.setClearColor(M.cc, ca); R.autoClear = ac;
 }
 const DOF_AP = 0.06 / 1.2 / 3.2;   // 光圈直徑 (公尺)：Blender 鏡頭 60mm ÷ 照片外擴 1.2 倍 ÷ f/3.2
-function armDof(s, P, R, quiet) {
+function dofInit(s, P, R) {
   let D = s.dof;
   const W = R.domElement.width, H = R.domElement.height;
   if (!D) {
@@ -1850,8 +1857,12 @@ function armDof(s, P, R, quiet) {
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); quad.frustumCulled = false;
     const mk = new THREE.Mesh(quad.geometry, mark); mk.frustumCulled = false; mk.renderOrder = 1; quad.add(mk);
     const sc = new THREE.Scene(); sc.add(quad);
-    D = s.dof = { rt, mat, quad, mk, sc, box: new THREE.Box3(), v: new THREE.Vector3(), cc: new THREE.Color() };
+    D = s.dof = { rt, mat, quad, mk, sc, box: new THREE.Box3(), v: new THREE.Vector3(), cc: new THREE.Color(), occ: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }) };
   }
+  return D;
+}
+function armDof(s, P, R, quiet) {
+  const D = dofInit(s, P, R), W = R.domElement.width, H = R.domElement.height;
   if (D.rt.width !== W || D.rt.height !== H) D.rt.setSize(W, H);
   const cam = s.camera, U = D.mat.uniforms, pr = R.getPixelRatio();
   U.px.value.set(1 / W, 1 / H); U.near.value = cam.near; U.far.value = cam.far;
@@ -1868,7 +1879,7 @@ function armDof(s, P, R, quiet) {
   R.getClearColor(D.cc); const ca = R.getClearAlpha();
   R.setRenderTarget(D.rt); R.setClearColor(0x000000, 0); R.clear(true, true, false);
   // 先把擋在前面的東西 (萬向節、升降桿…) 的深度畫進去：唱臂穿過底座的那段才會被擋住
-  if (!s.noOcc) { const ov = s.scene.overrideMaterial; s.scene.overrideMaterial = D.occ ||= new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }); cam.layers.set(5); R.render(s.scene, cam); s.scene.overrideMaterial = ov; }
+  if (!s.noOcc) { const ov = s.scene.overrideMaterial; s.scene.overrideMaterial = D.occ; cam.layers.set(5); R.render(s.scene, cam); s.scene.overrideMaterial = ov; }
   const bu = s.armBake.bk?.U; if (bu) { bu.lit.value = 1; bu.hk.value = U.hk.value; }
   cam.layers.set(3); const ac = R.autoClear; R.autoClear = false; R.render(s.scene, cam); R.autoClear = ac; if (bu) bu.lit.value = 0;
   R.setRenderTarget(null); R.setClearColor(D.cc, ca);
@@ -1921,16 +1932,49 @@ async function precompile(s) {
     add(s.scene); if (s.photo) add(s.photo.bgScene, null, s.photo.bgCam);
     if (blank) { lm.map = null; for (const m of sleeve) m.defines.COVER_ON = 'false'; blank.dispose(); }
     if (s.photo?.masks) { R.setRenderTarget(s.photo.masks.rt[0]); add(s.photo.masks.scene); R.setRenderTarget(null); }
+    // 算影子用的程式 (three 自己在裡面做的材質，compile 不會編到)：有圖、沒圖 × 三種面各一支
+    { const rt = new THREE.WebGLRenderTarget(4, 4), g = new THREE.PlaneGeometry(1, 1), map = new THREE.DataTexture(new Uint8Array(4), 1, 1), kinds = new Set(); map.colorSpace = THREE.SRGBColorSpace; R.setRenderTarget(rt);
+      s.scene.traverse(o => { const m = o.material; if (o.isMesh && m && !Array.isArray(m)) kinds.add(`${m.map ? 1 : 0}${m.shadowSide ?? [THREE.BackSide, THREE.FrontSide, THREE.DoubleSide][m.side]}`); });
+      for (const k of kinds) add(new THREE.Mesh(g, new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: +k[0] ? map : null, side: +k[1] })), s.scene);
+      R.setRenderTarget(null); rt.dispose(); }
     const B = s.armBake;
     if (B) {   // 唱臂另外畫在一張高動態的圖上，用的是另一版程式
       const only = { traverse: f => B.meshes.forEach(f), traverseVisible() {} }, rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: PERF().noMsaa ? 0 : 4 }), keep = B.meshes.map(n => n.material);
       R.setRenderTarget(rt); add(only, s.scene); B.meshes.forEach((n, i) => { n.material = B.real[i]; }); add(only, s.scene); B.meshes.forEach((n, i) => { n.material = keep[i]; });
       R.setRenderTarget(null); rt.dispose();
     }
-    for (let i = 0; i < 250 && !R.info.programs.every(p => p.isReady()); i++) await new Promise(r => setTimeout(r, 20));
-    for (const p of [...R.info.programs]) if (p.isReady()) { p.getUniforms(); p.getAttributes(); await new Promise(r => setTimeout(r)); }   // 第一次問變數位置要等顯示卡：一個一個先問好
+    await settle(R);
+    // 印字、紋路這些大圖先一張一張送進顯示卡，不要全部擠在第一格
+    const T = new Set(), pick = m => { if (m) for (const v of [...Object.values(m), ...Object.values(m.uniforms || {}).map(u => u?.value)]) if (v?.isTexture && !v.isRenderTargetTexture && v.image instanceof HTMLCanvasElement) T.add(v); };
+    s.scene.traverse(o => [o.material].flat().forEach(pick)); s.photo?.bgScene.traverse(o => pick(o.material));
+    for (const t of T) { R.initTexture(t); await new Promise(r => setTimeout(r, 4)); }
   } catch (e) { console.warn('[deck] precompile', e); }
   return s;
+}
+// 等驅動在背景編完，再一個一個問變數位置 (第一次問要等顯示卡，一次問完會卡一下)
+const asked = new WeakSet();
+async function settle(R) {
+  for (let i = 0; i < 250 && !R.info.programs.every(p => asked.has(p) || p.isReady()); i++) await new Promise(r => setTimeout(r, 20));
+  for (const p of [...R.info.programs]) if (!asked.has(p) && p.isReady()) { asked.add(p); p.getUniforms(); p.getAttributes(); await new Promise(r => setTimeout(r)); }
+}
+// 唱臂從照片換成立體的那一刻，會分好幾層各畫一次 (擋住它的底座、唱臂、蓋子、景深、蓋子裡的倒影)：每一層的燈光不同，要用另一版程式。
+// 在背景先編好；編好之前唱臂先維持照片 (見 naWait)，不然換過去那一下整個畫面會停 0.15 秒
+async function prePass(s) {
+  const R = s.renderer, B = s.armBake, P = s.photo, cam = s.camera.clone(), rest = () => new Promise(r => setTimeout(r, 12));
+  const one = async (o, layer, rt, m) => { if (!s.renderer) return; const keep = o.material, t0 = R.getRenderTarget(); if (m) o.material = m; cam.layers.set(layer); R.setRenderTarget(rt);
+    try { R.compile({ traverse: f => f(o), traverseVisible() {} }, cam, s.scene); } finally { R.setRenderTarget(t0); o.material = keep; } await rest(); };
+  try {
+    const D = dofInit(s, P, R), seen = new Set(), fresh = m => m && !seen.has(m) && seen.add(m); await rest();
+    await one(new THREE.Mesh(B.meshes[0].geometry, D.occ), 5, D.rt);
+    for (const [i, n] of B.meshes.entries()) { if (fresh(B.bk.mats[i])) await one(n, 3, D.rt, B.bk.mats[i]); if (fresh(B.real[i])) await one(n, 3, D.rt, B.real[i]); }
+    // 蓋子那層：會受光的材質才有另一版；歌詞那種不受光的，每句都是新材質 → 用複製品編，正在畫的那份不要動 (一動就會馬上拿還沒編好的來畫)
+    const lids = [], px = new THREE.DataTexture(new Uint8Array(4), 1, 1); px.colorSpace = THREE.SRGBColorSpace;
+    s.scene.traverse(o => { if (o.isMesh && (o.layers.mask & 16) && (o.material.isMeshStandardMaterial || o.material.isShadowMaterial)) lids.push(o); });
+    for (const o of lids) if (fresh(o.material)) await one(o, 4, null);
+    for (const side of [THREE.FrontSide, THREE.BackSide]) await one(new THREE.Mesh(B.meshes[0].geometry, new THREE.MeshBasicMaterial({ map: px, side, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })), 4, null);
+    R.compile(D.sc, P.bgCam); await settle(R);
+  } catch (e) { console.warn('[deck] prepass', e); }
+  s.passOk = true; kick();
 }
 function warmUp(s) {
   if (!s || !s.active) return;

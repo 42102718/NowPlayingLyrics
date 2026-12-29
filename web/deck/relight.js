@@ -89,8 +89,8 @@ void main(){ vec3 l = inv(bs(lo, u)), r = vec3(w); r += c[0] * d(m0, l); if (n >
 }
 // 顯示卡壓縮格式 (BC7，模式 6)：照片在顯示卡裡佔 1/4 的記憶體，看起來一樣 → 左右轉的時候每個角度都能用原尺寸，不會一轉就糊
 // 每 4×4 像素一格：找這 16 個顏色的主軸 → 兩個端點 (8 位元) + 每點 16 階；再用最小平方修一次端點
-function bcProg() {
-  if (G.b) return G.b; const { g, sh } = G, p = g.createProgram();
+async function bcProg() {   // 編好之前不問結果：一問，整個瀏覽器的畫面都要停下來等
+  if (G.b) return G.b; const { g } = G, p = g.createProgram(), sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); return o; };
   g.attachShader(p, sh(g.VERTEX_SHADER, '#version 300 es\\nvoid main(){ gl_Position = vec4(vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0, 0.0, 1.0); }'));
   g.attachShader(p, sh(g.FRAGMENT_SHADER, \`#version 300 es
 precision highp float; precision highp int; precision highp sampler3D; uniform sampler3D F, I; uniform highp sampler2D b, lo, m0, m1, m2, m3; uniform vec3 c[4]; uniform float w; uniform int n; out uvec4 o;
@@ -121,11 +121,12 @@ void main(){
   if (X[0] > 7u) { uvec4 s = E0; E0 = E1; E1 = s; for (int i = 0; i < 16; i++) X[i] = 15u - X[i]; }   // 第一點的最高位元規定是 0
   uint y = 0u, z = 0u; for (int i = 1; i < 8; i++) y |= X[i] << uint(4 * i); for (int i = 0; i < 8; i++) z |= X[i + 8] << uint(4 * i);
   o = uvec4(64u | E0.r << 7 | E1.r << 14 | E0.g << 21 | E1.g << 28, E1.g >> 4 | E0.b << 3 | E1.b << 10 | 127u << 17 | 127u << 24 | E0.a << 31, y | X[0] << 1 | E1.a, z); }\`));
-  g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); g.useProgram(p); const L = x => g.getUniformLocation(p, x);
+  g.linkProgram(p); g.flush(); const kp = g.getExtension('KHR_parallel_shader_compile'); if (kp) for (let i = 0; i < 600 && !g.getProgramParameter(p, kp.COMPLETION_STATUS_KHR); i++) await nap(10);
+  if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); g.useProgram(p); const L = x => g.getUniformLocation(p, x);
   ['F', 'I', 'b', 'lo', 'm0', 'm1', 'm2', 'm3'].forEach((x, i) => g.uniform1i(L(x), i)); return G.b = { p, L, fb: g.createFramebuffer(), pbo: g.createBuffer() };
 }
 async function bc7(W, H, R, nm) {   // 一條一條算、非同步讀回來：中間讓畫面先走
-  const { g } = G, B = bcProg(), w = W >> 2, h = H >> 2, set = () => { g.useProgram(B.p); g.bindFramebuffer(g.FRAMEBUFFER, B.fb); };
+  const { g } = G, B = await bcProg(), w = W >> 2, h = H >> 2, set = () => { g.useProgram(B.p); g.bindFramebuffer(g.FRAMEBUFFER, B.fb); };
   set(); g.uniform1i(B.L('n'), nm); g.uniform1f(B.L('w'), R.base); g.uniform3fv(B.L('c'), [0, 1, 2, 3].flatMap(i => R.mix[i]?.[1] || [0, 0, 0]));
   const rb = g.createRenderbuffer(); g.bindRenderbuffer(g.RENDERBUFFER, rb); g.renderbufferStorage(g.RENDERBUFFER, g.RGBA32UI, w, h); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.RENDERBUFFER, rb);
   g.viewport(0, 0, w, h); g.enable(g.SCISSOR_TEST); for (let y = 0; y < h; y += 136) { g.scissor(0, y, w, 136); g.drawArrays(g.TRIANGLES, 0, 3); g.flush(); if (y + 136 < h) await nap(4); } g.disable(g.SCISSOR_TEST);
