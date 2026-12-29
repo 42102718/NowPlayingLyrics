@@ -2,23 +2,18 @@
 // 整頁共用一首歌：唱盤、膠囊、歌詞、浮動歌詞、舞台都看同一個播放位置。
 import { makeSea } from '/sea.js';
 import { makeGlass } from '/glass.js';
+import { Band, DUR, BEAT } from '/music.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const REPO = '42102718/NowPlayingLyrics';
 
 // ───── 歌 (詞曲都是自己寫的)：64 拍、16 小節、48 秒，一句兩小節 ─────
-const DUR = 48, BEAT = .75, LINE = 6;
+const LINE = 6;
 const SONGS = [
   {title: '跟著哼', art: '/img/cover-a.avif', accent: '#ffb48a',
-   lines: ['把今天放在唱盤上', '針一落下，字就亮了', '唱到哪裡，它跟到哪裡', '漏掉的那句，它替你記', '窗外慢慢暗下來', '檯燈自己打開', '不會唱也沒有關係', '你先跟著哼'],
-   chords: [[41, 57, 60, 64], [40, 55, 59, 62], [38, 57, 60, 65], [36, 55, 59, 64]],
-   tune: [[[0, 1.5, 72], [1.5, .5, 74], [2, 2, 76], [5, 1, 74], [6, 1.6, 71]], [[0, 1, 69], [1, 1, 72], [2, 2.5, 74], [5, .5, 72], [5.5, 2, 67]],
-          [[0, 1, 76], [1, 1, 79], [2, 1.5, 76], [4, 1, 74], [5, 2.4, 72]], [[0, .5, 74], [.5, 1.5, 76], [2, 1, 72], [3, 1, 69], [4, 3, 67]]]},
+   lines: ['把今天放在唱盤上', '針一落下，字就亮了', '唱到哪裡，它跟到哪裡', '漏掉的那句，它替你記', '窗外慢慢暗下來', '檯燈自己打開', '不會唱也沒有關係', '你先跟著哼']},
   {title: '晚一點再睡', art: '/img/cover-b.avif', accent: '#9fdcf0',
-   lines: ['再聽一首就好', '剛剛也是這麼說', '螢幕上方一顆小小的光', '正在唱我想說的話', '遊戲還沒有打完', '歌詞浮在雲的旁邊', '明天的事明天再想', '晚一點再睡'],
-   chords: [[45, 55, 60, 64], [41, 57, 60, 64], [36, 55, 59, 64], [43, 55, 59, 62]],
-   tune: [[[0, 2, 76], [2, 1, 74], [3, 1, 72], [4, 3, 69]], [[0, 1, 67], [1, 1, 69], [2, 2, 72], [5, 2.5, 71]],
-          [[0, 1.5, 79], [1.5, 1.5, 76], [3, 1, 74], [4, 1, 76], [5, 2.5, 72]], [[0, 1, 69], [1, 1, 72], [2, 1.5, 69], [4, 3.2, 67]]]},
+   lines: ['再聽一首就好', '剛剛也是這麼說', '螢幕上方一顆小小的光', '正在唱我想說的話', '遊戲還沒有打完', '歌詞浮在雲的旁邊', '明天的事明天再想', '晚一點再睡']},
 ];
 let song = 0, playing = !calm, at = 0, stamp = performance.now(), vol = .7, offset = 0;
 const pos = () => Math.min(DUR, at + (playing ? (performance.now() - stamp) / 1000 : 0));
@@ -30,46 +25,12 @@ function toggle(){ at = pos(); stamp = performance.now(); playing = !playing; Sn
 function skip(d){ song = (song + d + SONGS.length) % SONGS.length; at = 0; stamp = performance.now(); playing = true; Snd.restart(); loadSong(); }
 
 // ───── 聲音：瀏覽器當場演奏，沒有音檔 ─────
-const Snd = {
-  on: false, ctx: null, bus: null, next: 0,
-  init(){
-    const c = this.ctx = new AudioContext(); this.out = c.createGain(); this.out.gain.value = 0;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200; const comp = c.createDynamicsCompressor();
-    this.out.connect(lp).connect(comp).connect(c.destination);
-    // 一點殘響 (房間)
-    const n = c.sampleRate * 1.8, ir = c.createBuffer(2, n, c.sampleRate);
-    for (let ch = 0; ch < 2; ch++){ const d = ir.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3; }
-    this.rev = c.createConvolver(); this.rev.buffer = ir; const rg = c.createGain(); rg.gain.value = .16; this.rev.connect(rg).connect(this.out);
-    // 唱片的沙沙聲
-    const cr = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = cr.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * .012 + (Math.random() < .00007 ? (Math.random() * 2 - 1) * .5 : 0);
-    const s = c.createBufferSource(); s.buffer = cr; s.loop = true; this.dust = c.createGain(); this.dust.gain.value = 0; s.connect(this.dust).connect(this.out); s.start();
-    this.noise = c.createBuffer(1, c.sampleRate / 2, c.sampleRate); const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-  },
-  set(v){ if (v && !this.ctx) this.init(); this.on = v; if (v) this.ctx.resume(); this.vol(); this.restart(); },
-  vol(){ if (this.ctx) this.out.gain.setTargetAtTime(this.on ? vol * .9 : 0, this.ctx.currentTime, .06); },
-  restart(){ if (!this.ctx) return; const t = this.ctx.currentTime;
-    if (this.bus){ const b = this.bus; b.gain.setTargetAtTime(0, t, .03); setTimeout(() => b.disconnect(), 300); }
-    this.bus = this.ctx.createGain(); this.bus.connect(this.out); this.bus.connect(this.rev);
-    this.dust.gain.setTargetAtTime(playing ? 1 : 0, t, .1); this.next = Math.ceil(pos() / (BEAT / 2) - .001); },
-  tick(){ if (!this.on || !playing || !this.bus) return; const p = pos(), t0 = this.ctx.currentTime - p;
-    while (this.next * BEAT / 2 < Math.min(DUR, p + (document.hidden ? 1.6 : .35))){ this.step(this.next, Math.max(this.ctx.currentTime, t0 + this.next * BEAT / 2)); this.next++; } },
-  tone(f, t, len, g, type = 'sine', a = .008, bus = this.bus){ const c = this.ctx, o = c.createOscillator(), e = c.createGain(); o.type = type; o.frequency.value = f;
-    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + a); e.gain.exponentialRampToValueAtTime(.0004, t + len); o.connect(e).connect(bus); o.start(t); o.stop(t + len + .05); return o; },
-  hit(t, g, hp, len){ const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), e = c.createGain(); s.buffer = this.noise; f.type = 'highpass'; f.frequency.value = hp;
-    e.gain.setValueAtTime(g, t); e.gain.exponentialRampToValueAtTime(.0004, t + len); s.connect(f).connect(e).connect(this.bus); s.start(t); s.stop(t + len); },
-  step(i, t){ const S = SONGS[song], hz = m => 440 * 2 ** ((m - 69) / 12), bar = i / 8 | 0, k = i % 8, ch = S.chords[bar % 4], up = bar >= 8;
-    if (k === 0 || k === 5) ch.slice(1).forEach((m, j) => { this.tone(hz(m), t + j * .012, 2.3, .075); this.tone(hz(m) * 2, t + j * .012, .5, .018); });   // 電鋼琴
-    if (k === 0 || k === 3) this.tone(hz(ch[0]), t, 1.3, .25, 'sine', .02);
-    if (k === 0 || k === 5){ const o = this.tone(120, t, .22, .4); o.frequency.exponentialRampToValueAtTime(42, t + .12); }
-    if (k === 2 || k === 6) this.hit(t, .075, 1700, .17);
-    if (k % 2 || up) this.hit(t + (k % 2 ? .04 : 0), .022, 7500, .05);
-    if (i % 16 === 0) for (const [b, l, m] of S.tune[(i / 16 | 0) % 4]){   // 主旋律：像在哼
-      const s = t + b * BEAT, len = l * BEAT, c = this.ctx, o = c.createOscillator(), v = c.createOscillator(), vg = c.createGain(), f = c.createBiquadFilter(), e = c.createGain();
-      o.type = 'triangle'; o.frequency.value = hz(m - (up ? 0 : 12)); v.frequency.value = 5.2; vg.gain.setValueAtTime(0, s); vg.gain.linearRampToValueAtTime(4, s + .35); v.connect(vg).connect(o.detune); vg.gain.value = 0;
-      f.type = 'lowpass'; f.frequency.value = 950; e.gain.setValueAtTime(0, s); e.gain.linearRampToValueAtTime(.17, s + .07); e.gain.setValueAtTime(.15, s + len * .75); e.gain.linearRampToValueAtTime(0, s + len + .12);
-      o.connect(f).connect(e).connect(this.bus); o.start(s); v.start(s); o.stop(s + len + .2); v.stop(s + len + .2); } },
-  pluck(m){ if (this.on) { const t = this.ctx.currentTime; this.tone(440 * 2 ** ((m - 69) / 12), t, .9, .16, 'triangle', .004, this.out); this.tone(880 * 2 ** ((m - 69) / 12), t, .4, .06, 'sine', .004, this.rev); } },
+const Snd = {   // 樂手和樂譜在 music.js
+  on: false, ctx: null, band: null,
+  set(v){ if (v && !this.ctx){ this.ctx = new AudioContext({latencyHint: 'playback'}); this.band = new Band(this.ctx); this.band.warm(); } this.on = v; clearTimeout(this.nap); if (v) this.ctx.resume(); else if (this.ctx) this.nap = setTimeout(() => this.ctx.suspend(), 600); this.vol(); this.restart(); },
+  vol(){ if (this.ctx) this.band.out.gain.setTargetAtTime(this.on ? vol * 1.5 : 0, this.ctx.currentTime, .06); },
+  restart(){ if (this.ctx) this.band.start(song, pos(), this.ctx.currentTime, playing); },
+  tick(){ if (this.on && playing && this.band.bus) this.band.run(pos(), this.ctx.currentTime, document.hidden ? 1.6 : .35); },
 };
 setInterval(() => Snd.tick(), 90);
 const sndBtn = $('#snd');
@@ -82,7 +43,7 @@ const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), ss = (a, b, x) =
 const Y = {lyr: [1.5, 2.45], full: 4.35, game: [5.35, 6], sty: [6.85, 7.5], live: [8.35, 8.95], out: 9.75, wide: 11.4}, NA = 108, NN = 48, NP = 44, NG = 48, small = Math.min(innerWidth, innerHeight) < 700;
 // 鑽溝槽時房間的鏡頭停著，所以後面整段往後推 1.7；到了晚上的房間再接手機和窗戶
 const DIVE = [2.35, 4.05], END = 18.5, NIGHT = {push: [13.1, 14.25], back: [15.15, 16.05]}, room = y => Math.min(Y.wide, y < DIVE[0] ? y : y < DIVE[1] ? DIVE[0] : y - DIVE[1] + DIVE[0]);
-const ph = $('#ph'), dive = $('#dive'), glass = $('#glass'), rows = $$('.five li'), PHW = 360, PHH = 791;
+const lid = $('#lid'), ph = $('#ph'), dive = $('#dive'), glass = $('#glass'), rows = $$('.five li'), PHW = 360, PHH = 791;
 const reel = $('#reel'), rx = reel.getContext('2d', {alpha: false}), deckEl = $('#cover-wrap'), desk = $('#desk'), film = $('#film'), layCap = $('.l-cap'), layGame = $('.l-game'), laySty = $('.l-sty'), layLive = $('.l-live'), win = $('.mainwin'), slats = $$('.slat');
 let VW = 0, VH = 0, ys = 0, scene = 'top', capHold = false, deckOK = false, deckRect = null, corners = null, drawn = -1, drawnSong = -1, heard = 0, lastT = performance.now(), hi = {};
 const Frames = (() => {   // 先抓骨架 (每 6 格一張)，再補齊；只留附近幾格解開的圖
@@ -142,10 +103,10 @@ function extra(y, now, beat, i){
 }
 function stage(y, Y0){
   show($('.t-top'), 1 - ss(.12, .5, y)); show($('.t-lyr'), ss(1.2, 1.55, y) * (1 - ss(2.1, 2.3, Y0))); $('.shade').style.opacity = Math.max(1 - ss(.2, .6, y), ss(1, 1.5, y) * (1 - ss(2.1, 2.3, Y0)), ss(18, 18.4, Y0) * .8, VW > VH ? 0 : ss(13.6, 14.1, Y0) * (1 - ss(15.15, 15.5, Y0)));
-  deckEl.style.opacity = deckOK ? 1 - ss(.02, .1, y) : 0; deckEl.style.visibility = y > .12 ? 'hidden' : '';
+  deckEl.style.opacity = deckOK ? 1 - ss(.02, .1, y) : 0; deckEl.style.visibility = y > .12 ? 'hidden' : ''; lid.style.display = y > .12 || deckOK ? 'none' : ''; lid.style.opacity = 1 - ss(.02, .1, y);
   // 主視窗縮進膠囊
   const s = ss(4.45, 4.95, y), g = clamp((y - Y.game[0]) / (Y.game[1] - Y.game[0])), sl = clamp((y - Y.sty[0]) / (Y.sty[1] - Y.sty[0])), li = clamp((y - Y.live[0]) / (Y.live[1] - Y.live[0]));
-  layCap.classList.toggle('on', y < 6.05); layGame.classList.toggle('on', g > 0 && sl < 1); laySty.classList.toggle('on', sl > 0 && li < 1); layLive.classList.toggle('on', li > 0);
+  layCap.classList.toggle('on', y < 6.05); layGame.classList.toggle('on', g > 0 && sl < 1); laySty.classList.toggle('on', y > 4.5 && li < 1); laySty.style.pointerEvents = sl > 0 ? '' : 'none'; layLive.classList.toggle('on', sl >= 1 || li > 0);   // 後兩段提早疊在下面，圖先解好，捲到才不會頓
   win.style.transform = `translate(-50%,${mix(-50, 0, s)}%) translateY(${mix(0, -VH / 2 + 14, s)}px) scale(${mix(1, .3, s)},${mix(1, .07, s)})`; win.style.opacity = 1 - ss(.72, 1, s); $('.l-cap .copy').style.opacity = ss(4.7, 5, y);
   const e = 1 - (1 - g) ** 3; layGame.style.clipPath = g < 1 ? `inset(${mix(50, 0, e)}% ${mix(50, 0, e)}% round ${mix(24, 0, e)}px)` : ''; $('.l-game .copy').style.opacity = fl.style.opacity = ss(.7, 1, g) * (1 - ss(.1, .5, sl));
   slats.forEach((b, i) => { const k = 1 - (1 - clamp(sl * 1.8 - i * .2)) ** 3, o = clamp(li * 1.8 - (4 - i) * .2) ** 2; b.style.transform = `translateY(${(1 - k) * 100 - o * 100}%)`; });
@@ -154,7 +115,7 @@ function stage(y, Y0){
   const hold = y > 4.85 && y < Y.game[0]; if (hold !== capHold){ capHold = hold; cap.classList.toggle('big', hold); open(cap.matches(':hover')); }
   const S = Y0 < 1 ? 'top' : Y0 < 2.4 ? 'lyrics' : Y0 < 4.6 ? 'groove' : y < 5.7 ? 'capsule' : y < 7.2 ? 'game' : y < 8.7 ? 'styles' : Y0 < 12.4 ? 'live' : Y0 < 15.7 ? 'phone' : Y0 < 17.8 ? 'rain' : 'get'; if (S !== scene){ scene = S; $$('.go a').forEach(a => a.classList.toggle('at', a.hash === '#' + S)); }
 }
-function size(){ VW = innerWidth; VH = $('.view').clientHeight; const d = Math.min(devicePixelRatio, 2); reel.width = VW * d; reel.height = VH * d; gv.width = VW * d; gv.height = VH * d; gkey = ''; lastDraw = ''; readDeck(); }
+function size(){ VW = innerWidth; VH = $('.view').clientHeight; const d = Math.min(devicePixelRatio, 2, Math.max(1, 2880 / VW)); reel.width = VW * d; reel.height = VH * d; gv.width = VW * d; gv.height = VH * d; gkey = ''; lastDraw = ''; { const c = cover(.5); lid.style.top = c[1] + .344 * c[3] + 'px'; lid.style.fontSize = c[2] * .0185 + 'px'; } readDeck(); }
 function readDeck(){ const v = window.hummiDeckStats?._s()?.camera?.view; deckRect = v?.enabled ? [-v.offsetX, 0, v.fullWidth, 0] : null; if (deckRect){ const h = v.fullWidth * 2 / 3; deckRect[1] = -v.offsetY + v.fullHeight / 2 - h / 2; deckRect[3] = h; } }
 addEventListener('resize', () => setTimeout(size, 60));
 
@@ -163,11 +124,12 @@ big.innerHTML = '<ol></ol>';
 function loadSong(){ const S = SONGS[song]; document.documentElement.style.setProperty('--accent', S.accent); $$('.cv').forEach(i => i.src = S.art); $('#cover').src = S.art; deckEl.style.color = S.accent; $('.ti').textContent = S.title; $('.t1').textContent = fmt(DUR);
   $('ol', big).replaceChildren(...S.lines.map((t, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = t; b.onclick = () => { seek(i * LINE - offset); if (!playing) toggle(); }; li.append(b); return li; })); drawn = -1; paint(); }
 function paint(){ root.classList.toggle('playing', playing); deckEl.classList.toggle('paused', !playing); }
-function drawLine(i){ const L = SONGS[song].lines; ln.textContent = L[i]; $('b', fl).textContent = L[i]; $('span', fl).textContent = L[i + 1] || '';
+function drawLine(i){ const L = SONGS[song].lines; ln.textContent = L[i]; $('b', fl).textContent = L[i]; $('span', fl).textContent = L[i + 1] || ''; $$('span', lid).forEach((e, j) => e.textContent = L[i + j - 1] || '');
   const li = $$('li', big); li.forEach((e, j) => e.classList.toggle('on', j === i)); const e = li[i]; if (e) $('ol', big).style.transform = `translateY(${-(e.offsetTop + e.offsetHeight / 2)}px)`;
   st.replaceChildren(...[...L[i]].map((c, j) => { const s = document.createElement('span'); s.textContent = c; s.style.setProperty('--i', j); return s; })); }
 let sea = null; try { sea = makeSea(layGame); } catch (e){ console.warn('[site] 海面', e); }
-function loop(now){
+let ticks = 0;
+function loop(now){ ticks++;
   const dt = Math.min(.1, (now - lastT) / 1000), p = pos(), i = lineNow(); if (playing && p >= DUR) skip(1); if (playing) heard += dt; lastT = now;
   const ty = clamp(-film.getBoundingClientRect().top / VH, 0, END), d = ty - ys; ys = calm || Math.abs(d) < .0006 ? ty : ys + d * (1 - Math.exp(-dt * 11));
   const yr = room(ys), beat = playing && !calm ? (1 - (p % BEAT) / BEAT) ** 3 : 0; camera(yr, d, ys); stage(yr, ys); extra(ys, now, beat, i); if (scene === 'phone') phone(p);
@@ -246,13 +208,18 @@ let washT = 0;
 $$('[data-l]').forEach(b => b.onclick = () => { const v = b.dataset.l, w = $('.wash'), gen = () => window.hummiDeckStats?._s()?.photo?.gen; if (b.classList.contains('on')) return;
   setLight(v); w.dataset.m = v; w.classList.add('on'); clearInterval(washT); const g = gen(), t = performance.now(); washT = setInterval(() => { if (gen() !== g || performance.now() - t > 9000){ clearInterval(washT); w.classList.remove('on'); } }, 80); });
 deckEl.addEventListener('wheel', e => e.stopPropagation(), {capture: true, passive: true});   // 唱盤會把滾輪拿去調音量，這裡留給換頁
-async function startDeck(){
-  if (innerWidth < 900 || navigator.connection?.saveData || !document.createElement('canvas').getContext('webgl2')){ $$('.light').forEach(e => e.hidden = true); return; }
+const weakGPU = () => { try { const g = document.createElement('canvas').getContext('webgl'), e = g.getExtension('WEBGL_debug_renderer_info'), n = g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /SwiftShader|Basic Render|llvmpipe|Radeon(\(TM\))? (Vega \d+ )?Graphics|Mali|Adreno|PowerVR/i.test(n) || (/Intel/i.test(n) && !/Arc/i.test(n)); } catch { return true; } };
+async function startDeck(){   // 內建顯示卡畫不動即時 3D：直接看同一個房間的照片，歌詞照樣亮在蓋子上
+  if (innerWidth < 900 || weakGPU() || navigator.connection?.saveData || !document.createElement('canvas').getContext('webgl2')){ $$('.light').forEach(e => e.hidden = true); return; }
   setLight('dusk'); store('deckHintN', '9'); store('deckLid', 'open');
-  try { const m = await import('/deck/deck.js'); await m.start();
+  try { const m = await import('/deck/deck.js?v=2'); await m.start();
     for (let i = 0; i < 80 && !window.hummiDeckStats?._s()?.photo; i++) await new Promise(r => setTimeout(r, 100));
-    await new Promise(r => setTimeout(r, 900)); readDeck(); deckOK = true; lastDraw = ''; let off = false;
-    setInterval(() => { const v = ys > .2; if (v !== off){ off = v; window.deckPerf = {game: false, hidden: v}; dispatchEvent(new Event('deckperf')); } if (!v) readDeck(); }, 250);
+    await new Promise(r => setTimeout(r, 900)); readDeck(); deckOK = true; lastDraw = ''; let off = false, ratio = 1.5, n0 = ticks, t0 = performance.now(), bad = 0;
+    const tell = () => { window.deckPerf = {game: false, hidden: off, ratio}; dispatchEvent(new Event('deckperf')); };
+    const id = setInterval(() => { const v = ys > .2, t = performance.now(); if (v !== off){ off = v; tell(); bad = 0; } if (!v) readDeck();
+      if (off || document.hidden || t - t0 > 1500){ n0 = ticks; t0 = t; return; } if (t - t0 < 900) return;   // 每秒看一次順不順：跟不上就少畫一點，還是跟不上就改看照片
+      const fps = (ticks - n0) / (t - t0) * 1000; n0 = ticks; t0 = t; bad = fps < 40 ? bad + 1 : 0; if (bad < 3) return; bad = 0;
+      if (ratio > 1){ ratio = 1; tell(); } else { clearInterval(id); off = true; tell(); deckOK = false; deckRect = null; lastDraw = ''; $$('.light').forEach(e => e.hidden = true); } }, 250);
   } catch (e){ console.warn('[site] 3D 唱盤載入失敗，改看照片', e); }
 }
 

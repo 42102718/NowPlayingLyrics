@@ -1911,6 +1911,27 @@ function setArmBake(s, x) {
   if (B.shadow) { B.shadow.visible = !on && !B.use; B.shadow.material.opacity = 0.3 * x; }   // 照片裡已經有唱臂的影子
   s.full = true; kick();
 }
+// 第一格之前先把著色程式交給顯示卡驅動在背景編好 (不然第一格要等一秒多，整個網頁凍住)；最多等 5 秒
+async function precompile(s) {
+  const R = s.renderer, add = (o, n, c = s.camera) => { try { R.compile(o, c, n); } catch (e) { console.warn('[deck] precompile', e); } };
+  try {
+    // 封面還沒放上去，先借一張空白的：有圖和沒圖是兩版程式，等一下用的是有圖的
+    const lm = s.label.material, m0 = lm.map, blank = m0 ? null : new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), sleeve = [];
+    if (blank) { blank.colorSpace = THREE.SRGBColorSpace; lm.map = blank; s.scene.traverse(o => { if (o.material?.defines?.COVER_ON === 'false') sleeve.push(o.material); }); for (const m of sleeve) m.defines.COVER_ON = 'true'; }
+    add(s.scene); if (s.photo) add(s.photo.bgScene, null, s.photo.bgCam);
+    if (blank) { lm.map = null; for (const m of sleeve) m.defines.COVER_ON = 'false'; blank.dispose(); }
+    if (s.photo?.masks) { R.setRenderTarget(s.photo.masks.rt[0]); add(s.photo.masks.scene); R.setRenderTarget(null); }
+    const B = s.armBake;
+    if (B) {   // 唱臂另外畫在一張高動態的圖上，用的是另一版程式
+      const only = { traverse: f => B.meshes.forEach(f), traverseVisible() {} }, rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: PERF().noMsaa ? 0 : 4 }), keep = B.meshes.map(n => n.material);
+      R.setRenderTarget(rt); add(only, s.scene); B.meshes.forEach((n, i) => { n.material = B.real[i]; }); add(only, s.scene); B.meshes.forEach((n, i) => { n.material = keep[i]; });
+      R.setRenderTarget(null); rt.dispose();
+    }
+    for (let i = 0; i < 250 && !R.info.programs.every(p => p.isReady()); i++) await new Promise(r => setTimeout(r, 20));
+    for (const p of [...R.info.programs]) if (p.isReady()) { p.getUniforms(); p.getAttributes(); await new Promise(r => setTimeout(r)); }   // 第一次問變數位置要等顯示卡：一個一個先問好
+  } catch (e) { console.warn('[deck] precompile', e); }
+  return s;
+}
 function warmUp(s) {
   if (!s || !s.active) return;
   const vis = [], tmp = [];
@@ -1976,7 +1997,7 @@ function resize() {
   const w = s.canvas.clientWidth, h = s.canvas.clientHeight;
   if (!w || !h) return;
   // 平常多畫 1.5 倍再縮小 (超取樣)：即時畫的唱臂、標籤邊緣才不會一格一格的鋸齒；打遊戲時 1 倍解析度 (少畫一半以上的像素)
-  s.renderer.setPixelRatio(PERF().game ? 1 : Math.min((devicePixelRatio || 1) * 1.5, 3));
+  s.renderer.setPixelRatio(PERF().game ? 1 : Math.min((devicePixelRatio || 1) * (PERF().ratio || 1.5), 3));
   s.renderer.setSize(w, h, false);
   { const r = s.renderer, p = r.getPixelRatio(); r.setViewport(0, 0, s.canvas.width / p, s.canvas.height / p); }   // three 把 2765.6 取整成 2766，跟畫布差一格：轉一下畫面會跳一個像素
   if (s.photo) {
@@ -2582,7 +2603,7 @@ export function start() {
   if (loading && !S) return loading;
   if (S) { S.active = true; wrap.classList.add('deck-on'); coverBg(!!S.photo); wake(S); resize(); setArt(S); syncPlaying(S); applyAccent(S); S.lyr.dirty = true; kick(); return Promise.resolve(); }
   if (loading) return loading;
-  loading = build(wrap).then(s => {
+  loading = build(wrap).then(precompile).then(s => {
     S = s;
     syncPlaying(s);
     s.songKey = host()?.key() || '';
@@ -2597,7 +2618,7 @@ export function start() {
     document.addEventListener('visibilitychange', () => { if (document.hidden) S.awayAt ||= performance.now(); else { poll(); kick(); } });
     let perfKey = '';
     window.addEventListener('deckperf', () => {
-      const k = `${!!PERF().game}|${!!PERF().hidden}`; if (k === perfKey || !S) return;
+      const k = `${!!PERF().game}${PERF().ratio || ''}|${!!PERF().hidden}`; if (k === perfKey || !S) return;
       const gameChanged = perfKey.split('|')[0] !== k.split('|')[0]; perfKey = k;
       if (PERF().hidden) { S.awayAt ||= performance.now(); if (S.raf) cancelAnimationFrame(S.raf); S.raf = 0; return; }
       poll();   // 先看是不是換歌了，再畫第一格
