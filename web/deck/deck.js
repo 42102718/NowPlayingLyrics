@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/three/GLTFLoader.js';
 import { RGBELoader } from '/vendor/three/RGBELoader.js';
-import { mood, DAY, MODES, makeSpec, lampFromCover, route, WORKER_SRC } from '/deck/relight.js?v=2';
+import { mood, DAY, MODES, makeSpec, lampFromCover, route, WORKER_SRC } from '/deck/relight.js?v=3';
 
 window.deckLoaded = true;
 const RPM = 100 / 3;
@@ -84,11 +84,11 @@ const DUST_GLSL = `uniform sampler2D dT; uniform float dK; uniform vec4 dR, dO;
     return c + b * (5.0 * m.g + 6.0 * m.r) + 0.012 * m.r * min(1.0, dot(b, vec3(40.0))); }`;
 const NOTHING = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });   // 不畫的物件 (子物件照常畫)   // 只寫深度：照片裡已經有的零件，用來擋住後面即時畫的東西   // 場景狀態 (第一次 start 時建立)
 
-function grooveTextures(N = 1024) {
+async function grooveTextures(N = 1024) {
   // 黑膠的溝紋 (法線) 和同心圓方向的異向反光 (anisotropy 方向)，用唱片的平面 UV
   const nrm = new Uint8Array(N * N * 4), ani = new Uint8Array(N * N * 4);
   const tracks = [0.066, 0.083, 0.099, 0.114, 0.13];  // 曲目之間的空白帶 (公尺)
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  for (let j = 0; j < N; j++) { await breathe(); for (let i = 0; i < N; i++) {
     const x = (i + 0.5) / N - 0.5, y = (j + 0.5) / N - 0.5;
     const r = Math.hypot(x, y) * 2 * REC_R, k = (j * N + i) * 4;
     const ux = r > 0 ? x / Math.hypot(x, y) : 1, uy = r > 0 ? y / Math.hypot(x, y) : 0;
@@ -100,17 +100,17 @@ function grooveTextures(N = 1024) {
     }
     nrm[k] = 128 + 127 * (-slope * ux); nrm[k + 1] = 128 + 127 * (-slope * uy); nrm[k + 2] = 255; nrm[k + 3] = 255;
     ani[k] = 128 + 127 * -uy; ani[k + 1] = 128 + 127 * ux; ani[k + 2] = strength; ani[k + 3] = 255;   // 切線方向 = 繞圓
-  }
+  } }
   const mk = (d) => { const t = new THREE.DataTexture(d, N, N); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; return t; };
   return { normal: mk(nrm), aniso: mk(ani) };
 }
 
-function brushedTexture(N = 512) {
+async function brushedTexture(N = 512) {
   // 面板的細拉絲 (只拿來調粗糙度)
   const d = new Uint8Array(N * N * 4);
   for (let j = 0; j < N; j++) {
-    let v = Math.random();
+    await breathe(); let v = Math.random();
     for (let i = 0; i < N; i++) {
       v = v * 0.985 + Math.random() * 0.015;
       const g = 150 + 70 * (v - 0.5) + 25 * (Math.random() - 0.5);
@@ -122,13 +122,13 @@ function brushedTexture(N = 512) {
   return t;
 }
 
-function materials() {
+async function materials() {
   const P = (o) => new THREE.MeshPhysicalMaterial(o);
-  const g = grooveTextures();
+  const g = await grooveTextures(), brushed = await brushedTexture();
   return {
     'TT Vinyl': P({ color: 0x060606, roughness: 0.3, metalness: 0, normalMap: g.normal, normalScale: new THREE.Vector2(0.6, 0.6),
                     anisotropy: 0.5, anisotropyMap: g.aniso, clearcoat: 0.25, clearcoatRoughness: 0.35, specularIntensity: 0.6 }),
-    'TT Black Lacquer': P({ color: 0x161618, metalness: 0.25, roughness: 0.42, roughnessMap: brushedTexture(), clearcoat: 0.12, clearcoatRoughness: 0.3 }),
+    'TT Black Lacquer': P({ color: 0x161618, metalness: 0.25, roughness: 0.42, roughnessMap: brushed, clearcoat: 0.12, clearcoatRoughness: 0.3 }),
     'TT Brushed Aluminium': P({ color: 0xd4d5d9, metalness: 1, roughness: 0.28, anisotropy: 0.5 }),
     'TT Platter': P({ color: 0xcfd0d4, metalness: 1, roughness: 0.24, anisotropy: 0.5 }),
     'TT Chrome': P({ color: 0xf0f0f3, metalness: 1, roughness: 0.07 }),
@@ -185,6 +185,23 @@ function canvasTex(w, h) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return { c, g: c.getContext('2d', CPU2D), t };
 }
+// 載入時的工作切成小段，段跟段之間讓畫面先走一格 (不用 setTimeout：分頁在背景時它會被放慢到一秒一次)
+const rest = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+let breathAt = 0;
+async function breathe(ms = 8) { if (performance.now() - breathAt < ms) return; await rest(); breathAt = performance.now(); }
+// 一個一個零件編：一次編整台要停 0.1 秒
+async function compileSlow(R, root, cam, target = root) {
+  const L = []; root.traverse(o => { if (o.isMesh && o.material) L.push(o); });
+  await drained(R); let n = R.info.programs.length;
+  for (const o of L) { try { R.compile({ traverse: f => f(o), traverseVisible() {} }, cam, target); } catch (e) { console.warn('[deck] precompile', e); } await breathe();
+    if (R.info.programs.length > n + 2) { n = R.info.programs.length; await drained(R); } }   // 一次交代太多支，隊伍滿了就要停下來等
+}
+// 全景 → 各種粗糙度的反射圖：用到的兩支程式先在背景編好再算
+async function envReady(pm, R, tex) {
+  pm._setSize(tex.image.width / 4); const rt = pm._allocateTargets(), g = new THREE.PlaneGeometry(1, 1), cam = new THREE.OrthographicCamera(); pm.compileEquirectangularShader();
+  R.setRenderTarget(rt); for (const m of [pm._equirectMaterial, pm._blurMaterial]) R.compile(new THREE.Mesh(g, m), cam); R.setRenderTarget(null);
+  await settle(R); const out = pm.fromEquirectangular(tex, rt).texture; await rest(); return out;
+}
 async function build(wrap) {
   const canvas = document.createElement('canvas');
   canvas.id = 'deck-canvas';
@@ -209,10 +226,10 @@ async function build(wrap) {
     new GLTFLoader().loadAsync('/deck/turntable.glb'),
     new RGBELoader().loadAsync('/deck/env.hdr'),
   ]);
-  neutralize(env, 0.8);
+  await breathe(); neutralize(env, 0.8); await breathe();
   env.mapping = THREE.EquirectangularReflectionMapping;
   const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromEquirectangular(env).texture;
+  scene.environment = await envReady(pm, renderer, env);
   scene.environmentIntensity = 0.6;
   scene.environmentRotation.y = THREE.MathUtils.degToRad(240);
   env.dispose(); pm.dispose();
@@ -230,7 +247,7 @@ async function build(wrap) {
   scene.add(sun);
 
   const model = gltf.scene;
-  const mats = materials();
+  const mats = await materials();
   const nodes = {};
   model.traverse(o => {
     nodes[o.name.replace(/_/g, ' ')] = o;
@@ -706,7 +723,7 @@ async function build(wrap) {
         const groups = [...keyRoots, record, nodes['Slipmat']].map(r => r?.userData.live).filter(Boolean);
         for (const g of groups) for (const m of g.meshes) m.material = m.userData.real;
         const hidden = []; scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-        try { renderer.compile(scene, camera); } catch {}
+        await compileSlow(renderer, scene, camera);
         for (const o of hidden) o.visible = false;
         for (const g of groups) for (const m of g.meshes) m.material = m.userData.photoMat || STATIC;
       }
@@ -739,11 +756,11 @@ async function build(wrap) {
       // Blender 的全景跟 three.js 差 90 度 (材質的 envMapRotation 轉回來)；不要左右翻：在拍全景的位置放鏡面球，Blender 跟網頁逐格比對過
       // (以前左右翻了 → 金屬映出房間另一邊 (亮的窗、燈)，唱臂一片白、像塑膠)
       const pm2 = new THREE.PMREMGenerator(renderer);
-      const loadEnv = url => new RGBELoader().loadAsync(url).then(t => {
+      const loadEnv = url => new RGBELoader().loadAsync(url).then(async t => {
         t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
-        const r = pm2.fromEquirectangular(t).texture; t.dispose(); return r;
+        const r = await envReady(pm2, renderer, t); t.dispose(); return r;
       }).catch(() => null);
-      const envOf = async L => mood.spec.mix.length ? pm2.fromEquirectangular(await moodEnv(mood.spec, L)).texture : loadEnv(`/deck/room_env_${L}.hdr`);
+      const envOf = async L => mood.spec.mix.length ? envReady(pm2, renderer, await moodEnv(mood.spec, L)) : loadEnv(`/deck/room_env_${L}.hdr`);
       roomEnvs = { open: await envOf('open').catch(() => null), closed: await envOf('closed').catch(() => null) };
       pm2.dispose();
       if (roomEnvs.open) {
@@ -857,7 +874,7 @@ async function build(wrap) {
       for (const e of photo.upq.splice(0)) uploadPhoto(renderer, photo, e);   // 第一次：直接全部上傳
       // 照片四周的顏色：視窗比例跟照片不同時，空出來的地方用這個顏色接起來
       const e0 = photo.cache.get(photo.lidSet + i);
-      if (e0?.tex) {
+      if (e0?.tex?.image instanceof ImageBitmap) {   // 傳進顯示卡後原圖就放掉了：沒有圖就用預設的顏色
         const cv = document.createElement('canvas'); cv.width = 32; cv.height = 20;
         const g = cv.getContext('2d'); g.drawImage(e0.tex.image, 0, 0, 32, 20); const d = g.getImageData(0, 0, 32, 20).data;
         let r = 0, gg = 0, bb = 0, n = 0;
@@ -965,7 +982,7 @@ function setArt(s, force) {
     // 封面也印在靠牆的封套上 (畫面上很大)：用原圖的解析度 (最多 1024)，不然封套上的圖是糊的
     const N = Math.min(1024, Math.max(512, img.naturalWidth));
     const cv = document.createElement('canvas'); cv.width = cv.height = N;
-    const g2 = cv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(img, 0, 0, N, N);
+    const g2 = cv.getContext('2d', CPU2D); g2.imageSmoothingQuality = 'high'; g2.drawImage(img, 0, 0, N, N);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     m.map = tex; MS.cover = lampFromCover(cv);
@@ -1004,7 +1021,7 @@ function applyAccent(s) {
 //   lid  = 蓋子內側貼了一層透明投影膜 (像透明螢幕)：字是膜發出來的光，膜本身有一點點霧 (亮的時候看得出有一片膜)
 //   wall = 蓋子關上時，投影機投在後面的牆上：光照到牆才看得到，所以字帶著牆的顏色；中間亮四周暗、對焦有一點點柔
 function drawLyrics(s, cv, style) {
-  const L = s.lyr, { c, g, t } = cv, W = c.width, H = c.height;
+  const L = s.lyr, { c, t } = cv, W = c.width, H = c.height; let g = cv.g;
   g.clearRect(0, 0, W, H);
   t.needsUpdate = true;
   const font = uiFont(), col = accentHex(s), wall = style === 'wall', pad = W * (wall ? 0.1 : 0.07);
@@ -1019,11 +1036,12 @@ function drawLyrics(s, cv, style) {
     // 投影機：黑色也不是全黑，牆上看得到投出來的那一塊長方形 (很淡)；投影機放得比較低 → 上寬下窄 (梯形)
     // 中間亮、四角暗一點；邊緣有一點點失焦
     const tw = W * 0.86, bw = W * 0.8, y0 = H * 0.06, y1 = H * 0.94;
-    g.save(); g.filter = 'blur(36px)';   // 邊緣要軟：晚上牆暗，硬邊看起來像破圖
+    const q = 8, m = document.createElement('canvas'); m.width = W / q; m.height = H / q; const o = g; g = m.getContext('2d', CPU2D); g.scale(1 / q, 1 / q);
+    g.filter = `blur(${36 / q}px)`;   // 邊緣要軟：晚上牆暗，硬邊看起來像破圖 (反正是糊的，用 1/8 大小算再放大，快很多)
     g.beginPath(); g.moveTo((W - tw) / 2, y0); g.lineTo((W + tw) / 2, y0); g.lineTo((W + bw) / 2, y1); g.lineTo((W - bw) / 2, y1); g.closePath();
     const sy = H / W, rg = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.5);
     rg.addColorStop(0, 'rgba(235,240,255,0.032)'); rg.addColorStop(1, 'rgba(235,240,255,0.014)');
-    g.fillStyle = rg; g.fill(); g.restore();
+    g.fillStyle = rg; g.fill(); g = o; g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, W, H);
     g.filter = 'blur(1px)';   // 投在灰泥牆上的字：比螢幕上的軟一點
   } else {
     // 投影膜：沒有邊框，四邊柔柔地淡掉；膜被自己的光微微照亮 (像透明螢幕亮著時的那層霧)
@@ -1100,6 +1118,12 @@ function lineTex(s, st, text, cur) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return { t, h, size };
 }
+// 上一格交代的事顯示卡做完了沒：還沒做完又送大圖，會停下來等它 (剛打開時最明顯)
+function gpuFree(s) {
+  const gl = s.renderer.getContext(), f = s.upF; if (f && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - s.upAt < 300) return false;
+  if (f) gl.deleteSync(f); s.upF = null; return true;
+}
+function upMark(s) { const gl = s.renderer.getContext(); if (s.upF) return; s.upF = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); s.upAt = performance.now(); gl.flush(); }
 function clearLines(s, st) {
   const pool = (s.lines ||= {})[st]; if (!pool) return;
   for (const e of pool.values()) for (const m of [e.cur, e.norm]) { m.removeFromParent(); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); }
@@ -1115,7 +1139,7 @@ function updateLines(s, st, parent) {
   for (const i of [...want].sort((a, b) => Math.abs(a - L.pos) - Math.abs(b - L.pos))) {   // 目前這句先畫
     let e = pool.get(i);
     if (!e) {
-      if (made) { s.moreLines = true; continue; }   // 一格只畫一句：剛打開、換歌時要畫好幾句，擠在一起會停一下
+      if (made || !s.drew || !gpuFree(s)) { s.moreLines = true; continue; }   // 一格只畫一句：剛打開、換歌時要畫好幾句，擠在一起會停一下
       made = true;
       const text = (L.lines[i] || '').trim() || '♪';
       const mk = cur => { const { t, h, size } = lineTex(s, st, text, cur);
@@ -1355,8 +1379,8 @@ function frame(now) {
   const L = s.lyr, tgtPos = Math.max(0, L.idx);
   if (Math.abs(tgtPos - L.pos) > 3.5) L.pos = tgtPos;     // 跳很遠 (拖曳 / 換歌) 直接到
   if (L.pos !== tgtPos) { L.pos = approach(L.pos, tgtPos, 0.16); if (Math.abs(L.pos - tgtPos) < 0.002) L.pos = tgtPos; }
-  if (L.dirty) { L.dirty = false; drawLid(s); }
-  else if (s.wallDue) { s.wallDue = false; drawLyrics(s, s.wallCv, 'wall'); s.full = true; }
+  if (L.dirty) { if (s.drew && gpuFree(s)) { L.dirty = false; drawLid(s); } }   // 第一格先只畫唱盤，歌詞下一格再加
+  else if (s.wallDue && gpuFree(s)) { s.wallDue = false; drawLyrics(s, s.wallCv, 'wall'); s.full = true; }
 
   // 蓋子：照片模式要先換成「沒有蓋子」的照片，即時畫的蓋子才開始轉
   const ld = s.lid, lt = ld.open ? 1 : 0, P = s.photo;
@@ -1367,7 +1391,7 @@ function frame(now) {
   s.lyric.material.opacity = Math.max(0, (e - 0.7) / 0.3);
   if (s.wallLyric) s.wallLyric.material.opacity = Math.max(0, 1 - e / 0.3) * 0.9;
   updateLines(s, 'lid', s.lyric); if (s.wallLyric) updateLines(s, 'wall', s.wallLyric);
-  const more = !!s.wallDue || !!s.moreLines; s.moreLines = false; if (more) s.full = true;   // 還有沒畫好的：下一格接著畫
+  const more = !!s.wallDue || !!s.moreLines || L.dirty; s.moreLines = false; if (more) s.full = true;   // 還有沒畫好的：下一格接著畫
   if (s.lidRefl?.userData.lidC0) { s.hinge.updateWorldMatrix(true, false); s.lidRefl.userData.lidC.value.copy(s.lidRefl.userData.lidC0).applyMatrix4(s.hinge.matrixWorld);
     s.lidRefl.envMapIntensity = LID_REFL[0] + (LID_REFL[1] - LID_REFL[0]) * e;
     s.lidRefl.userData.innerK.value = 4 * e * (1 - e) * LID_INNER; }
@@ -1434,9 +1458,10 @@ function frame(now) {
     if (s.armBake?.on || PERF().game || !armDof(s, P, R, quiet)) R.render(s.scene, s.camera);
     if (!quiet) lidFadeDraw(s, P, R, now);
     gpuEnd(s, quiet ? s.dirty.k : 1);
+    s.drew = true; if (more) upMark(s); else s.calmed = true;
     if (quiet) R.setScissorTest(false);
     else { s.lastFull = now; s.dirty = dirtyRect(s); }
-  } else { gpuBegin(s); s.renderer.render(s.scene, s.camera); gpuEnd(s, 1); }
+  } else { gpuBegin(s); s.renderer.render(s.scene, s.camera); gpuEnd(s, 1); s.drew = true; }
 
   const busy = more || s.armA !== tgtA || s.lift !== liftT || (s.rest || 0) !== restT || (B && B.x !== bakeT) || s.swap || s.drag || s.orbit || keysMoving
     || L.pos !== tgtPos || Math.abs(led.emissiveIntensity - ledT) > 0.01 || ld.k !== lt
@@ -1929,32 +1954,39 @@ async function precompile(s) {
     // 封面還沒放上去，先借一張空白的：有圖和沒圖是兩版程式，等一下用的是有圖的
     const lm = s.label.material, m0 = lm.map, blank = m0 ? null : new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), sleeve = [];
     if (blank) { blank.colorSpace = THREE.SRGBColorSpace; lm.map = blank; s.scene.traverse(o => { if (o.material?.defines?.COVER_ON === 'false') sleeve.push(o.material); }); for (const m of sleeve) m.defines.COVER_ON = 'true'; }
-    add(s.scene); if (s.photo) add(s.photo.bgScene, null, s.photo.bgCam);
+    await compileSlow(R, s.scene, s.camera); await rest(); if (s.photo) add(s.photo.bgScene, null, s.photo.bgCam); await rest();
     if (blank) { lm.map = null; for (const m of sleeve) m.defines.COVER_ON = 'false'; blank.dispose(); }
-    if (s.photo?.masks) { R.setRenderTarget(s.photo.masks.rt[0]); add(s.photo.masks.scene); R.setRenderTarget(null); }
+    if (s.photo?.masks) { R.setRenderTarget(s.photo.masks.rt[0]); add(s.photo.masks.scene); R.setRenderTarget(null); await rest(); }
     // 算影子用的程式 (three 自己在裡面做的材質，compile 不會編到)：有圖、沒圖 × 三種面各一支
     { const rt = new THREE.WebGLRenderTarget(4, 4), g = new THREE.PlaneGeometry(1, 1), map = new THREE.DataTexture(new Uint8Array(4), 1, 1), kinds = new Set(); map.colorSpace = THREE.SRGBColorSpace; R.setRenderTarget(rt);
       s.scene.traverse(o => { const m = o.material; if (o.isMesh && m && !Array.isArray(m)) kinds.add(`${m.map ? 1 : 0}${m.shadowSide ?? [THREE.BackSide, THREE.FrontSide, THREE.DoubleSide][m.side]}`); });
-      for (const k of kinds) add(new THREE.Mesh(g, new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: +k[0] ? map : null, side: +k[1] })), s.scene);
+      for (const k of kinds) { add(new THREE.Mesh(g, new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: +k[0] ? map : null, side: +k[1] })), s.scene); await breathe(); }
       R.setRenderTarget(null); rt.dispose(); }
     const B = s.armBake;
     if (B) {   // 唱臂另外畫在一張高動態的圖上，用的是另一版程式
       const only = { traverse: f => B.meshes.forEach(f), traverseVisible() {} }, rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: PERF().noMsaa ? 0 : 4 }), keep = B.meshes.map(n => n.material);
-      R.setRenderTarget(rt); add(only, s.scene); B.meshes.forEach((n, i) => { n.material = B.real[i]; }); add(only, s.scene); B.meshes.forEach((n, i) => { n.material = keep[i]; });
+      R.setRenderTarget(rt); await compileSlow(R, only, s.camera, s.scene); B.meshes.forEach((n, i) => { n.material = B.real[i]; }); await compileSlow(R, only, s.camera, s.scene); B.meshes.forEach((n, i) => { n.material = keep[i]; });
       R.setRenderTarget(null); rt.dispose();
     }
     await settle(R);
     // 印字、紋路這些大圖先一張一張送進顯示卡，不要全部擠在第一格
     const T = new Set(), pick = m => { if (m) for (const v of [...Object.values(m), ...Object.values(m.uniforms || {}).map(u => u?.value)]) if (v?.isTexture && !v.isRenderTargetTexture && v.image instanceof HTMLCanvasElement) T.add(v); };
     s.scene.traverse(o => [o.material].flat().forEach(pick)); s.photo?.bgScene.traverse(o => pick(o.material));
+    if (s.photo) { await rest(); FX.dT.value ||= dustTex(); T.add(FX.dT.value); await rest(); }
     for (const t of T) { R.initTexture(t); await new Promise(r => setTimeout(r, 4)); }
   } catch (e) { console.warn('[deck] precompile', e); }
   return s;
 }
 // 等驅動在背景編完，再一個一個問變數位置 (第一次問要等顯示卡，一次問完會卡一下)
 const asked = new WeakSet();
+// 等顯示卡把前面排隊的做完：隊伍還很長的時候去問它事情，整個畫面會跟著等
+async function drained(R) {
+  const gl = R.getContext(), f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (!f) return;
+  for (let i = 0; i < 100 && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED; i++) await new Promise(r => setTimeout(r, 8)); gl.deleteSync(f);
+}
 async function settle(R) {
   for (let i = 0; i < 250 && !R.info.programs.every(p => asked.has(p) || p.isReady()); i++) await new Promise(r => setTimeout(r, 20));
+  await drained(R);
   for (const p of [...R.info.programs]) if (!asked.has(p) && p.isReady()) { asked.add(p); p.getUniforms(); p.getAttributes(); await new Promise(r => setTimeout(r)); }
 }
 // 唱臂從照片換成立體的那一刻，會分好幾層各畫一次 (擋住它的底座、唱臂、蓋子、景深、蓋子裡的倒影)：每一層的燈光不同，要用另一版程式。
@@ -1964,6 +1996,7 @@ async function prePass(s) {
   const one = async (o, layer, rt, m) => { if (!s.renderer) return; const keep = o.material, t0 = R.getRenderTarget(); if (m) o.material = m; cam.layers.set(layer); R.setRenderTarget(rt);
     try { R.compile({ traverse: f => f(o), traverseVisible() {} }, cam, s.scene); } finally { R.setRenderTarget(t0); o.material = keep; } await rest(); };
   try {
+    for (let t0 = performance.now(); performance.now() - t0 < 7000 && (!naAll(P) || BMP?.jobs?.size); ) await new Promise(r => setTimeout(r, 40));   // 照片到齊前本來就用不到
     const D = dofInit(s, P, R), seen = new Set(), fresh = m => m && !seen.has(m) && seen.add(m); await rest();
     await one(new THREE.Mesh(B.meshes[0].geometry, D.occ), 5, D.rt);
     for (const [i, n] of B.meshes.entries()) { if (fresh(B.bk.mats[i])) await one(n, 3, D.rt, B.bk.mats[i]); if (fresh(B.real[i])) await one(n, 3, D.rt, B.real[i]); }
@@ -2031,7 +2064,7 @@ function wake(s) { if (!s.slim || PERF().hidden || !s.active) return; s.slim = f
 
 const PERF = () => window.deckPerf || {};
 function kick(soft) {
-  if (!S || !S.active) return;
+  if (!S || !S.active || S.boot) return;
   if (!soft) S.full = true;
   if (!S.raf && !PERF().hidden) { S.t = performance.now(); S.raf = requestAnimationFrame(frame); }
 }
@@ -2069,7 +2102,7 @@ function resize() {
   s.camera.updateProjectionMatrix();
   // 牆上的歌詞：窄視窗時整片縮小，長句子不會被視窗切掉 (投影機拉近一點的感覺)
   if (s.wallLyric) {
-    s.camera.updateMatrixWorld(); const wl = s.wallLyric, half = LINE.wall.pw / 2, p = wl.position;
+    placeCamera(s); s.camera.updateMatrixWorld(); const wl = s.wallLyric, half = LINE.wall.pw / 2, p = wl.position;
     const nx = x => new THREE.Vector3(x, p.y, p.z).project(s.camera).x, span = nx(half) - nx(-half);
     wl.scale.setScalar(span > 1.84 ? 1.84 / span : 1);
   }
@@ -2277,7 +2310,7 @@ function showPhotos(s, want, fN, next, lidE) {
   const P = s.photo, R = s.renderer, n = P.meta.frames.length;
   const fT = Math.max(0, Math.min(n - 1, P.center + s.view.taz / P.step)), sets = [...new Set(['none', P.lidSet, want, next].filter(Boolean))];
   moodPump(s, P, R, want);
-  pumpLo(R, P, sets);
+  if (s.calmed) pumpLo(R, P, sets);   // 剛打開：唱盤和歌詞先畫好，再去載其他角度
   // 停下來了沒：角度到了、而且滑鼠 0.15 秒沒再轉。轉動途中只用小圖，大圖一張 1~2 千萬像素，
   // 邊轉邊載邊上傳 (以前 7 秒傳了 1.5 GB) 每一格都會卡住畫面 → 停下來才載、才上傳
   const now = performance.now();
@@ -2647,8 +2680,8 @@ export function start() {
   if (loading && !S) return loading;
   if (S) { S.active = true; wrap.classList.add('deck-on'); coverBg(!!S.photo); wake(S); resize(); setArt(S); syncPlaying(S); applyAccent(S); S.lyr.dirty = true; kick(); return Promise.resolve(); }
   if (loading) return loading;
-  loading = build(wrap).then(precompile).then(s => {
-    S = s;
+  loading = build(wrap).then(precompile).then(async s => {
+    s.boot = true; S = s;   // boot：第一格要用的都備好之前先不畫
     syncPlaying(s);
     s.songKey = host()?.key() || '';
     s.armA = s.playing ? angForR(s, rForProgress(progress())) : PARK;
@@ -2670,8 +2703,13 @@ export function start() {
     });
     S.active = want;
     if (want) { wrap.classList.add('deck-on'); coverBg(!!S.photo); }
-    resize(); setArt(S); applyAccent(S); poll(); kick();
-    if (want) showHint(S);
+    resize(); setArt(S); await rest(); applyAccent(S); poll();
+    { const R = S.renderer; for (const x of [S.label.material.map, S.dispCv.t, S.ringCv.t]) if (x) { await drained(R); R.initTexture(x); }
+      if (S.lyr.dirty) {   // 蓋子和牆上的底圖都很大：先畫好、送好，不要擠在第一格
+        S.lyr.dirty = false; drawLid(S); S.wallDue = false; await rest(); R.initTexture(S.lidCv.t); await drained(R);
+        if (S.wallCv) { drawLyrics(S, S.wallCv, 'wall'); await rest(); R.initTexture(S.wallCv.t); } }
+      await drained(R); }
+    S.boot = false; kick(); if (want) showHint(S);
     loadArmBake(S);
     setTimeout(() => warmUp(S), 2500);   // 照片先載好、畫面穩了再編
   }).catch(e => {

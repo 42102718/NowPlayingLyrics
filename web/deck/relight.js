@@ -58,15 +58,17 @@ export function route(url, spec) {
 export const WORKER_SRC = `let G = null, Q = Promise.resolve(); const nap = ms => new Promise(r => setTimeout(r, ms)), rows = (W, H) => { const h = Math.max(64, Math.ceil(1e6 / W)), o = []; for (let y = 0; y < H; y += h) o.push([y, Math.min(h, H - y)]); return o; };
 const lock = f => { const p = Q.then(f); Q = p.catch(() => {}); return p; };   // 同一個畫布一次只合成一張
 const cutRows = async b => { const o = []; for (const [y, h] of rows(b.width, b.height)) o.push([y, await createImageBitmap(b, 0, y, b.width, h)]); return o; };
+const done = async (g, p) => { g.linkProgram(p); g.flush(); const k = g.getExtension('KHR_parallel_shader_compile'); if (k) for (let i = 0; i < 600 && !g.getProgramParameter(p, k.COMPLETION_STATUS_KHR); i++) await nap(10);
+  if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) || g.getAttachedShaders(p).map(s => g.getShaderInfoLog(s)).join(' ')); };
 const LUTS = new Map();
 const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r; };
 const lut = u => { if (!LUTS.has(u)) { const p = get(u).then(r => r.json()); LUTS.set(u, p); p.catch(() => LUTS.delete(u)); } return LUTS.get(u); };
-function gl2(j) {
+async function gl2(j) {   // 一樣編好之前不問結果
   if (G && !G.g.isContextLost()) return G;
   const c = new OffscreenCanvas(4, 4), g = c.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' }); if (!g) throw new Error('webgl2');
   const b64 = s => Uint8Array.from(atob(s), x => x.charCodeAt(0)), F = b64(j.fwd), I = new Uint16Array(b64(j.inv).buffer), N = j.n, n3 = N * N * N, A = new Uint8Array(n3 * 4), B = new Float32Array(n3 * 4);
   for (let i = 0; i < n3; i++) for (let k = 0; k < 3; k++) { A[i * 4 + k] = F[i * 3 + k]; B[i * 4 + k] = I[i * 3 + k] / 65535; }
-  const sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
+  const sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); return o; };
   const p = g.createProgram(); g.attachShader(p, sh(g.VERTEX_SHADER, '#version 300 es\\nout vec2 u; void main(){ vec2 q = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); u = q; gl_Position = vec4(q * 2.0 - 1.0, 0.0, 1.0); }'));
   g.attachShader(p, sh(g.FRAGMENT_SHADER, \`#version 300 es
 precision highp float; precision highp sampler3D; uniform sampler3D F, I; uniform sampler2D b, lo, m0, m1, m2, m3; uniform vec3 c[4]; uniform float w; uniform int n; in vec2 u; out vec4 o;
@@ -79,7 +81,7 @@ vec3 d(sampler2D t, vec3 l){ return exp2(clamp((inv(bs(t, u)) - l) * SP, -9.0, 9
 void main(){ vec3 l = inv(bs(lo, u)), r = vec3(w); r += c[0] * d(m0, l); if (n > 1) r += c[1] * d(m1, l); if (n > 2) r += c[2] * d(m2, l); if (n > 3) r += c[3] * d(m3, l);
   vec3 y = inv(texture(b, u).rgb) + log2(max(r, vec3(0.002))) / SP, z = texture(F, clamp(y, 0.0, 1.0) * S + H).rgb;
   float k = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; o = vec4(z + k / 255.0, 1.0); }\`));
-  g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); g.useProgram(p);
+  await done(g, p); g.useProgram(p);
   const U = x => g.getUniformLocation(p, x), T = [];
   const t3 = (i, f, ty, a) => { g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_3D, g.createTexture()); g.texImage3D(g.TEXTURE_3D, 0, f, N, N, N, 0, g.RGBA, ty, a);
     for (const [q, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_R, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_3D, q, v); };
@@ -121,8 +123,7 @@ void main(){
   if (X[0] > 7u) { uvec4 s = E0; E0 = E1; E1 = s; for (int i = 0; i < 16; i++) X[i] = 15u - X[i]; }   // 第一點的最高位元規定是 0
   uint y = 0u, z = 0u; for (int i = 1; i < 8; i++) y |= X[i] << uint(4 * i); for (int i = 0; i < 8; i++) z |= X[i + 8] << uint(4 * i);
   o = uvec4(64u | E0.r << 7 | E1.r << 14 | E0.g << 21 | E1.g << 28, E1.g >> 4 | E0.b << 3 | E1.b << 10 | 127u << 17 | 127u << 24 | E0.a << 31, y | X[0] << 1 | E1.a, z); }\`));
-  g.linkProgram(p); g.flush(); const kp = g.getExtension('KHR_parallel_shader_compile'); if (kp) for (let i = 0; i < 600 && !g.getProgramParameter(p, kp.COMPLETION_STATUS_KHR); i++) await nap(10);
-  if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); g.useProgram(p); const L = x => g.getUniformLocation(p, x);
+  await done(g, p); g.useProgram(p); const L = x => g.getUniformLocation(p, x);
   ['F', 'I', 'b', 'lo', 'm0', 'm1', 'm2', 'm3'].forEach((x, i) => g.uniform1i(L(x), i)); return G.b = { p, L, fb: g.createFramebuffer(), pbo: g.createBuffer() };
 }
 async function bc7(W, H, R, nm) {   // 一條一條算、非同步讀回來：中間讓畫面先走
@@ -140,7 +141,7 @@ async function relight(url, opt, R) {
   const o = { ...opt }; delete o.imageOrientation; const nm = ms.length;
   const [b, lo] = await Promise.all([createImageBitmap(bb, o), nm ? createImageBitmap(bb, { resizeWidth: ms[0].width, resizeHeight: ms[0].height, resizeQuality: 'high' }) : createImageBitmap(new ImageData(1, 1))]);
   return lock(async () => {
-  const { c, g, U, T } = gl2(j), W = b.width, H = b.height, big = (opt.strip || opt.bc) && W * H > 1.5e6, size = (w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
+  const { c, g, U, T } = await gl2(j), W = b.width, H = b.height, big = (opt.strip || opt.bc) && W * H > 1.5e6, size = (w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
   [b, lo, ...ms].forEach((x, i) => { g.activeTexture(g.TEXTURE2 + i); T[i] ||= g.createTexture(); g.bindTexture(g.TEXTURE_2D, T[i]); if (i || !big) g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, x); else g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, W, H, 0, g.RGBA, g.UNSIGNED_BYTE, null);
     for (const [q, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, q, v); if (i || !big) x.close(); });
   if (big) { for (const [y, h] of rows(W, H)) { const s = await createImageBitmap(b, 0, y, W, h); g.activeTexture(g.TEXTURE2); g.texSubImage2D(g.TEXTURE_2D, 0, 0, y, W, h, g.RGBA, g.UNSIGNED_BYTE, s); s.close(); g.flush(); await nap(6); } b.close(); }

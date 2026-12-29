@@ -211,11 +211,13 @@ let washT = 0;
 $$('[data-l]').forEach(b => b.onclick = () => { const v = b.dataset.l, w = $('.wash'), gen = () => window.hummiDeckStats?._s()?.photo?.gen; if (b.classList.contains('on')) return;
   setLight(v); w.dataset.m = v; w.classList.add('on'); clearInterval(washT); const g = gen(), t = performance.now(); washT = setInterval(() => { if (gen() !== g || performance.now() - t > 9000){ clearInterval(washT); w.classList.remove('on'); } }, 80); });
 deckEl.addEventListener('wheel', e => e.stopPropagation(), {capture: true, passive: true});   // 唱盤會把滾輪拿去調音量，這裡留給換頁
-const weakGPU = () => { try { const g = document.createElement('canvas').getContext('webgl'), e = g.getExtension('WEBGL_debug_renderer_info'), n = g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /SwiftShader|Basic Render|llvmpipe|Radeon(\(TM\))? (Vega \d+ )?Graphics|Mali|Adreno|PowerVR/i.test(n) || (/Intel/i.test(n) && !/Arc/i.test(n)); } catch { return true; } };
+const rest = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });   // 讓畫面先走一格
+const weakGPU = () => { try { const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'), n = g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /SwiftShader|Basic Render|llvmpipe|Radeon(\(TM\))? (Vega \d+ )?Graphics|Mali|Adreno|PowerVR/i.test(n) || (/Intel/i.test(n) && !/Arc/i.test(n)); } catch { return true; } };
 async function startDeck(){   // 內建顯示卡畫不動即時 3D：直接看同一個房間的照片，歌詞照樣亮在蓋子上
-  if (innerWidth < 900 || weakGPU() || navigator.connection?.saveData || !document.createElement('canvas').getContext('webgl2')){ $$('.light').forEach(e => e.hidden = true); return; }
+  for (let i = 0; i < 60 && !lastDraw; i++) await new Promise(r => setTimeout(r, 50));   // 先讓第一張照片出來，再開 3D
+  if (innerWidth < 900 || weakGPU() || navigator.connection?.saveData){ $$('.light').forEach(e => e.hidden = true); return; }
   setLight('dusk'); store('deckHintN', '9'); store('deckLid', 'open');
-  try { const m = await import('/deck/deck.js?v=3'); await m.start();
+  try { const m = await import('/deck/deck.js?v=4'); await m.start();
     for (let i = 0; i < 80 && !window.hummiDeckStats?._s()?.photo; i++) await new Promise(r => setTimeout(r, 100));
     await new Promise(r => setTimeout(r, 900)); readDeck(); deckOK = true; lastDraw = ''; let off = false, ratio = 1.5, n0 = ticks, t0 = performance.now(), bad = 0;
     const tell = () => { window.deckPerf = {game: false, hidden: off, ratio}; dispatchEvent(new Event('deckperf')); };
@@ -236,8 +238,8 @@ if (matchMedia('(hover:none)').matches && innerWidth < 900) $$('.btn[data-dl]').
 
 const img = async (u, o) => createImageBitmap(await (await fetch(u)).blob(), o);
 size(); ys = clamp(scrollY / VH, 0, END); loadSong(); Frames.first(0); Frames.start(); requestAnimationFrame(loop);
-fetch('/film/corners.json').then(r => r.json()).then(async c => { corners = c; if (!small){ hi.a = await img('/film/hi-a.avif'); hi.n = await img('/film/hi-n.avif'); hi.p = await img('/film/hi-p.avif'); } else hi.a = await img('/film/a/043.avif'); const s = c.spin; if (s){ const im = await img('/film/spin.avif'), cut = await Promise.all(Array.from({length: s.n}, (_, i) => createImageBitmap(im, i % 6 * s.w, (i / 6 | 0) * s.h, s.w, s.h))); im.close(); hi.spin = {...s, cut}; }
-  document.fonts.load('40px "Zen Kurenaido"', '雨夜歌'); document.fonts.load('40px "Nanum Pen Script"', '창밖'); for (const b of [hi.n, hi.p, hi.a]) if (b) rx.drawImage(b, 0, 0, 1, 1); lastDraw = '';
+fetch('/film/corners.json').then(r => r.json()).then(async c => { corners = c; if (!small){ hi.a = await img('/film/hi-a.avif'); hi.n = await img('/film/hi-n.avif'); hi.p = await img('/film/hi-p.avif'); } else hi.a = await img('/film/a/043.avif'); const s = c.spin; if (s){ const im = await img('/film/spin.avif'), cut = []; for (let i = 0; i < s.n; i++, await rest()) cut.push(await createImageBitmap(im, i % 6 * s.w, (i / 6 | 0) * s.h, s.w, s.h)); im.close(); hi.spin = {...s, cut}; }
+  document.fonts.load('40px "Zen Kurenaido"', '雨夜歌'); document.fonts.load('40px "Nanum Pen Script"', '창밖'); for (const b of [hi.n, hi.p, hi.a]) if (b){ rx.drawImage(b, 0, 0, 1, 1); lastDraw = ''; await new Promise(r => setTimeout(r, 60)); } lastDraw = '';
   setTimeout(() => { sea?.(performance.now(), 0); setTimeout(() => warmGlass(glass).catch(() => {}).then(readyGlass), 2200); $$('#desk img').forEach(i => i.decode().catch(() => {})); }, 2500);   /* 先暖好，第一次捲到才不會頓 */ }).catch(e => console.warn('[site]', e));
 if (location.hash) setTimeout(() => scrollTo(0, (PLACE[location.hash.slice(1)] ?? 0) * VH), 60);
 startDeck();
