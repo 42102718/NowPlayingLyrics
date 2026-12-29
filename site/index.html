@@ -30,9 +30,9 @@
     <div class="pages">
       <section class="pg on" aria-label="正在播放">
         <div class="now"><span class="art"><img class="disc" src="/img/disc.svg" alt=""><img class="cv" alt=""></span>
-          <div class="tx"><b class="ti"></b><span class="ar">Hummi 示範曲</span></div>
+          <div class="tx"><b class="ti"></b><span class="ar"></span></div>
           <div class="ct"><button data-act="prev" aria-label="上一首"><svg viewBox="0 0 24 24"><path d="M19 5v14l-10-7zM5 5h2.4v14H5z"/></svg></button><button data-act="play" aria-label="播放或暫停"><svg viewBox="0 0 24 24" class="i-play"><path d="M7 4.5v15l12-7.5z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg></button><button data-act="next" aria-label="下一首"><svg viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16.6 5H19v14h-2.4z"/></svg></button><button class="snd" data-act="snd" aria-label="聲音"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4.5v-15L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div></div>
-        <div class="seek"><span class="t0">0:00</span><input type="range" min="0" max="1000" value="0" aria-label="播放進度"><span class="t1">0:32</span></div>
+        <div class="seek"><span class="t0">0:00</span><input type="range" min="0" max="1000" value="0" aria-label="播放進度"><span class="t1">0:00</span></div>
       </section>
       <section class="pg" aria-label="時間"><div class="clk"><b></b><span></span></div></section>
       <section class="pg" aria-label="月曆"><div class="cal"></div></section>
@@ -48,7 +48,7 @@
   <div class="view">
     <!-- 房間：第一格是會動的 3D 唱盤，往下滑換成同一個房間拍的鏡頭 -->
     <canvas id="reel"></canvas>
-    <div id="cover-wrap" class="paused"><img id="cover" alt="" src="/img/cover-a.avif"></div>
+    <div id="cover-wrap" class="paused"><img id="cover" alt="" src="/img/song-funk.avif"></div>
     <div id="lid" aria-hidden="true"><span></span><span></span><span></span></div>
     <div class="wash" aria-hidden="true"></div>
     <div class="shade" aria-hidden="true"></div>
@@ -71,8 +71,8 @@
     <!-- 桌上的手機：照真的遙控器做的，按了整頁跟著動 -->
     <div id="ph"><div class="ph-in">
       <img class="cv ph-bg" alt=""><div class="ph-top"><span><i></i>已連上電腦</span><time></time></div>
-      <section class="ph-p on"><img class="cv ph-art" alt="" draggable="false"><b class="ti2"></b><span class="ar">Hummi 示範曲</span>
-        <input class="ph-seek" type="range" min="0" max="1000" value="0" aria-label="播放進度"><div class="ph-t"><span class="t0">0:00</span><span class="t1">0:32</span></div>
+      <section class="ph-p on"><img class="cv ph-art" alt="" draggable="false"><b class="ti2"></b><span class="ar"></span>
+        <input class="ph-seek" type="range" min="0" max="1000" value="0" aria-label="播放進度"><div class="ph-t"><span class="t0">0:00</span><span class="t1">0:00</span></div>
         <div class="ph-ct"><button data-act="prev" aria-label="上一首"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button><button data-act="play" class="pl" aria-label="播放或暫停"><svg viewBox="0 0 24 24" class="i-play"><path d="M7 4.5v15l12-7.5z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg></button><button data-act="next" aria-label="下一首"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button></div>
         <label class="ph-vol"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/></svg><input type="range" min="0" max="100" value="70" aria-label="音量"></label></section>
       <section class="ph-p ph-l"><ol></ol></section>
@@ -105,7 +105,7 @@
     <details><summary>會不會把我聽的東西傳出去</summary><p>找歌詞時，我會把歌名、歌手、專輯和長度傳給歌詞服務。你用一句歌詞找歌，我會把那句送去搜尋。用到機器翻譯時，我會把歌詞送給翻譯服務。</p><p>我也會查其他人修正過的歌詞。你換歌詞或對時間時，我會分享你選了哪一份、移了幾秒，附一組隨機編號，歌名和歌手只送換算過的代碼。不想分享，可以在設定裡關掉。</p><p>AI 聽歌、電量和聽歌紀錄只在你的電腦上處理。</p></details>
     <details><summary>支援哪些播放器</summary><p>Spotify、YouTube Music、Apple Music，還有瀏覽器裡的音樂平台。</p></details>
     <details><summary>AI 歌詞要多下載什麼</summary><p>第一次用到時會下載大約 1.6 GB 的模型，NVIDIA 顯示卡再加 0.6 GB。不想用可以在設定裡關掉。</p></details></div>
-  <footer><p>本頁為展示畫面，和程式的實際畫面可能有落差。</p><a href="https://github.com/42102718/NowPlayingLyrics">原始碼</a><a href="https://github.com/42102718/NowPlayingLyrics/issues">回報問題</a><a href="https://github.com/42102718/NowPlayingLyrics/releases">更新紀錄</a><a href="/deck/CREDITS.txt">3D 素材來源</a><span>AGPL-3.0 開放原始碼。和 Spotify、YouTube 沒有關係。</span></footer>
+  <footer><p>本頁為展示畫面，和程式的實際畫面可能有落差。歌詞是示範用的，不是原曲歌詞。</p><p class="cc">音樂：<a href="https://freemusicarchive.org/music/hotham/single/the-funk/">The Funk，Hotham</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）、<a href="https://breakingcopyright.com/song/peyruis-hustle">Hustle，Peyruis</a>（<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>）、<a href="https://breakingcopyright.com/song/mehul-choudhary-overdrive">Overdrive，Mehul Choudhary</a>（<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>）</p><a href="https://github.com/42102718/NowPlayingLyrics">原始碼</a><a href="https://github.com/42102718/NowPlayingLyrics/issues">回報問題</a><a href="https://github.com/42102718/NowPlayingLyrics/releases">更新紀錄</a><a href="/deck/CREDITS.txt">3D 素材來源</a><span>AGPL-3.0 開放原始碼。和 Spotify、YouTube 沒有關係。</span></footer>
 </section>
 </main>
 <script type="module" src="/main.js"></script>

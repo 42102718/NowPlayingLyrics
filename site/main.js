@@ -2,35 +2,41 @@
 // 整頁共用一首歌：唱盤、膠囊、歌詞、浮動歌詞、舞台都看同一個播放位置。
 import { makeSea } from '/sea.js';
 import { makeGlass } from '/glass.js';
-import { Band, DUR, BEAT } from '/music.js';
+import { Player, TRACKS } from '/music.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const REPO = '42102718/NowPlayingLyrics';
 
-// ───── 歌 (詞曲都是自己寫的)：64 拍、16 小節、32 秒，一句兩小節 ─────
-const LINE = DUR / 8;
+// ───── 歌：曲子是別人的 (作者寫在頁尾)，歌詞是自己寫的示範，一句兩小節 ─────
 const SONGS = [
-  {title: '跟著哼', art: '/img/cover-a.avif', accent: '#ffb48a',
-   lines: ['把今天放在唱盤上', '針一落下，字就亮了', '唱到哪裡，它跟到哪裡', '漏掉的那句，它替你記', '窗外慢慢暗下來', '檯燈自己打開', '不會唱也沒有關係', '你先跟著哼']},
-  {title: '晚一點再睡', art: '/img/cover-b.avif', accent: '#9fdcf0',
-   lines: ['再聽一首就好', '剛剛也是這麼說', '螢幕上方一顆小小的光', '正在唱我想說的話', '遊戲還沒有打完', '歌詞浮在雲的旁邊', '明天的事明天再想', '晚一點再睡']},
-];
+  {title: 'The Funk', artist: 'Hotham', art: '/img/song-funk.avif', accent: '#ffb48a',
+   words: ['把今天放在唱盤上', '針一落下，字就亮了', '唱到哪裡，它跟到哪裡', '漏掉的那句，它替你記', '窗外慢慢暗下來', '檯燈自己打開', '不會唱也沒有關係', '你先跟著哼',
+     '腳先動起來了', '肩膀也跟上', '貝斯走在前面', '我們跟在後面', '這一段最好聽', '再放一次也可以', '今天沒有要去哪裡', '就待在這首歌裡']},
+  {title: 'Hustle', artist: 'Peyruis', art: '/img/song-hustle.avif', accent: '#9fc4ff',
+   words: ['燈一盞一盞亮起來', '有人先喊了一聲', '把音量再推一格', '心跳跟著大鼓走', '三，二，一', '全部的人一起', '手舉高一點', '別急著回家',
+     '這個拍子你認得', '下一句換你唱', '唱錯了也很大聲', '後面的人聽得到', '汗水都在發光', '再撐一個副歌', '台下全是你的人', '麥克風交給你']},
+  {title: 'Overdrive', artist: 'Mehul Choudhary', art: '/img/song-overdrive.avif', accent: '#ffc46b',
+   words: ['再聽一首就好', '剛剛也是這麼說', '螢幕上方一顆小小的光', '正在唱我想說的話', '遊戲還沒有打完', '歌詞浮在雲的旁邊', '明天的事明天再想', '油門先踩到底',
+     '整條路都是綠燈', '風把話吹得很遠', '你唱主歌，我接副歌', '轉彎的時候別眨眼', '城市在後照鏡裡', '越來越小，越來越亮', '這一句留給你', '晚一點再睡']},
+].map((S, i) => { const T = TRACKS[i], line = 60 / T.bpm * T.beats; return {...S, dur: T.dur, t0: T.t0, beat: 60 / T.bpm, line, lines: Array.from({length: Math.ceil((T.dur - T.t0) / line)}, (_, j) => S.words[j % S.words.length])}; });
 let song = 0, playing = !calm, at = 0, stamp = performance.now(), vol = .7, offset = 0;
+let {dur: DUR, line: LINE, beat: BEAT, t0: T0} = SONGS[0];
 const pos = () => Math.min(DUR, at + (playing ? (performance.now() - stamp) / 1000 : 0));
-const idxAt = t => Math.max(0, Math.min(7, Math.floor(t / LINE)));
+const idxAt = t => Math.max(0, Math.min(SONGS[song].lines.length - 1, Math.floor((t - T0) / LINE + 1e-6)));
 const lineNow = () => idxAt(pos() + offset);
 const fmt = s => `${s / 60 | 0}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function seek(t){ at = Math.max(0, Math.min(DUR - .05, t)); stamp = performance.now(); Snd.restart(); }
 function toggle(){ at = pos(); stamp = performance.now(); playing = !playing; Snd.restart(); paint(); }
-function skip(d){ song = (song + d + SONGS.length) % SONGS.length; at = 0; stamp = performance.now(); playing = true; Snd.restart(); loadSong(); }
+function skip(d){ song = (song + d + SONGS.length) % SONGS.length; ({dur: DUR, line: LINE, beat: BEAT, t0: T0} = SONGS[song]); at = 0; stamp = performance.now(); playing = true; Snd.restart(); loadSong(); }
 
-// ───── 聲音：瀏覽器當場演奏，沒有音檔 ─────
-const Snd = {   // 樂手和樂譜在 music.js
-  on: false, ctx: null, band: null,
-  set(v){ if (v && !this.ctx){ this.ctx = new AudioContext({latencyHint: 'playback'}); this.band = new Band(this.ctx); this.band.warm(); } this.on = v; clearTimeout(this.nap); if (v) this.ctx.resume(); else if (this.ctx) this.nap = setTimeout(() => this.ctx.suspend(), 600); this.vol(); this.restart(); },
-  vol(){ if (this.ctx) this.band.out.gain.setTargetAtTime(this.on ? vol * 1.5 : 0, this.ctx.currentTime, .06); },
-  restart(){ if (this.ctx) this.band.start(song, pos(), this.ctx.currentTime, playing); },
-  tick(){ if (this.on && playing && this.band.bus) this.band.run(pos(), this.ctx.currentTime, document.hidden ? 1.6 : .35); },
+// ───── 聲音：按了「開聲音」才去抓歌 ─────
+const Snd = {
+  on: false, ctx: null, p: null,
+  set(v){ if (v && !this.ctx){ this.ctx = new AudioContext({latencyHint: 'playback'}); this.p = new Player(this.ctx, () => { if (pos() > DUR - 3) skip(1); }); } this.on = v; clearTimeout(this.nap); if (v) this.ctx.resume(); else if (this.ctx) this.nap = setTimeout(() => this.ctx.suspend(), 600); this.vol(); this.restart(); },
+  vol(){ if (this.ctx) this.p.out.gain.setTargetAtTime(this.on ? vol : 0, this.ctx.currentTime, .06); },
+  restart(){ if (this.ctx && (this.on || this.p.go)) this.p.start(song, pos, playing && this.on); },
+  tick(){ if (!this.on || !playing) return; const t = this.p.song === song ? this.p.time() : null; if (t !== null && Math.abs(t - pos()) > .06){ at = t; stamp = performance.now(); }   // 畫面跟著真的聲音走
+    if (DUR - pos() < 25) this.p.fetch((song + 1) % SONGS.length).catch(() => {}); if (document.hidden && pos() >= DUR) skip(1); },
 };
 setInterval(() => Snd.tick(), 90);
 const sndBtn = $('#snd');
@@ -121,8 +127,8 @@ addEventListener('resize', () => setTimeout(size, 60));
 
 // ───── 每一格 ─────
 big.innerHTML = '<ol></ol>';
-function loadSong(){ const S = SONGS[song]; document.documentElement.style.setProperty('--accent', S.accent); $$('.cv').forEach(i => i.src = S.art); $('#cover').src = S.art; deckEl.style.color = S.accent; $('.ti').textContent = S.title; $('.t1').textContent = fmt(DUR);
-  $('ol', big).replaceChildren(...S.lines.map((t, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = t; b.onclick = () => { seek(i * LINE - offset); if (!playing) toggle(); }; li.append(b); return li; })); drawn = -1; paint(); }
+function loadSong(){ const S = SONGS[song]; document.documentElement.style.setProperty('--accent', S.accent); $$('.cv').forEach(i => i.src = S.art); $('#cover').src = S.art; deckEl.style.color = S.accent; $('.ti').textContent = S.title; $$('.t1').forEach(e => e.textContent = fmt(DUR)); $$('.ar').forEach(e => e.textContent = S.artist);
+  $('ol', big).replaceChildren(...S.lines.map((t, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = t; b.onclick = () => { seek(T0 + i * LINE - offset); if (!playing) toggle(); }; li.append(b); return li; })); drawn = -1; paint(); }
 function paint(){ root.classList.toggle('playing', playing); deckEl.classList.toggle('paused', !playing); }
 function drawLine(i){ const L = SONGS[song].lines; ln.textContent = L[i]; $('b', fl).textContent = L[i]; $('span', fl).textContent = L[i + 1] || ''; $$('span', lid).forEach((e, j) => e.textContent = L[i + j - 1] || '');
   const li = $$('li', big); li.forEach((e, j) => e.classList.toggle('on', j === i)); const e = li[i]; if (e) $('ol', big).style.transform = `translateY(${-(e.offsetTop + e.offsetHeight / 2)}px)`;
@@ -132,9 +138,9 @@ let ticks = 0;
 function loop(now){ ticks++;
   const dt = Math.min(.1, (now - lastT) / 1000), p = pos(), i = lineNow(); if (playing && p >= DUR) skip(1); if (playing) heard += dt; lastT = now;
   const ty = clamp(-film.getBoundingClientRect().top / VH, 0, END), d = ty - ys; ys = calm || Math.abs(d) < .0006 ? ty : ys + d * (1 - Math.exp(-dt * 11));
-  const yr = room(ys), beat = playing && !calm ? (1 - (p % BEAT) / BEAT) ** 3 : 0; camera(yr, d, ys); stage(yr, ys); extra(ys, now, beat, i); if (scene === 'phone') phone(p);
+  const yr = room(ys), beat = playing && !calm ? (1 - ((p - T0 + BEAT * 99) % BEAT) / BEAT) ** 3 : 0; camera(yr, d, ys); stage(yr, ys); extra(ys, now, beat, i); if (scene === 'phone') phone(p);
   if (i !== drawn || song !== drawnSong){ drawn = i; drawnSong = song; drawLine(i); }
-  if (scene === 'lyrics') $('.on button', big)?.style.setProperty('--p', `${clamp(((p + offset) % LINE) / (LINE * .72)) * 104}%`);
+  if (scene === 'lyrics') $('.on button', big)?.style.setProperty('--p', `${clamp((Math.max(0, p + offset - T0) % LINE) / (LINE * .72)) * 104}%`);
   if (cap.classList.contains('open')){ if (!seekEl.matches(':active')) seekEl.value = p / DUR * 1000; seekEl.style.setProperty('--p', p / DUR * 100 + '%'); $('.t0').textContent = fmt(p); $('.heard b').textContent = `${heard / 60 | 0} 分 ${heard % 60 | 0} 秒`; }
   if (layLive.classList.contains('on')) layLive.style.setProperty('--b', beat.toFixed(2)); if (sea && layGame.classList.contains('on') && !(calm && sea.once)){ sea(now, beat); sea.once = 1; }
   requestAnimationFrame(loop);
@@ -186,8 +192,8 @@ const five = ['[00:08.00] 唱到哪裡它跟到哪裡', '唱到哪里，它跟�
 const phSeek = $('.ph-seek'), phOl = $('.ph-l ol'), phT = $('.ph-t'), phTabs = $$('#ph nav button'), phP = $$('.ph-p'), phVol = $('.ph-vol input'); let phLine = -1, phSong = -1;
 phTabs.forEach((b, i) => b.onclick = () => { phTabs.forEach((x, j) => x.classList.toggle('on', i === j)); phP.forEach((x, j) => x.classList.toggle('on', i === j)); });
 phSeek.oninput = () => seek(phSeek.value / 1000 * DUR); phVol.oninput = () => { vol = phVol.value / 100; phVol.style.setProperty('--p', phVol.value + '%'); if (!Snd.on) sound(true); else Snd.vol(); }; phVol.style.setProperty('--p', '70%');
-function phone(p){ const i = lineNow(); if (song !== phSong){ phSong = song; phLine = -1; $('.ti2').textContent = SONGS[song].title; $('.ph-top time').textContent = new Date().toLocaleTimeString('zh-TW', {hour: '2-digit', minute: '2-digit', hour12: false}); phOl.replaceChildren(...SONGS[song].lines.map((t, j) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = t; b.onclick = () => { seek(j * LINE - offset); if (!playing) toggle(); }; li.append(b); return li; })); }
-  if (i !== phLine){ phLine = i; [...phOl.children].forEach((e, j) => e.className = j === i ? 'on' : ''); } if (!phSeek.matches(':active')) phSeek.value = p / DUR * 1000; phSeek.style.setProperty('--p', p / DUR * 100 + '%'); phT.firstElementChild.textContent = fmt(p); }
+function phone(p){ const i = lineNow(); if (song !== phSong){ phSong = song; phLine = -1; $('.ti2').textContent = SONGS[song].title; $('.ph-top time').textContent = new Date().toLocaleTimeString('zh-TW', {hour: '2-digit', minute: '2-digit', hour12: false}); phOl.replaceChildren(...SONGS[song].lines.map((t, j) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = t; b.onclick = () => { seek(T0 + j * LINE - offset); if (!playing) toggle(); }; li.append(b); return li; })); }
+  if (i !== phLine){ phLine = i; [...phOl.children].forEach((e, j) => e.className = j === i ? 'on' : ''); const e = phOl.children[i], z = phOl.firstElementChild; if (e) phOl.style.transform = `translateY(${-Math.max(0, e.offsetTop - z.offsetTop - 220)}px)`; } if (!phSeek.matches(':active')) phSeek.value = p / DUR * 1000; phSeek.style.setProperty('--p', p / DUR * 100 + '%'); phT.firstElementChild.textContent = fmt(p); }
 $$('.t-rain .fx button').forEach(b => b.onclick = () => { if (b.dataset.r === 'next') return G?.next(); $$('.t-rain .fx button').forEach(x => x.classList.toggle('on', x === b)); G?.mode(rmode = b.dataset.r); });
 
 // ───── 舞台和聊天室 ─────
@@ -196,11 +202,11 @@ $$('.l-live .fx button').forEach(b => b.onclick = () => { $$('.l-live .fx button
   const TALK = [['阿凱', '這首好舒服', '#9fdcf0'], ['Mori', '副歌要來了', '#ffb48a'], ['小滿', '跟著哼了哈哈', '#c8e6a0'], ['Rin', '字幕也太好看', '#e6b0e0'], ['阿凱', '下一首！', '#9fdcf0'], ['豆漿', '剛下班，來聽歌', '#ffe08a']]; let i = 0;
   const next = () => say(...TALK[i++ % TALK.length]); next(); next(); setInterval(() => { if (scene === 'live' && !document.hidden) next(); }, 3600);
   $('#chat').onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; say('你', v, '#fff'); inp.value = ''; inp.placeholder = '打 !song 試試';
-    if (/^[!！]song$/i.test(v)) setTimeout(() => say('Hummi', `現在播的是「${SONGS[song].title}」`, SONGS[song].accent, true), 450); }; }
+    if (/^[!！]song$/i.test(v)) setTimeout(() => say('Hummi', `現在播的是 ${SONGS[song].artist} 的「${SONGS[song].title}」`, SONGS[song].accent, true), 450); }; }
 
 // ───── 3D 唱盤：直接用程式裡那一台 (web/deck) ─────
 const GO = {'#btn-lyrmenu': 'lyrics', '#btn-stage': 'live', '#btn-queue': 'live', '#btn-devices': 'more', '#btn-settings': 'styles'};
-window.deckHost = {pos, dur: () => DUR, playing: () => playing, key: () => SONGS[song].title, seek, toggle, fmt, title: () => SONGS[song].title, artist: () => 'Hummi', lines: () => SONGS[song].lines, synced: () => true, idx: lineNow,
+window.deckHost = {pos, dur: () => DUR, playing: () => playing, key: () => SONGS[song].title, seek, toggle, fmt, title: () => SONGS[song].title, artist: () => SONGS[song].artist, lines: () => SONGS[song].lines, synced: () => true, idx: lineNow,
   skip, vol: () => vol, setVol: v => { vol = Math.max(0, Math.min(1, v)); if (!Snd.on) sound(true); else Snd.vol(); }, click: s => goTo(GO[s]), find(){}};
 const store = (k, v) => { try { v === undefined ? 0 : localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } };
 const setLight = v => { store('deckLight', v); $$('[data-l]').forEach(b => b.classList.toggle('on', b.dataset.l === v)); };
