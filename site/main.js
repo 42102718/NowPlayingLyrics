@@ -15,9 +15,6 @@ const SONGS = [
   {title: 'Hustle', artist: 'Peyruis', art: '/img/song-hustle.avif', accent: '#9fc4ff',
    words: ['燈一盞一盞亮起來', '有人先喊了一聲', '把音量再推一格', '心跳跟著大鼓走', '三，二，一', '全部的人一起', '手舉高一點', '別急著回家',
      '這個拍子你認得', '下一句換你唱', '唱錯了也很大聲', '後面的人聽得到', '汗水都在發光', '再撐一個副歌', '台下全是你的人', '麥克風交給你']},
-  {title: 'Overdrive', artist: 'Mehul Choudhary', art: '/img/song-overdrive.avif', accent: '#ffc46b',
-   words: ['再聽一首就好', '剛剛也是這麼說', '螢幕上方一顆小小的光', '正在唱我想說的話', '遊戲還沒有打完', '歌詞浮在雲的旁邊', '明天的事明天再想', '油門先踩到底',
-     '整條路都是綠燈', '風把話吹得很遠', '你唱主歌，我接副歌', '轉彎的時候別眨眼', '城市在後照鏡裡', '越來越小，越來越亮', '這一句留給你', '晚一點再睡']},
 ].map((S, i) => { const T = TRACKS[i], line = 60 / T.bpm * T.beats; return {...S, dur: T.dur, t0: T.t0, beat: 60 / T.bpm, line, lines: Array.from({length: Math.ceil((T.dur - T.t0) / line)}, (_, j) => S.words[j % S.words.length])}; });
 let song = 0, playing = !calm, at = 0, stamp = performance.now(), vol = .7, offset = 0;
 let {dur: DUR, line: LINE, beat: BEAT, t0: T0} = SONGS[0];

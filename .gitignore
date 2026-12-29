@@ -40,3 +40,6 @@ tools/lyrics_tests/.audd_token
 tools/lyrics_tests/.acr_*
 tools/lyrics_tests/.autoalign_*.npz
 site-dist/
+
+# 網站放的歌 (別人的 CC BY 曲子，來源寫在頁尾)：只上網站，不放進程式庫
+site/music/

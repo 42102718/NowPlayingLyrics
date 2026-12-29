@@ -1,9 +1,8 @@
-// 網頁放的歌：三首 CC BY 授權的曲子 (作者寫在頁尾)。整首抓下來再播，進度條拖到哪都能立刻接上。
+// 網頁放的歌：兩首 CC BY 授權的曲子 (作者寫在頁尾)。整首抓下來再播，進度條拖到哪都能立刻接上。
 // bpm、從第幾秒開始數拍、一句幾拍、播到幾秒、音量補正：都是量音檔得到的，換句和重拍才會對上。
 export const TRACKS = [
   {src: '/music/the-funk.mp3', bpm: 103, t0: .01, beats: 8, dur: 211.4, gain: .95},
   {src: '/music/hustle.mp3', bpm: 126, t0: .26, beats: 8, dur: 197.5, gain: .9},
-  {src: '/music/overdrive.mp3', bpm: 85, t0: 2.874, beats: 8, dur: 163.5, gain: .48},
 ];
 const SILENT = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
 
