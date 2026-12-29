@@ -1,66 +1,77 @@
-// 兩首輕快的小曲，瀏覽器當場演奏，沒有音檔。詞、曲、和弦、音色都是自己寫的。
+// 兩首流行小曲，瀏覽器當場演奏，沒有音檔。詞、曲、和弦、音色都是自己寫的，主旋律是合成的哼唱聲。
 // 每顆音先算成一小段波形存起來，播的時候只是放出來：不管同時幾顆音，都不太吃處理器。
 export const DUR = 32, BEAT = .5;   // 64 拍、16 小節，一分鐘 120 拍
-const hz = m => 440 * 2 ** ((m - 69) / 12), S = 2 / 3, TAU = Math.PI * 2;   // S = 搖擺的後半拍
-// 一小節：[低音, 電鋼琴的音…]
+const hz = m => 440 * 2 ** ((m - 69) / 12), TAU = Math.PI * 2;
+// 前 8 小節是主歌 (樂器少)，後 8 小節是副歌 (全部進來)。一小節：[低音, 和弦…]
+const F = [41, 57, 60, 64, 67], G = [43, 55, 59, 62, 67], E = [40, 55, 59, 62, 64], A = [45, 55, 60, 64, 67], A0 = [45, 57, 60, 64, 69];
 const TUNES = [
-  {feel: 'bossa', bars: [[38, 53, 57, 60, 64], [43, 53, 57, 59, 64], [36, 52, 55, 59, 62], [33, 55, 58, 61, 65], [38, 53, 57, 60, 64], [34, 56, 60, 62, 67], [40, 55, 59, 62, 64], [33, 55, 58, 61, 64]], end: [[36, 52, 55, 59, 62], [36, 52, 57, 62, 67]],
-   lead: [[[0, .5, 69], [.5, .5, 72], [1.5, 1, 76], [2.5, .5, 74], [3.5, 1, 74], [5, .5, 71], [5.5, .5, 69], [6.5, 1.2, 71]], [[0, .5, 67], [.5, .5, 71], [1.5, 1, 74], [2.5, .5, 71], [3.5, 1, 73], [5, .5, 76], [5.5, .5, 73], [6.5, 1.2, 70]],
-          [[0, .5, 69], [.5, .5, 72], [1.5, 1, 77], [2.5, .5, 76], [3.5, 1, 74], [5, .5, 72], [5.5, .5, 74], [6.5, 1.2, 79]], [[0, .5, 79], [.5, .5, 76], [1.5, 1, 74], [2.5, .5, 71], [3.5, 1, 73], [5, 1, 70], [6.5, 1.2, 69]]],
-   fin: [[0, .5, 76], [.5, .5, 79], [1.5, 1, 76], [2.5, .5, 74], [3.5, 1, 71], [5, .5, 69], [5.5, 2, 67]]},
-  {feel: 'swing', bars: [[41, 57, 60, 64, 67], [40, 56, 62, 67], [33, 55, 59, 60, 64], [43, 58, 62, 65, 69], [41, 57, 60, 64, 67], [34, 56, 62, 64, 72], [33, 55, 59, 60, 64], [40, 56, 59, 62, 65]], end: [[33, 55, 59, 60, 64], [33, 54, 59, 60, 64]],
-   lead: [[[S, .3, 76], [1 + S, .3, 76], [2 + S, .8, 79], [4, .5, 80], [4 + S, .4, 79], [5 + S, .8, 76], [7, .6, 74]], [[S, .3, 72], [1 + S, .3, 72], [2 + S, .8, 76], [4, .5, 77], [4 + S, .4, 74], [5 + S, .8, 70], [7, .6, 69]],
-          [[S, .3, 72], [1 + S, .3, 72], [2 + S, .8, 81], [4, .5, 80], [4 + S, .4, 76], [5 + S, .8, 74], [7, .6, 72]], [[S, .3, 76], [1 + S, .3, 74], [2 + S, .8, 72], [4, .5, 71], [4 + S, .4, 68], [5 + S, .8, 71], [7, .6, 74]]],
-   fin: [[S, .3, 76], [1 + S, .3, 74], [2 + S, .8, 72], [4, .5, 71], [4 + S, .4, 72], [5 + S, 1.6, 69]]}];
-const STAB = [[[0, .5, 1], [1 + S, .9, .8]], [[1 + S, .35, .8], [3, .35, .7]], [[0, .4, .9], [2 + S, .9, .85]], [[S, .35, .75], [1 + S, .35, .9], [3 + S, .3, .6]]];   // 搖擺：電鋼琴短短地點
-const seeded = n => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5; return x - Math.floor(x); };   // 每次播都一樣的「手感」
+  {feel: 'dance', bars: [F, E, A, G], end: [F, G, A, A0],   // 城市流行：四四拍重拍、跳八度的低音
+   hook: [[0, .5, 76], [.75, .5, 76], [1.5, .4, 74], [2, .9, 72], [3.5, .4, 69], [4, .5, 72], [4.75, .5, 72], [5.5, .4, 74], [6, 1.5, 71]],
+   ans: [[0, .5, 76], [.75, .5, 76], [1.5, .4, 79], [2, .9, 76], [3.5, .4, 74], [4, .5, 74], [4.75, .5, 72], [5.5, .4, 71], [6, 1.5, 67]],
+   ans2: [[0, .5, 76], [.75, .5, 76], [1.5, .4, 79], [2, .9, 81], [3.5, .4, 79], [4, .5, 76], [4.75, .5, 74], [5.5, .4, 72], [6, 1.5, 74]],
+   fin: [[0, .5, 76], [.75, .5, 74], [1.5, .4, 72], [2, 3, 69]]},
+  {feel: 'half', bars: [F, G, E, A], end: [F, G, A, A0],   // 慢一半的重拍，合成器跟著大鼓呼吸
+   hook: [[0, .7, 79], [1, .5, 76], [1.75, 1, 74], [3.5, .4, 72], [4, .7, 74], [5, .5, 76], [5.75, 1.6, 74]],
+   ans: [[0, .7, 79], [1, .5, 76], [1.75, 1, 74], [3.5, .4, 71], [4, .7, 72], [5, .5, 71], [5.75, 1.6, 69]],
+   ans2: [[0, .7, 79], [1, .5, 76], [1.75, 1, 74], [3.5, .4, 71], [4, .4, 72], [4.5, .4, 74], [5, .5, 76], [5.75, 1.6, 81]],
+   fin: [[0, .7, 76], [1, .5, 74], [1.75, 2.4, 69]]}];
 function score(k){   // 整首排成一串 [秒, 樂器, 音, 力度, 長度]
-  const T = TUNES[k], ev = [], add = (bar, b, ...r) => ev.push([Math.max(0, (bar * 4 + b) * BEAT + (seeded(ev.length + k * 999) - .5) * .009), ...r]);
-  for (let n = 0; n < 16; n++){ const end = n >= 14, B = end ? T.end[n - 14] : T.bars[n % 8], nx = n === 15 ? B : n >= 13 ? T.end[n - 13] : T.bars[(n + 1) % 8], r = B[0], up = n >= 8, stop = n === 15, fifth = r > 38 ? r - 5 : r + 7;
-    if (T.feel === 'bossa'){
-      if (stop){ add(n, 0, 'bass', r, 1, 3.4); B.slice(1).forEach((m, j) => add(n, j * .05, 'gtr', m, .95, 3.6)); add(n, 0, 'rim', 0, .8); add(n, 0, 'kick', 0, .8); }
-      else { add(n, 0, 'bass', r, 1, 1.35); add(n, 1.5, 'bass', fifth, .7, .42); add(n, 2, 'bass', fifth, .9, 1.35); add(n, 3.5, 'bass', nx[0], .72, .42);
-        for (const [b, l, v] of n % 2 ? [[.5, .4, .75], [1.5, .4, .9], [3, .8, .85]] : [[0, .4, .9], [1, .4, .8], [2.5, .9, .95]]) B.slice(1).forEach((m, j) => add(n, b + j * .012, 'gtr', m, v, l));
-        for (const b of n % 2 ? [1, 2.5] : [0, 1.5, 3]) add(n, b, 'rim', 0, .85);
-        for (let b = 0; b < 4; b += .5) add(n, b, 'shaker', 0, b % 1 ? .62 : b % 2 ? .95 : .75); if (up) for (const b of [.75, 1.75, 2.75, 3.75]) add(n, b, 'shaker', 0, .34);
-        for (const [b, v] of [[0, .8], [1.5, .45], [2, .8], [3.5, .45]]) add(n, b, 'kick', 0, v); if (up) B.slice(2).forEach(m => add(n, 0, 'ep', m, .34, 3.4)); } }
-    else if (stop){ add(n, 0, 'bass', r, 1, 3.4); B.slice(1).forEach((m, j) => add(n, j * .02, 'ep', m, .95, 3.4)); add(n, 0, 'ride', 0, .9); add(n, 0, 'kick', 0, .8); add(n, 1, 'snap', 0, .8); }
-    else { const w = [r, B[1] - 12 > r + 9 ? B[1] - 24 : B[1] - 12, fifth, nx[0] + (nx[0] > r ? -1 : 1)]; w.forEach((m, b) => add(n, b, 'bass', m, b % 2 ? .85 : 1, .88)); if (n % 4 === 3) add(n, 2 + S, 'bass', w[2], .55, .3);   // 走路低音
-      for (const [b, l, v] of STAB[(n * 3 + (up ? 1 : 0)) % 4]) B.slice(1).forEach((m, j) => add(n, b + j * .01, 'ep', m, v * (.85 + .1 * j), l));
-      for (const [b, v] of [[0, .75], [1, 1], [1 + S, .55], [2, .75], [3, 1], [3 + S, .55]]) add(n, b, 'ride', 0, v); for (const b of [1, 3]){ add(n, b, 'hat', 0, .8); add(n, b, 'snap', 0, up ? 1 : .8); }
-      add(n, 0, 'kick', 0, .8); add(n, 2, 'kick', 0, .6); if (up) add(n, n % 2 ? 3 + S : 1 + S, 'tap', 0, .55); if (n % 4 === 3) for (const b of [2 + S, 3, 3 + S]) add(n, b, 'tap', 0, .6 + b * .1); }
-    if (n % 2 === 0) for (const [b, l, m] of end ? T.fin : T.lead[(n / 2) % 4]) add(n, b, 'vib', m, .92 - (b % 1 ? .08 : 0), l); }
+  const T = TUNES[k], ev = [], add = (bar, b, ...r) => ev.push([(bar * 4 + b) * BEAT, ...r]);
+  for (let n = 0; n < 16; n++){ const B = n >= 12 ? T.end[n - 12] : T.bars[n % 4], r = B[0], ch = B.slice(1), up = n >= 8, mid = n >= 4, stop = n === 15, build = n === 7;
+    if (stop){ ch.forEach(m => { add(n, 0, 'pad', m, 1, 3.2); add(n, 0, 'ep', m, .9, 3.4); }); add(n, 0, 'sub', r - 12, 1, 3); add(n, 0, 'kick', 0, 1); add(n, 0, 'clap', 0, .8); continue; }
+    if (T.feel === 'dance'){
+      for (let b = 0; b < 4; b++) if (mid && !(build && b > 1)) add(n, b, 'kick', 0, up ? 1 : .8);
+      for (const b of [1, 3]) add(n, b, 'clap', 0, up ? 1 : mid ? .8 : .55);
+      if (build) for (let b = 2; b < 4; b += .25) add(n, b, 'clap', 0, .25 + (b - 2) * .3);   // 進副歌前的滾奏
+      for (let b = 0; b < 4; b += .5) add(n, b, 'hat', 0, b % 1 ? .9 : .5); if (up) for (let b = .5; b < 4; b++) add(n, b, 'open', 0, .8); if (up) for (let b = .25; b < 4; b += .5) add(n, b, 'hat', 0, .32);
+      const L = r - 12; if (mid) for (const [b, o, l] of [[0, 0, .4], [.5, 12, .22], [.75, 0, .22], [1.5, 12, .3], [2, 0, .4], [2.5, 12, .22], [2.75, 0, .22], [3.25, 7, .22], [3.5, 12, .3]]) add(n, b, 'bass', L + o, o === 12 ? .8 : 1, l); else add(n, 0, 'bass', L, .9, 1.6);
+      for (const [b, l] of up ? [[0, .3], [.75, .3], [1.5, .3], [2.5, .3], [3.25, .3]] : [[0, 1.3], [1.5, 1.9]]) ch.forEach(m => add(n, b, up ? 'stab' : 'ep', m, .9, l)); if (up) ch.forEach(m => add(n, 0, 'pad', m, .6, 3.8));
+    } else {
+      if (mid || n % 2 === 0) add(n, 0, 'kick', 0, 1); if (mid) for (const b of n % 2 ? [1.5, 2.75] : [1.75]) add(n, b, 'kick', 0, .85); if (mid) add(n, 2, 'snare', 0, 1); else add(n, 2, 'clap', 0, .6);
+      for (let b = 0; b < 4; b += .5) add(n, b, 'hat', 0, b % 1 ? .55 : .85); if (up && n % 2) for (const b of [3.25, 3.375, 3.75, 3.875]) add(n, b, 'hat', 0, .5); if (build) for (let b = 2; b < 4; b += .25) add(n, b, 'snare', 0, .2 + (b - 2) * .28);
+      if (mid){ add(n, 0, 'sub', r - 12, 1, 1.6); add(n, n % 2 ? 2.75 : 1.75, 'sub', r - 12, .85, n % 2 ? 1.1 : 2); }
+      ch.forEach((m, j) => { add(n, 0, 'pad', m, up ? 1 : .55, 3.8); if (!up) add(n, j * .5, 'ep', m, .9, 1.4); }); if (up) for (let b = 0; b < 4; b += .5) add(n, b, 'pluck', ch[[0, 2, 1, 3, 2, 1, 3, 2][b * 2]] + 12, .6, .4); }
+    if (n % 2 === 0) for (const [b, l, m] of n === 14 ? T.fin : [T.hook, T.ans, T.hook, T.ans2][(n / 2) % 4]){ add(n, b, 'hum', m - (up ? 0 : 12), 1, l); if (up){ add(n, b, 'hum', m - 12, .5, l); add(n, b, 'pluck', m, .75, l); } } }
   return ev.sort((a, b) => a[0] - b[0]); }
 const SCORE = TUNES.map((_, k) => score(k));
-const GAIN = {ep: .14, gtr: .27, bass: .2, vib: .22, ride: .16, hat: .14, tap: .24, kick: .19, shaker: .36, rim: .2, snap: .27}, PAN = {ep: -.16, gtr: -.24, vib: .14, ride: .34, hat: -.3, tap: .06, shaker: .3, rim: .1, snap: -.08};
-const LEN = {ep: 3.2, gtr: 2.2, bass: 2.4, vib: 3, ride: 1.7, hat: .12, tap: .22, kick: .3, shaker: .13, rim: .09, snap: .16}, RATE = 24000, wide = new Set(['ride', 'hat', 'tap', 'shaker', 'rim', 'snap']);
+const GAIN = {ep: .15, pad: .11, stab: .2, pluck: .19, bass: .22, sub: .24, hum: .46, kick: .36, clap: .38, snare: .34, hat: .2, open: .17}, PAN = {ep: -.12, stab: .14, pluck: .22, hat: .18, open: -.16}, DUCK = new Set(['ep', 'pad', 'stab', 'pluck', 'bass']), WET = {hum: .5, pluck: .4, stab: .25, pad: .3, clap: .25, snare: .2, ep: .3};
+const LEN = {ep: 2.6, pad: 2.3, stab: .5, pluck: .6, bass: 1, sub: 1.8, hum: 1.7, kick: .34, clap: .3, snare: .26, hat: .06, open: .26}, RATE = 24000, wide = new Set(['clap', 'snare', 'hat', 'open']);
+const saw = (p, d) => { let v = 2 * p - 1; if (p < d){ const t = p / d; v -= t + t - t * t - 1; } else if (p > 1 - d){ const t = (p - 1) / d; v -= t * t + t + t + 1; } return v; };   // 不會有雜音的鋸齒波
+function saws(f, rate, cents){ const v = cents.map((c, i) => ({p: (i * .37) % 1, d: f * 2 ** (c / 1200) / rate})); return () => { let s = 0; for (const o of v){ s += saw(o.p, o.d); o.p += o.d; if (o.p >= 1) o.p -= 1; } return s / v.length; }; }
+const reson = (f, q, rate) => { const w = TAU * f / rate, a = Math.sin(w) / 2 / q, k = 1 / (1 + a), b1 = 2 * Math.cos(w) * k, b2 = (1 - a) * k; let x2 = 0, x1 = 0, y1 = 0, y2 = 0; return x => { const y = a * k * (x - x2) + b1 * y1 - b2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; }; };
 function wave(kind, m, rate){   // 一顆音的波形
-  const n = Math.floor(LEN[kind] * rate), d = new Float32Array(n), f = hz(m), w = TAU * f / rate; let lp = 0, hp = 0, z = 0;
-  if (kind === 'ep'){ const dk = .8 + (f / 300) * .55; for (let i = 0; i < n; i++){ const t = i / rate, y = Math.sin(w * i + Math.sin(w * i) * (.95 * Math.exp(-t * 4.5) + .16)) * Math.exp(-t * dk), q = Math.sin(w * 1.0016 * i) * Math.exp(-t * dk * .8) * .35, tine = f * 7 < rate * .42 ? Math.sin(w * 7 * i) * Math.exp(-t * 26) * .05 : 0; d[i] = (y + q + y * y * .16 + tine) * Math.min(1, t / .004); } }   // 電鋼琴：音叉 + 一點拾音器的不對稱
-  else if (kind === 'vib') for (let i = 0; i < n; i++){ const t = i / rate; d[i] = (Math.sin(w * i) * Math.exp(-t * 1.5) + Math.sin(w * 3.99 * i) * Math.exp(-t * 6) * .16 + (f * 9.9 < rate * .45 ? Math.sin(w * 9.9 * i) * Math.exp(-t * 22) * .05 : 0)) * (.84 + .16 * Math.cos(TAU * 4.6 * t)) * Math.min(1, t / .003); }   // 顫音琴
-  else if (kind === 'bass'){ const L = rate / f - 1, N = Math.ceil(L) + 2, b = new Float32Array(N); let p = 0; for (let i = 0; i < N; i++){ lp += (Math.random() * 2 - 1 - lp) * .16; b[i] = lp * 2.2; } let o = 0;   // 撥弦：一條會慢慢變悶的弦
-    for (let i = 0; i < n; i++){ const t = i / rate, r = (p - L + N * 2) % N, a = r | 0, x = b[a] + (b[(a + 1) % N] - b[a]) * (r - a); o = o + (x - o) * .5; b[p] = o * .9965; p = (p + 1) % N; z += (x - z) * .22; d[i] = (z * .8 + Math.sin(w * i) * Math.exp(-t * 1.9) * .62 + Math.sin(w * 2 * i) * Math.exp(-t * 4) * .12) * Math.min(1, t / .006); } }
-  else if (kind === 'gtr'){ const L = rate / f - .5, N = Math.ceil(L) + 2, b = new Float32Array(N); let p = 0, o = 0; for (let i = 0; i < N; i++){ lp += (Math.random() * 2 - 1 - lp) * .34; b[i] = lp; } const q = Math.max(1, L * .18 | 0), c = b.slice(); for (let i = 0; i < N; i++) b[i] = (c[i] - c[(i + N - q) % N]) * .9;   // 尼龍吉他：同一條弦，彈的位置靠近琴橋
-    for (let i = 0; i < n; i++){ const t = i / rate, r = (p - L + N * 2) % N, a = r | 0, x = b[a] + (b[(a + 1) % N] - b[a]) * (r - a); o += (x - o) * .667; b[p] = o * .9925; p = (p + 1) % N; z += (x - z) * .55; d[i] = (z * 1.1 + Math.sin(w * i) * Math.exp(-t * 4.5) * .16) * Math.min(1, t / .002); } }
-  else if (kind === 'rim') for (let i = 0; i < n; i++){ const t = i / rate; d[i] = (Math.sin(TAU * 1720 * t) + Math.sin(TAU * 2610 * t) * .5) * Math.exp(-t * 95) * Math.min(1, t / .0006); }
-  else if (kind === 'snap') for (let i = 0; i < n; i++){ const t = i / rate, r = Math.random() * 2 - 1; lp += (r - lp) * .3; hp += (lp - hp) * .17; d[i] = (lp - hp) * 1.7 * (Math.exp(-t * 52) + (t > .011 ? Math.exp(-(t - .011) * 60) * .7 : 0)) * Math.min(1, t / .001); }
-  else if (kind === 'kick') for (let i = 0; i < n; i++){ const t = i / rate; d[i] = Math.sin(TAU * (52 * t + 2.2 * (1 - Math.exp(-t * 34)))) * Math.exp(-t * 15) * Math.min(1, t / .004); }
-  else { const P = [3120, 4070, 5230, 6480, 7710, 9150].map(x => TAU * x / rate); for (let i = 0; i < n; i++){ const t = i / rate, r = Math.random() * 2 - 1; lp += (r - lp) * .62; hp += (lp - hp) * (kind === 'tap' ? .11 : kind === 'shaker' ? .42 : .5); const s = lp - hp;
-      d[i] = kind === 'ride' ? P.reduce((a, x, j) => a + Math.sin(x * i + j), 0) * .1 * (Math.exp(-t * 16) + .16 * Math.exp(-t * 2.6)) + s * (.5 * Math.exp(-t * 30) + .24 * Math.exp(-t * 3)) : kind === 'shaker' ? s * Math.min(1, t / .022) ** 1.5 * Math.exp(-Math.max(0, t - .022) * 38) : s * Math.exp(-t * (kind === 'hat' ? 46 : 24)) * Math.min(1, t / .002); } }
+  const n = Math.floor(LEN[kind] * rate), d = new Float32Array(n), f = hz(m), w = TAU * f / rate, cut = c => 1 - Math.exp(-TAU * c / rate); let a = 0, b = 0, c = 0, ph = 0;
+  if (kind === 'ep') for (let i = 0; i < n; i++){ const t = i / rate, y = Math.sin(w * i + Math.sin(w * i) * (1.1 * Math.exp(-t * 5) + .16)) * Math.exp(-t * 1.6); d[i] = (y + y * y * .16 + Math.sin(w * 1.003 * i) * Math.exp(-t * 1.4) * .3) * Math.min(1, t / .004); }
+  else if (kind === 'pad' || kind === 'stab' || kind === 'pluck' || kind === 'bass'){ const o = saws(f, rate, {pad: [-11, -4, 5, 12], stab: [-8, 0, 9], pluck: [-5, 6], bass: [0]}[kind]);
+    for (let i = 0; i < n; i++){ const t = i / rate, k = cut(kind === 'pad' ? 700 + 1500 * Math.min(1, t / .5) : kind === 'stab' ? 700 + 4200 * Math.exp(-t * 11) : kind === 'pluck' ? 500 + 5200 * Math.exp(-t * 13) : 180 + 2100 * Math.exp(-t * 12)), x = o() + (kind === 'bass' ? Math.sin(w * i) * .9 : 0); a += (x - a) * k; b += (a - b) * k;
+      d[i] = b * (kind === 'pad' ? Math.min(1, t / .05) : Math.min(1, t / .003) * Math.exp(-t * {stab: 4, pluck: 6.5, bass: 1.6}[kind])) * (kind === 'bass' ? .8 : 1); } }
+  else if (kind === 'sub') for (let i = 0; i < n; i++){ const t = i / rate; ph += f * (1 + 1.4 * Math.exp(-t * 55)) / rate; d[i] = Math.tanh(Math.sin(TAU * ph) * 1.9) * .8 * Math.exp(-t * 1.1) * Math.min(1, t / .003); }
+  else if (kind === 'hum'){   // 哼唱：聲帶的聲音穿過嘴巴的三個共鳴，從「嗚」慢慢張開成「啊」；疊兩個人才不會單薄
+    const R = [reson(340, 5, rate), reson(880, 8, rate), reson(2500, 9, rate)], O = [reson(720, 6, rate), reson(1180, 8, rate), reson(2750, 9, rate)]; let p1 = 0, p2 = .4;
+    for (let i = 0; i < n; i++){ const t = i / rate, vib = Math.sin(TAU * 5.4 * t) * 14 * Math.min(1, Math.max(0, t - .22) / .3), sc = -90 * Math.exp(-t * 26), g = f * 2 ** ((vib + sc) / 1200) / rate; p1 = (p1 + g) % 1; p2 = (p2 + g * 1.0045) % 1; const s = saw(p1, g) * .6 + saw(p2, g) * .4; a += (s - a) * cut(2600); const x = a + (Math.random() - .5) * .05, e = Math.min(1, t / .16) * .75;
+      d[i] = (a * .16 + (R[0](x) * 1.5 + R[1](x) * .8 + R[2](x) * .3) * (1 - e) + (O[0](x) * 1.3 + O[1](x) * .9 + O[2](x) * .4) * e) * Math.min(1, t / .028) * 1.1; } }
+  else if (kind === 'kick') for (let i = 0; i < n; i++){ const t = i / rate; ph += (47 + 150 * Math.exp(-t * 38)) / rate; d[i] = Math.tanh(Math.sin(TAU * ph) * 1.7) * Math.exp(-t * 9.5) * Math.min(1, t / .001) + (Math.random() - .5) * .5 * Math.exp(-t * 400); }
+  else { const B = kind === 'clap' ? reson(1250, 1.1, rate) : kind === 'snare' ? reson(2300, .6, rate) : null; for (let i = 0; i < n; i++){ const t = i / rate, r = Math.random() * 2 - 1;
+      if (kind === 'clap'){ let e = Math.exp(-t * 17) * .55; for (const o of [0, .011, .023]) if (t >= o) e += Math.exp(-(t - o) * 210); d[i] = B(r) * e * 1.5; }
+      else if (kind === 'snare') d[i] = B(r) * 1.3 * Math.exp(-t * 17) + (Math.sin(TAU * (188 * t + 1.6 * (1 - Math.exp(-t * 60)))) * .7) * Math.exp(-t * 26);
+      else { a += (r - a) * .62; c = r - a; b += (c - b) * .3; d[i] = (c - b) * 1.5 * Math.exp(-t * (kind === 'hat' ? 75 : 13)) * Math.min(1, t / .001); } } }
   for (let i = 0, k = Math.min(n, rate * .03 | 0); i < k; i++) d[n - 1 - i] *= i / k; return d; }
 export class Band {
   constructor(c){   // c：AudioContext (或離線的，測試用)
     this.c = c; this.memo = new Map(); this.bus = null; this.k = 0; this.next = 0; this.out = c.createGain(); this.out.gain.value = 0;
-    const warm = c.createBiquadFilter(), low = c.createBiquadFilter(), comp = c.createDynamicsCompressor(); warm.type = 'highshelf'; warm.frequency.value = 4200; warm.gain.value = -2; low.type = 'highpass'; low.frequency.value = 32; comp.threshold.value = -16; comp.ratio.value = 2.4; comp.attack.value = .02; comp.release.value = .22;
-    this.out.connect(warm).connect(low).connect(comp).connect(c.destination);
-    const n = c.sampleRate * 1.6 | 0, ir = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++){ const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++){ lp += (Math.random() * 2 - 1 - lp) * (.5 - .36 * i / n); d[i] = lp * (1 - i / n) ** 3.2 * Math.min(1, i / 500); } }   // 小酒吧大小的房間
-    this.rev = c.createConvolver(); this.rev.buffer = ir; const rg = c.createGain(); rg.gain.value = .3; this.rev.connect(rg).connect(this.out);
-    const cr = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = cr.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * .006 + (Math.random() < .00005 ? (Math.random() * 2 - 1) * .28 : 0);   // 唱片的沙沙聲
+    const low = c.createBiquadFilter(), air = c.createBiquadFilter(), comp = c.createDynamicsCompressor(), lim = c.createDynamicsCompressor(); low.type = 'highpass'; low.frequency.value = 30; air.type = 'highshelf'; air.frequency.value = 6500; air.gain.value = 2; comp.threshold.value = -12; comp.ratio.value = 2; comp.attack.value = .012; comp.release.value = .16; lim.threshold.value = -4; lim.ratio.value = 16; lim.attack.value = .002; lim.release.value = .09;
+    this.out.connect(low).connect(air).connect(comp).connect(lim).connect(c.destination);
+    const n = c.sampleRate * 1.7 | 0, ir = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++){ const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++){ lp += (Math.random() * 2 - 1 - lp) * (.7 - .45 * i / n); d[i] = lp * (1 - i / n) ** 3 * Math.min(1, i / 700); } }
+    this.rev = c.createConvolver(); this.rev.buffer = ir; const rg = c.createGain(); rg.gain.value = .5; this.rev.connect(rg).connect(this.out);
+    const cr = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = cr.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * .002 + (Math.random() < .00004 ? (Math.random() * 2 - 1) * .16 : 0);   // 很淡的唱片沙沙聲
     const s = c.createBufferSource(); s.buffer = cr; s.loop = true; this.dust = c.createGain(); this.dust.gain.value = 0; s.connect(this.dust).connect(this.out); s.start(); }
   note(kind, m){ const k = kind + m; let b = this.memo.get(k); if (!b){ const r = wide.has(kind) ? 44100 : RATE, d = wave(kind, m, r); b = this.c.createBuffer(1, d.length, r); b.copyToChannel(d, 0); this.memo.set(k, b); } return b; }
   async warm(){ if (this.warmed) return; this.warmed = true; for (const sc of SCORE) for (const e of sc) if (!this.memo.has(e[1] + e[2])){ this.note(e[1], e[2]); await new Promise(r => setTimeout(r, 4)); } }   // 一次算一顆，畫面不會頓
-  start(song, p, t, on){ if (this.bus){ const b = this.bus; b.gain.setTargetAtTime(0, t, .08); setTimeout(() => b.disconnect(), 700); } const c = this.c; this.k = song; this.bus = c.createGain(); this.bus.connect(this.out); const send = c.createGain(); send.gain.value = 1; this.bus.connect(send).connect(this.rev);
-    this.pan = {}; for (const [k, v] of Object.entries(PAN)){ const n = this.pan[k] = c.createStereoPanner(); n.pan.value = v; n.connect(this.bus); } this.dust.gain.setTargetAtTime(on ? 1 : 0, t, .1); this.next = SCORE[song].findIndex(e => e[0] >= p - .001); if (this.next < 0) this.next = 1e9; }
+  start(song, p, t, on){ for (const b of [this.bus, this.send]) if (b){ b.gain.setTargetAtTime(0, t, .08); setTimeout(() => b.disconnect(), 700); } const c = this.c; this.k = song; this.bus = c.createGain(); this.bus.connect(this.out); this.send = c.createGain(); this.send.connect(this.rev);
+    this.duck = c.createGain(); this.duck.connect(this.bus);   // 大鼓一下去，其他樂器讓一下：流行舞曲的呼吸感
+    this.ch = {}; for (const k in GAIN){ const n = this.ch[k] = c.createStereoPanner(), dk = DUCK.has(k); n.pan.value = PAN[k] || 0; n.connect(dk ? this.duck : this.bus); if (WET[k]){ const g = c.createGain(); g.gain.value = WET[k]; n.connect(g).connect(this.send); } }
+    this.dust.gain.setTargetAtTime(on ? 1 : 0, t, .1); this.next = SCORE[song].findIndex(e => e[0] >= p - .001); if (this.next < 0) this.next = 1e9; }
   run(p, now, ahead){ const L = SCORE[this.k], t0 = now - p; while (this.next < L.length && L[this.next][0] < p + ahead) this.play(L[this.next++], t0, now); }
-  play([at, kind, m, v, len], t0, now){ const c = this.c, t = Math.max(now, t0 + at), s = c.createBufferSource(), g = c.createGain(), G = GAIN[kind] * v; s.buffer = this.note(kind, m); g.gain.setValueAtTime(G, t); if (len) g.gain.setTargetAtTime(0, t + len * BEAT, kind === 'vib' ? .22 : kind === 'ep' ? .12 : .06); s.connect(g).connect(this.pan[kind] || this.bus); s.start(t); s.stop(t + Math.min(LEN[kind], len ? len * BEAT + 1.1 : 9)); }
+  play([at, kind, m, v, len], t0, now){ const c = this.c, t = Math.max(now, t0 + at), s = c.createBufferSource(), g = c.createGain(); s.buffer = this.note(kind, m); g.gain.setValueAtTime(GAIN[kind] * v, t); if (len) g.gain.setTargetAtTime(0, t + len * BEAT, kind === 'pad' ? .07 : kind === 'hum' ? .05 : .035); s.connect(g).connect(this.ch[kind]); s.start(t); s.stop(t + Math.min(LEN[kind], len ? len * BEAT + .45 : 9));
+    if (kind === 'kick'){ const q = this.duck.gain; q.setTargetAtTime(1 - .62 * v, t, .006); q.setTargetAtTime(1, t + .05, .085); } }
 }
