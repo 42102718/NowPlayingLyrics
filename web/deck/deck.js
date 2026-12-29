@@ -972,6 +972,7 @@ const NEXT_PEEK = 0.24;   // 最多露出封套高度的幾成
 function setArt(s, force) {
   if (s.swap && s.swap.phase === 'out' && !force) return;   // 換歌中：舊唱片拿走後才換標籤
   const img = document.getElementById('cover');
+  if (s.artKey && img && !img.complete) return;   // 新封面還在下載：先留著舊的 (不閃一下空白標籤)，載好會再叫一次
   const key = img && img.complete && img.naturalWidth > 2 ? img.src : '';
   if (key === s.artKey) return;
   s.artKey = key;
@@ -1022,8 +1023,10 @@ function applyAccent(s) {
 //   wall = 蓋子關上時，投影機投在後面的牆上：光照到牆才看得到，所以字帶著牆的顏色；中間亮四周暗、對焦有一點點柔
 function drawLyrics(s, cv, style) {
   const L = s.lyr, { c, t } = cv, W = c.width, H = c.height; let g = cv.g;
+  const key = JSON.stringify([L.title, L.artist, uiFont(), document.fonts.check(`600 20px ${uiFont()}`, `${L.title}${L.artist}`), L.synced && !!L.lines.length || [accentHex(s), L.lines.length]]);   // 有時間軸的歌：底圖只有歌名，換顏色不用重畫
+  if (cv.key === key) return; cv.key = key;
   g.clearRect(0, 0, W, H);
-  t.needsUpdate = true;
+  if (s.drew && s.renderer.properties.get(t).__webglTexture) cv.row = 0; else { t.needsUpdate = true; cv.row = null; }
   const font = uiFont(), col = accentHex(s), wall = style === 'wall', pad = W * (wall ? 0.1 : 0.07);
   const fit = (text, size, weight, maxW) => {
     g.font = `${weight} ${size}px ${font}`;
@@ -1072,6 +1075,19 @@ function drawLyrics(s, cv, style) {
     return;
   }
   g.globalAlpha = 1; g.shadowBlur = 0; g.filter = 'none';
+}
+// 底圖一次傳進顯示卡要 30 毫秒 → 切成一條一條，一格傳一條 (歌名整行在第一條裡，不會看到半個字)
+function pumpStrip(s) {
+  for (const cv of [s.lidCv, s.wallCv]) {
+    if (!cv || cv.row == null) continue; if (!gpuFree(s)) return true;
+    const R = s.renderer, gl = R.getContext(), W = cv.c.width, H = cv.c.height, h = Math.min(256, H - cv.row), k = pumpStrip.cv ||= document.createElement('canvas');
+    if (k.width !== W || k.height !== h) { k.width = W; k.height = h; } const g = k.getContext('2d', CPU2D); g.clearRect(0, 0, W, h); g.drawImage(cv.c, 0, -cv.row);
+    R.state.activeTexture(gl.TEXTURE0); R.state.bindTexture(gl.TEXTURE_2D, R.properties.get(cv.t).__webglTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, H - cv.row - h, gl.RGBA, gl.UNSIGNED_BYTE, k);
+    cv.row += h; if (cv.row >= H) cv.row = null; gl.generateMipmap(gl.TEXTURE_2D); R.state.unbindTexture(); return true;
+  }
+  return false;
 }
 function mixHex(a, b, t) {   // 兩個顏色 (#rrggbb 或 rgb()) 混合
   const p = c => { const cv = mixHex.cv || (mixHex.cv = document.createElement('canvas').getContext('2d', CPU2D)); cv.fillStyle = c; const v = cv.fillStyle;
@@ -1391,7 +1407,7 @@ function frame(now) {
   s.lyric.material.opacity = Math.max(0, (e - 0.7) / 0.3);
   if (s.wallLyric) s.wallLyric.material.opacity = Math.max(0, 1 - e / 0.3) * 0.9;
   updateLines(s, 'lid', s.lyric); if (s.wallLyric) updateLines(s, 'wall', s.wallLyric);
-  const more = !!s.wallDue || !!s.moreLines || L.dirty; s.moreLines = false; if (more) s.full = true;   // 還有沒畫好的：下一格接著畫
+  const more = pumpStrip(s) || !!s.wallDue || !!s.moreLines || L.dirty; s.moreLines = false; if (more) s.full = true;   // 還有沒畫好的：下一格接著畫
   if (s.lidRefl?.userData.lidC0) { s.hinge.updateWorldMatrix(true, false); s.lidRefl.userData.lidC.value.copy(s.lidRefl.userData.lidC0).applyMatrix4(s.hinge.matrixWorld);
     s.lidRefl.envMapIntensity = LID_REFL[0] + (LID_REFL[1] - LID_REFL[0]) * e;
     s.lidRefl.userData.innerK.value = 4 * e * (1 - e) * LID_INNER; }
@@ -1487,15 +1503,18 @@ function lidFadeGrab(s, P, R, now, ms) {   // ms：換光時指定淡多久 (蓋
   if (!F.tex || F.tex.image.width !== c.width || F.tex.image.height !== c.height) { F.tex?.dispose(); F.tex = new THREE.FramebufferTexture(c.width, c.height); F.tex.minFilter = F.tex.magFilter = THREE.NearestFilter; }
   R.copyFramebufferToTexture(F.tex); F.t = now; F.az = s.view.az;
 }
-function lidFadeDraw(s, P, R, now) {
-  const F = s.lidFade; if (!F?.t) return;
-  const x = (now - F.t) / (F.ms || LID_FADE); if (x >= 1) { F.t = 0; F.tex.dispose(); F.tex = null; return; }
+function fadeMat(F) {
   if (!F.sc) {
     F.mat = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, px: { value: new THREE.Vector2() } }, vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: 'uniform sampler2D t; uniform vec2 px; void main(){ gl_FragColor = texture2D(t, gl_FragCoord.xy * px); }', depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
       blending: THREE.CustomBlending, blendSrc: THREE.ConstantAlphaFactor, blendDst: THREE.OneMinusConstantAlphaFactor });
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), F.mat); q.frustumCulled = false; F.sc = new THREE.Scene(); F.sc.add(q);
   }
+}
+function lidFadeDraw(s, P, R, now) {
+  const F = s.lidFade; if (!F?.t) return;
+  const x = (now - F.t) / (F.ms || LID_FADE); if (x >= 1) { F.t = 0; F.tex.dispose(); F.tex = null; return; }
+  fadeMat(F);
   F.mat.uniforms.t.value = F.tex; F.mat.uniforms.px.value.set(1 / s.canvas.width, 1 / s.canvas.height); F.mat.blendAlpha = 1 - x * x * (3 - 2 * x);
   R.render(F.sc, P.bgCam);
 }
@@ -1993,7 +2012,7 @@ async function settle(R) {
 // 在背景先編好；編好之前唱臂先維持照片 (見 naWait)，不然換過去那一下整個畫面會停 0.15 秒
 async function prePass(s) {
   const R = s.renderer, B = s.armBake, P = s.photo, cam = s.camera.clone(), rest = () => new Promise(r => setTimeout(r, 12));
-  const one = async (o, layer, rt, m) => { if (!s.renderer) return; const keep = o.material, t0 = R.getRenderTarget(); if (m) o.material = m; cam.layers.set(layer); R.setRenderTarget(rt);
+  const one = async (o, layer, rt, m, mask) => { if (!s.renderer) return; const keep = o.material, t0 = R.getRenderTarget(); if (m) o.material = m; cam.layers.set(layer); if (mask) cam.layers.mask = mask; R.setRenderTarget(rt);
     try { R.compile({ traverse: f => f(o), traverseVisible() {} }, cam, s.scene); } finally { R.setRenderTarget(t0); o.material = keep; } await rest(); };
   try {
     for (let t0 = performance.now(); performance.now() - t0 < 7000 && (!naAll(P) || BMP?.jobs?.size); ) await new Promise(r => setTimeout(r, 40));   // 照片到齊前本來就用不到
@@ -2005,6 +2024,12 @@ async function prePass(s) {
     s.scene.traverse(o => { if (o.isMesh && (o.layers.mask & 16) && (o.material.isMeshStandardMaterial || o.material.isShadowMaterial)) lids.push(o); });
     for (const o of lids) if (fresh(o.material)) await one(o, 4, null);
     for (const side of [THREE.FrontSide, THREE.BackSide]) await one(new THREE.Mesh(B.meshes[0].geometry, new THREE.MeshBasicMaterial({ map: px, side, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })), 4, null);
+    // 換唱片 (標籤淡出、唱片不畫)、開關蓋子 (途中的光影、換回照片的淡化)：以前是按下去才編，會停 0.15~0.25 秒
+    const lab = s.label.clone(false); lab.material = s.label.material.clone(); lab.material.transparent = true; lab.material.map ||= px; const no = new THREE.Mesh(B.meshes[0].geometry, NOTHING), all = s.camera.layers.mask;
+    s.keepMat = [lab.material];   // 留著：丟掉的話編好的程式也會跟著被丟掉
+    for (const o of [lab, no]) for (const l of [null, 0, 3, 4]) { await one(o, l ?? 0, null, null, l === null ? all : 0); }
+    for (const o of s.tints) if (o.userData.mode === 'bake' || o.userData.mode === 'live') await one(o, 4, null);
+    fadeMat(s.lidFade ||= { set: P.lidSet, t: 0 }); R.compile(s.lidFade.sc, P.bgCam);
     R.compile(D.sc, P.bgCam); await settle(R);
   } catch (e) { console.warn('[deck] prepass', e); }
   s.passOk = true; kick();
@@ -2650,6 +2675,7 @@ function poll() {
   const key = h ? h.key() : '';
   if (key !== s.songKey) {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    applyAccent(s);   // 顏色跟著一起換，不要等一秒後歌詞又重畫一次
     if (s.songKey && key && !calm) { s.swap = { phase: 'wait', k: 0, hold: 0 }; s.drag = null; if (s.photo) s.photo.nrReady = false; }
     s.songKey = key; kick();
   }
@@ -2688,7 +2714,7 @@ export function start() {
     s.lift = 0; s.rest = s.playing ? 0 : 1;   // 沒在播：唱臂躺在托槽上
     new MutationObserver(() => syncPlaying(S)).observe(wrap, { attributes: true, attributeFilter: ['class'] });
     const img = document.getElementById('cover');
-    img.addEventListener('load', () => setArt(S));
+    img.addEventListener('load', () => setArt(S)); img.addEventListener('error', () => setArt(S));
     new MutationObserver(() => setArt(S)).observe(img, { attributes: true, attributeFilter: ['src'] });
     new ResizeObserver(resize).observe(wrap);
     wire(s);

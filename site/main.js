@@ -85,7 +85,8 @@ function camera(y, dy, Y0){ const dir = Math.sign(dy);
     desk.style.transform = solve(w, h, x, yy, p); desk.style.clipPath = `inset(${yy}px ${x}px)`; desk.style.filter = shown < NA ? `brightness(${mix(.8, 1, e)})` : `brightness(${mix(.92, 1, e)})`; }
 }
 let spinAt = 0;
-const show = (el, o) => { el.classList.toggle('on', o > .01); el.style.opacity = o; };
+// 剛打開的兩秒：後面幾段的字用看不出來的淡度先畫一次，馬上往下捲才不用當場準備
+const WARM = performance.now() + 2000, show = (el, o) => { el.classList.toggle('on', o > .01); el.style.opacity = o || (performance.now() < WARM ? .003 : 0); };
 function snap(i){   // 窗戶那一站：把房間 (連螢幕上的歌詞) 畫成一張圖，讓雨滴去折射
   const k = Math.min(1, 1600 / reel.width), c = snap.c ||= document.createElement('canvas'), x = c.getContext('2d'); c.width = reel.width * k; c.height = reel.height * k; x.drawImage(reel, 0, 0, c.width, c.height);
   if (monQ){ const s = c.width / VW, [a, b, , d] = monQ.map(p => [p[0] * s, p[1] * s]); x.setTransform((b[0] - a[0]) / 1600, (b[1] - a[1]) / 1600, (d[0] - a[0]) / 1000, (d[1] - a[1]) / 1000, a[0], a[1]); x.fillStyle = '#0b0a10'; x.fillRect(0, 0, 1600, 1000); const im = $('.back'); if (im.complete){ x.drawImage(im, 0, 50, 2400, 1500, 0, 0, 1600, 1000); }
@@ -137,7 +138,7 @@ function loop(now){ ticks++;
   const ty = clamp(-film.getBoundingClientRect().top / VH, 0, END), d = ty - ys; ys = calm || Math.abs(d) < .0006 ? ty : ys + d * (1 - Math.exp(-dt * 11));
   const yr = room(ys), beat = playing && !calm ? (1 - ((p - T0 + BEAT * 99) % BEAT) / BEAT) ** 3 : 0; camera(yr, d, ys); stage(yr, ys); extra(ys, now, beat, i); if (scene === 'phone') phone(p);
   if (i !== drawn || song !== drawnSong){ drawn = i; drawnSong = song; drawLine(i); }
-  if (scene === 'lyrics') $('.on button', big)?.style.setProperty('--p', `${clamp((Math.max(0, p + offset - T0) % LINE) / (LINE * .72)) * 104}%`);
+  if (scene === 'lyrics' || now < WARM) $('.on button', big)?.style.setProperty('--p', scene !== 'lyrics' ? '40%' : `${clamp((Math.max(0, p + offset - T0) % LINE) / (LINE * .72)) * 104}%`);
   if (cap.classList.contains('open')){ if (!seekEl.matches(':active')) seekEl.value = p / DUR * 1000; seekEl.style.setProperty('--p', p / DUR * 100 + '%'); $('.t0').textContent = fmt(p); $('.heard b').textContent = `${heard / 60 | 0} 分 ${heard % 60 | 0} 秒`; }
   if (layLive.classList.contains('on')) layLive.style.setProperty('--b', beat.toFixed(2)); if (sea && layGame.classList.contains('on') && !(calm && sea.once)){ sea(now, beat); sea.once = 1; }
   requestAnimationFrame(loop);
@@ -212,12 +213,16 @@ $$('[data-l]').forEach(b => b.onclick = () => { const v = b.dataset.l, w = $('.w
   setLight(v); w.dataset.m = v; w.classList.add('on'); clearInterval(washT); const g = gen(), t = performance.now(); washT = setInterval(() => { if (gen() !== g || performance.now() - t > 9000){ clearInterval(washT); w.classList.remove('on'); } }, 80); });
 deckEl.addEventListener('wheel', e => e.stopPropagation(), {capture: true, passive: true});   // 唱盤會把滾輪拿去調音量，這裡留給換頁
 const rest = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });   // 讓畫面先走一格
-const weakGPU = () => { try { const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'), n = g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /SwiftShader|Basic Render|llvmpipe|Radeon(\(TM\))? (Vega \d+ )?Graphics|Mali|Adreno|PowerVR/i.test(n) || (/Intel/i.test(n) && !/Arc/i.test(n)); } catch { return true; } };
-async function startDeck(){   // 內建顯示卡畫不動即時 3D：直接看同一個房間的照片，歌詞照樣亮在蓋子上
+// 問顯示卡是哪一張：在背景執行緒問，畫面不用停下來等 (第一次開顯示卡要 0.15 秒)
+const gpuName = cv => { const g = cv.getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'), n = g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return n; };
+const weak = n => /SwiftShader|Basic Render|llvmpipe|Radeon(\(TM\))? (Vega \d+ )?Graphics|Mali|Adreno|PowerVR/i.test(n) || (/Intel/i.test(n) && !/Arc/i.test(n));
+const askGPU = () => new Promise((ok, no) => { const u = URL.createObjectURL(new Blob([`postMessage((${gpuName})(new OffscreenCanvas(1, 1)))`], {type: 'text/javascript'})), w = new Worker(u), end = f => v => { w.terminate(); URL.revokeObjectURL(u); f(v); }; w.onmessage = e => end(ok)(e.data); w.onerror = end(no); setTimeout(end(no), 4000); });
+const weakGPU = async () => { try { return weak(await askGPU().catch(() => gpuName(document.createElement('canvas')))); } catch { return true; } };
+async function startDeck(){ const slow = innerWidth < 900 || navigator.connection?.saveData ? Promise.resolve(true) : weakGPU();   // 內建顯示卡畫不動即時 3D：直接看同一個房間的照片，歌詞照樣亮在蓋子上
   for (let i = 0; i < 60 && !lastDraw; i++) await new Promise(r => setTimeout(r, 50));   // 先讓第一張照片出來，再開 3D
-  if (innerWidth < 900 || weakGPU() || navigator.connection?.saveData){ $$('.light').forEach(e => e.hidden = true); return; }
+  if (await slow){ $$('.light').forEach(e => e.hidden = true); return; }
   setLight('dusk'); store('deckHintN', '9'); store('deckLid', 'open');
-  try { const m = await import('/deck/deck.js?v=4'); await m.start();
+  try { const m = await import('/deck/deck.js?v=5'); await m.start();
     for (let i = 0; i < 80 && !window.hummiDeckStats?._s()?.photo; i++) await new Promise(r => setTimeout(r, 100));
     await new Promise(r => setTimeout(r, 900)); readDeck(); deckOK = true; lastDraw = ''; let off = false, ratio = 1.5, n0 = ticks, t0 = performance.now(), bad = 0;
     const tell = () => { window.deckPerf = {game: false, hidden: off, ratio}; dispatchEvent(new Event('deckperf')); };
